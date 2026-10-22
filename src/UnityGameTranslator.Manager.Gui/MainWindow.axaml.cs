@@ -639,6 +639,24 @@ public partial class MainWindow : Window
         _running = await Task.Run(() => RunningGames.Sweep(toSweep));
         WatchForRunningGames();
 
+        // 🔴 **The first reading of every game's files, off this thread** (2026-10-22). The reports
+        // remember what they read against each file's stamp, so every pass after the first costs
+        // 60-160 ms — but the first one read 69 translation files cold, on this thread, and froze
+        // the window close to four seconds just as the list appeared (ui-stalls.log: translation
+        // 9.5 s summed over threads, runtime libraries 1.5 s). Read here, under the gear, and the
+        // pass below only finds what is already remembered. The reports themselves are thrown
+        // away: RepublishRows builds the ones it shows, after SettleSetupWay.
+        if (_scanGear is not null) _scanGear.Detail = "Reading translations...";
+        var toRead = _games.ToArray();
+        var warm = await Task.Run(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Parallel.ForEach(toRead, game => _inventory.BuildReport(game));
+            return clock.ElapsedMilliseconds;
+        });
+        UiStalls.Note(warm, $"first reading of {toRead.Length} games, off the interface thread: {warm} ms; "
+                            + $"report steps: {ReportTimings.TakeSummary()}");
+
         BuildFilterBar();
         RepublishRows();
 

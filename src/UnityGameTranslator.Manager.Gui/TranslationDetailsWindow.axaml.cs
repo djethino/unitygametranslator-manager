@@ -117,6 +117,17 @@ public sealed class TranslationDetailsWindow : Window
 
     private bool _saved;
 
+    /// <summary>
+    /// Editing what an already published translation says (no languages, no game in question):
+    /// the footer then reads as every settings window of this program — « Apply (N) » while something
+    /// differs from what the site holds, « Close » when nothing does, Cancel only beside an Apply
+    /// (SettingsWindow; the mod's own Edit details since 2026-10-22). A publication keeps its verb.
+    /// </summary>
+    private readonly bool _editing;
+    private readonly Button _cancel;
+    private readonly string _notesAtOpen, _urlAtOpen;
+    private readonly bool _finishedAtOpen, _contributionsAtOpen;
+
     private TranslationDetailsWindow(string heading, string? body, PublishLanguages.Ask? languages,
                                      IPlatform? platform, string notes, string url,
                                      bool finished, bool onABranch, bool acceptsContributions,
@@ -291,15 +302,31 @@ public sealed class TranslationDetailsWindow : Window
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         cancel.Click += (_, _) => Close();
         buttons.Children.Add(cancel);
+        _cancel = cancel;
 
         _save = new Button { Content = confirm, Classes = { "primary" } };
         _save.Click += (_, _) =>
         {
+            // Close with nothing changed: nothing to send.
+            if (_editing && Changes() == 0) { Close(); return; }
             if (!Acceptable()) return;
             _saved = true;
             Close();
         };
         buttons.Children.Add(_save);
+
+        _editing = languages is null && game is null;
+        _notesAtOpen = notes;
+        _urlAtOpen = url;
+        _finishedAtOpen = finished;
+        _contributionsAtOpen = acceptsContributions;
+        if (_editing)
+        {
+            _notes.TextChanged += (_, _) => ShowChanges();
+            _url.TextChanged += (_, _) => ShowChanges();
+            if (_finished is not null) _finished.IsCheckedChanged += (_, _) => ShowChanges();
+            if (_contributions is not null) _contributions.IsCheckedChanged += (_, _) => ShowChanges();
+        }
 
         layout.Children.Add(buttons);
 
@@ -311,6 +338,7 @@ public sealed class TranslationDetailsWindow : Window
         // ⚠ Judged once on opening too: a first publication with no source suggested opens with
         // the button off and the reason written, rather than with a button that refuses on click.
         Acceptable();
+        ShowChanges();
 
         // Then the site is asked about the game, once the window is on screen: by Steam id when
         // there is one, by the detected name otherwise. Posted so the window opens first — a
@@ -351,6 +379,29 @@ public sealed class TranslationDetailsWindow : Window
         _complaint.IsVisible = complaint is not null;
         _save.IsEnabled = complaint is null;
         return complaint is null;
+    }
+
+    /// <summary>How many of the four things said about the translation differ from what the site holds.</summary>
+    private int Changes()
+    {
+        int n = 0;
+        if (!string.Equals(_notes.Text ?? "", _notesAtOpen, StringComparison.Ordinal)) n++;
+        if (!string.Equals((_url.Text ?? "").Trim(), _urlAtOpen.Trim(), StringComparison.Ordinal)) n++;
+        if (_finished is not null && (_finished.IsChecked == true) != _finishedAtOpen) n++;
+        if (_contributions is not null && (_contributions.IsChecked == true) != _contributionsAtOpen) n++;
+        return n;
+    }
+
+    /// <summary>The footer, when editing: Apply (N) / Close, and Cancel only beside an Apply.</summary>
+    private void ShowChanges()
+    {
+        if (!_editing) return;
+        int n = Changes();
+        _save.Content = n > 0 ? $"Apply ({n})" : "Close";
+        _cancel.IsVisible = n > 0;
+        // Close always closes; Apply waits on what Acceptable says of the fields.
+        if (n == 0) _save.IsEnabled = true;
+        else Acceptable();
     }
 
     /// <summary>The picked source as the NAME the site stores, or null when nothing is picked.</summary>

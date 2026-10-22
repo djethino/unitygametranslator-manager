@@ -1065,7 +1065,15 @@ public sealed class GameConfigWriter
 
         var path = ConfigPath(gamePath, descriptor);
         if (path is null || !File.Exists(path)) return null;
+        // Remembered against config.json's stamp (Detection.FileMemo) — read for every game on
+        // every redraw; a write here moves the stamp, so what was just chosen is read back.
+        return GameChoices.Get(path, GameChoiceIn);
+    }
 
+    private static readonly Detection.FileMemo<GameChoice?> GameChoices = new();
+
+    private static GameChoice? GameChoiceIn(string path)
+    {
         try
         {
             if (Load(path)[GameChoiceKey] is not JsonObject choice) return null;

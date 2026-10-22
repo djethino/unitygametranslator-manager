@@ -310,7 +310,14 @@ public static class LocalTranslationProbe
     {
         var path = DataFile(gamePath, descriptor, ConfigFileName);
         if (path is null || !File.Exists(path)) return Array.Empty<string>();
+        // Remembered against config.json's stamp (FileMemo) — read for every game on every redraw.
+        return DismissedNotices.Get(path, DismissedNoticesIn);
+    }
 
+    private static readonly FileMemo<IReadOnlyCollection<string>> DismissedNotices = new();
+
+    private static IReadOnlyCollection<string> DismissedNoticesIn(string path)
+    {
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));
@@ -350,7 +357,14 @@ public static class LocalTranslationProbe
         var path = DataFile(gamePath, descriptor, ConfigFileName);
 
         if (path is null || !File.Exists(path)) return (null, null);
+        // Remembered against config.json's stamp (FileMemo) — read for every game on every redraw.
+        return SiteAccounts.Get(path, SiteAccountIn);
+    }
 
+    private static readonly FileMemo<(string? User, string? Server)> SiteAccounts = new();
+
+    private static (string? User, string? Server) SiteAccountIn(string path)
+    {
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));

@@ -25,11 +25,17 @@ public static class ModFormat
     private const string TypeName = nameof(TranslationFormat);
     private const string FieldName = nameof(TranslationFormat.Current);
 
-    public static int Of(string assemblyPath)
+    /// <summary>
+    /// Remembered against the assembly's stamp (FileMemo): it is read whole, for every game, on
+    /// every redraw of the list — and it changes only when the mod is installed or updated.
+    /// </summary>
+    public static int Of(string assemblyPath) => Formats.Get(assemblyPath, path =>
     {
-        int? format = Int32Constant(assemblyPath, Namespace, TypeName, FieldName);
+        int? format = Int32Constant(path, Namespace, TypeName, FieldName);
         return format is >= 1 ? format.Value : TranslationFormat.Unannounced;
-    }
+    });
+
+    private static readonly FileMemo<int> Formats = new();
 
     /// <summary>
     /// The value of a 32-bit constant field of a type in an assembly, or null when the assembly does

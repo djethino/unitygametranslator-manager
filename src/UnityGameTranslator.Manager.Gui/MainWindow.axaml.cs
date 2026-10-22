@@ -771,6 +771,7 @@ public partial class MainWindow : Window
 
     private void WarmInBackground()
     {
+        using var stall = UiStalls.Doing("WarmInBackground");
         // 🔴 The gate, and it belongs here rather than in each warmer. Every source below already
         // refuses when OnlineMode is off; none of them knows the difference between "answered no"
         // and "never asked", and the second must behave like the first until somebody has said
@@ -851,6 +852,7 @@ public partial class MainWindow : Window
     private void StartOnlineSweep()
     {
         if (!_settings.Current.OnlineMode) return;
+        using var stall = UiStalls.Doing("StartOnlineSweep");
 
         // Every moddable game, not just the Steam ones: a library bought on Epic or installed
         // by hand would otherwise read "no translation yet" for ever.
@@ -868,25 +870,31 @@ public partial class MainWindow : Window
         // is out of every listing, and losing it would take the author, the sync verdict and the
         // votes off the card of the very file in front of the reader.
         //
-        // ⚠ Read once, here, off the same reports the rows are built from. Asking per game inside
-        // the sweep would parse every translation file again on a background thread.
+        // ⚠ Read once, off the same reports the rows are built from. Asking per game inside the
+        // sweep would parse every translation file again.
         var lineages = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         // And the card its player confirmed (`game_choice`), from the same reports: the site then
         // answers for that card rather than for what the folder says (2026-10-05).
         var cards = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var game in _games.Where(g => g.IsModdable))
-        {
-            var key = OnlineCatalogCache.KeyFor(game);
-            if (lineages.ContainsKey(key)) continue;
-
-            var built = _inventory.BuildReport(game);
-            lineages[key] = built.LocalTranslation?.Uuid;
-            cards[key] = built.ConfirmedGame is { Source: GameCandidates.CatalogueSource } chosen
-                         && long.TryParse(chosen.Id, out var card) ? card : null;
-        }
+        var moddable = _games.Where(g => g.IsModdable).ToList();
 
         _ = Task.Run(async () =>
         {
+            // 🔴 **Off the interface thread** (2026-10-22, measured: 353 ms of a 1 s freeze just
+            // after the list appeared). Sixty-nine reports one after the other, on the window's
+            // thread, to read two fields each; BuildReport touches no control and runs off it
+            // everywhere else.
+            foreach (var game in moddable)
+            {
+                var key = OnlineCatalogCache.KeyFor(game);
+                if (lineages.ContainsKey(key)) continue;
+
+                var built = _inventory.BuildReport(game);
+                lineages[key] = built.LocalTranslation?.Uuid;
+                cards[key] = built.ConfirmedGame is { Source: GameCandidates.CatalogueSource } chosen
+                             && long.TryParse(chosen.Id, out var card) ? card : null;
+            }
+
             var done = 0;
             await _online.RefreshAsync(ids, async (appId, _) =>
             {

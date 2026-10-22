@@ -298,7 +298,7 @@ public sealed class GameInventory
         // permission that one of them forgot to attach would be a game where the loader silently
         // goes back to being untouchable — the kind of gap nobody notices because the safe answer
         // is the one that stays.
-        var preference = new Settings.GamePreferences(_platform).Read(game.Path);
+        var preference = Preferences().Read(game.Path);
         // The answer held on the card first (LoaderPicks), so the update it permits is offered at once.
         report.LoaderAdopted = Install.LoaderPicks.AdoptFor(game.Path) ?? preference.AdoptLoader;
         t = ReportTimings.Add(1, t);
@@ -582,6 +582,38 @@ public sealed class GameInventory
     /// ResolveDescriptor reads the catalogue and the settings, and calling it a second time for the
     /// same report was pure repetition.
     /// </param>
+    /// <summary>
+    /// The per-game preferences as the file holds them — one store, read again only when the file
+    /// moved.
+    ///
+    /// 🔴 **A new store per report was a full read of the file AND a decryption of every secret in
+    /// it, per game, per redraw** (2026-10-22, measured: 300-600 ms summed over threads per pass on
+    /// 69 games). Whatever the window sets is written to the file at once (PerGameStore.Set), which
+    /// moves its stamp, so the next report reads it; what is held for the session only lives
+    /// elsewhere (the pending answers, SourcePicks, LoaderPicks) and is read there.
+    /// ⚠ Loaded under the lock, by one thread: the reports are built in parallel.
+    /// </summary>
+    private Settings.GamePreferences Preferences()
+    {
+        lock (_preferencesGate)
+        {
+            var file = new FileInfo(_preferences?.FilePath ?? new Settings.GamePreferences(_platform).FilePath);
+            var stamp = file.Exists ? (file.LastWriteTimeUtc, file.Length) : (DateTime.MinValue, -1L);
+            if (_preferences is null || stamp != _preferencesStamp)
+            {
+                var store = new Settings.GamePreferences(_platform);
+                store.LoadNow();
+                _preferences = store;
+                _preferencesStamp = stamp;
+            }
+            return _preferences;
+        }
+    }
+
+    private readonly object _preferencesGate = new();
+    private Settings.GamePreferences? _preferences;
+    private (DateTime, long) _preferencesStamp;
+
     private static void ApplySync(GameReport report, GameInstall game, LoaderDescriptor? loader)
     {
         // 🔴 The published copy a file is in step with is the account's OWN row when it holds

@@ -46,6 +46,12 @@ public abstract class PerGameStore<T> where T : class
     protected PerGameStore(IPlatform platform, string fileName) =>
         _path = Path.Combine(platform.UserDataDirectory, fileName);
 
+    /// <summary>The file this store reads and writes — for a reader that keeps one store and wants to know when it moved.</summary>
+    public string FilePath => _path;
+
+    /// <summary>Reads the file now, rather than at the first question — so it is read once, by one thread.</summary>
+    public void LoadNow() => _ = Entries;
+
     /// <summary>What is remembered for this game, or null when nothing is.</summary>
     public T? For(string gamePath) =>
         Entries.TryGetValue(Key(gamePath), out var value) ? value : null;

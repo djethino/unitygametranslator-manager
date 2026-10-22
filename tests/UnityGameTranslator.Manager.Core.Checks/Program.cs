@@ -60,6 +60,7 @@ internal static class Program
         PackTargetChecks.WhichGameAPackGoesTo();
         GameAssetsChecks.WhichFontsAProtonGameSees();
         WineChecks.WhereTheOverrideGoes();
+        ModFormatChecks.ReadFromTheAssembly();
         NativeLaunchChecks.HowALinuxGameStartsItsLoader();
         NativeLaunchChecks.TheStartFileThroughAGameUpdate();
         WinePrefixChecks.WhatThePrefixHolds();

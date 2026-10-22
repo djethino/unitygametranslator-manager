@@ -838,9 +838,9 @@ public sealed class GameReport
     public (string? User, string? Server) SiteAccount { get; set; }
 
     /// <summary>
-    /// The format of translation file this game's mod reads (`reads_format` in its config,
-    /// common/TranslationFormat): 1 when its config does not say — a mod older than the key — and
-    /// this Manager's own format when no mod is installed yet, since the one it installs reads it.
+    /// The format of translation file this game's mod reads (common/TranslationFormat), read from
+    /// its assembly (Detection/ModFormat): 1 for a mod older than the rule, and this Manager's own
+    /// format when no mod is installed yet, since the one it installs reads it.
     /// No translation past it is installed into this game; the way out is updating the mod.
     /// </summary>
     public int ModReadsFormat { get; set; } = UnityGameTranslator.Common.TranslationFormat.Current;

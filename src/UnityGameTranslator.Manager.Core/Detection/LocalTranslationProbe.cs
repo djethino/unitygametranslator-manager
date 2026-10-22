@@ -484,6 +484,7 @@ public static class LocalTranslationProbe
             int? forkedFromSiteId = null, forkedFromLines = null;
             string? sourceLanguage = null, targetLanguage = null;
             var localChanges = 0;
+            var settingsChanged = false;
             int human = 0, validated = 0, ai = 0, captured = 0, skipped = 0;
 
             foreach (var property in root.EnumerateObject())
@@ -503,6 +504,9 @@ public static class LocalTranslationProbe
                         break;
                     case "_local_changes" when property.Value.TryGetInt32(out var changes):
                         localChanges = changes;
+                        break;
+                    case "_metadata_dirty":
+                        settingsChanged = property.Value.ValueKind == JsonValueKind.True;
                         break;
                     case "_source" when property.Value.ValueKind == JsonValueKind.Object:
                         // The hash the mod last synced with. Read here so the tool can tell a
@@ -562,6 +566,7 @@ public static class LocalTranslationProbe
                 TargetLanguage = targetLanguage,
                 EntryCount = entryCount,
                 LocalChanges = localChanges,
+                SettingsChanged = settingsChanged,
                 // Measured rather than believed. Costs one more read of a file we have just read,
                 // and only when the mod left a snapshot to compare against.
                 ChangedSinceAncestor = CountChangedSinceAncestor(gamePath, descriptor),

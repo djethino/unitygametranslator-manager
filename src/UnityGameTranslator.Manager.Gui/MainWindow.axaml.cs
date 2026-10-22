@@ -7767,9 +7767,15 @@ public partial class MainWindow : Window
                     SyncDirection.InSync => "Up to date with the published version.",
                     SyncDirection.Download => "Update available. This game has no unpublished "
                                             + "changes, so nothing is lost by updating.",
-                    SyncDirection.Upload => Unpublished(report) is { } up
-                        ? $"Unpublished changes: {Composition.Amount(up, "line", "lines")} in this game."
-                        : "Unpublished changes in this game.",
+                    // The settings named as the mod names them (« Translation settings changed »):
+                    // a game whose only change is a font has no line to count.
+                    SyncDirection.Upload => (Unpublished(report), report.LocalTranslation?.SettingsChanged == true) switch
+                    {
+                        ({ } up, true) => $"Unpublished changes: {Composition.Amount(up, "line", "lines")} and translation settings in this game.",
+                        ({ } up, false) => $"Unpublished changes: {Composition.Amount(up, "line", "lines")} in this game.",
+                        (null, true) => "Unpublished changes: translation settings in this game.",
+                        _ => "Unpublished changes in this game.",
+                    },
                     _ => Unpublished(report) is { } mine
                         ? $"Conflict: this game has {Composition.Amount(mine, "unpublished line", "unpublished lines")}, "
                           + "and the published version changed too. Merge them line by line."

@@ -63,6 +63,14 @@ public sealed class LocalTranslation
     public int LocalChanges { get; init; }
 
     /// <summary>
+    /// The file's settings — fonts, rules, images, exclusions — changed since the last sync
+    /// (<c>_metadata_dirty</c>, written by the mod). No content hash covers them, so without this
+    /// a game whose only change is a font read « Up to date » here and « settings changed — not
+    /// uploaded yet » in the game (Sync.DecideFile).
+    /// </summary>
+    public bool SettingsChanged { get; init; }
+
+    /// <summary>
     /// Entries that differ from the snapshot taken at the last sync — MEASURED here, against the
     /// ancestor file sitting beside the translation.
     ///

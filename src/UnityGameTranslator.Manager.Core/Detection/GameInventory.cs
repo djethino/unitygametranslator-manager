@@ -608,11 +608,15 @@ public sealed class GameInventory
         //
         // Null — no ancestor AND no counter to trust — is read as "there is work here": the safe
         // direction is the one that refuses to overwrite.
-        report.Sync = Common.Sync.Decide(
+        // 🔴 The file's verdict as the mod reaches it: its lines, then its settings, which no content
+        // hash covers (Sync.DecideFile). Decide on the lines alone said « Up to date » beside a game
+        // whose corner notice read « settings changed — not uploaded yet » (2026-10-22).
+        report.Sync = Common.Sync.DecideFile(
             LocalTranslationProbe.ContentHashOf(game.Path, loader),
             publishedHash,
             local.SourceHash,
-            local.HasLocalWork ?? true);
+            local.HasLocalWork ?? true,
+            local.SettingsChanged);
     }
 
     /// <summary>

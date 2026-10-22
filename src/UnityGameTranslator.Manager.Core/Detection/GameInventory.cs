@@ -598,6 +598,7 @@ public sealed class GameInventory
         {
             return;
         }
+        report.PublishedHash = publishedHash;
 
         // ⚠ Measured against the ancestor when there is one, and only otherwise taken from the
         // counter the mod keeps. That counter describes what the MOD did: a file edited from the

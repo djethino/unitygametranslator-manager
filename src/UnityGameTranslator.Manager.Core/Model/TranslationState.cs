@@ -927,6 +927,25 @@ public sealed class GameReport
     public SyncDirection? Sync { get; set; }
 
     /// <summary>
+    /// The published hash <see cref="Sync"/> was decided against — the account's own row when it
+    /// holds one, the lineage's Main otherwise — or null when there was none to compare with.
+    /// </summary>
+    public string? PublishedHash { get; set; }
+
+    /// <summary>
+    /// The version this file says it last synced with (<c>_source.hash</c>), when that is NOT the
+    /// published version held here — the game synced with the site after this was read (an upload
+    /// from the mod, say), or the site moved since. Either way, the published side is worth asking
+    /// again, once for each such hash. Null when they agree, or when either is unknown.
+    /// </summary>
+    public string? SyncedWithAnother =>
+        LocalTranslation?.SourceHash is { Length: > 0 } synced
+        && PublishedHash is { Length: > 0 } published
+        && !string.Equals(synced, published, StringComparison.OrdinalIgnoreCase)
+            ? synced
+            : null;
+
+    /// <summary>
     /// How many lines this game holds that the site does not, or null when nobody can say.
     ///
     /// 🔴 **Zero whenever the verdict is <see cref="SyncDirection.InSync"/>.** That verdict compares

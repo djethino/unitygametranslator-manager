@@ -86,6 +86,12 @@ public sealed class OnlineCatalogCache
     public OnlineTranslation? PeekMatching(GameInstall game) =>
         _entries.TryGetValue(KeyFor(game), out var entry) ? entry.Matching : null;
 
+    /// <summary>
+    /// Drops what is held for this game, so the next refresh asks for it — when something says the
+    /// site holds a version this answer does not (MainWindow: a game synced while it was open).
+    /// </summary>
+    public void Forget(GameInstall game) => _entries.TryRemove(KeyFor(game), out _);
+
     public bool IsStale(string key) =>
         !_entries.TryGetValue(key, out var entry)
         || DateTimeOffset.UtcNow - entry.FetchedAt > _lifetime;

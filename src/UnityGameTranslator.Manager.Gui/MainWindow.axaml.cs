@@ -1033,12 +1033,12 @@ public partial class MainWindow : Window
         // recording below touches the window's collections. A pass went from ~400 ms to what the
         // slowest few games cost, and the start of the tool runs five of them.
         var games = _games.ToArray();
-        var read = new (GameSituationInfo Situation, bool Mine, (string? User, string? Server) Account, PlayState Play, string? Confirmed)[games.Length];
+        var read = new (GameSituationInfo Situation, bool Mine, (string? User, string? Server) Account, PlayState Play, string? Confirmed, string? SyncedWith)[games.Length];
         Parallel.For(0, games.Length, i => read[i] = ReadSituation(games[i]));
 
         for (var i = 0; i < games.Length; i++)
         {
-            var (situation, mine, account, play, confirmed) = read[i];
+            var (situation, mine, account, play, confirmed, _) = read[i];
             var path = games[i].Path;
             _situations[path] = situation;
             _playStates[path] = play;
@@ -1070,7 +1070,7 @@ public partial class MainWindow : Window
     /// down where doing so is safe. Reaching into that set from here was a race with a full
     /// recompute — rare, and the kind that corrupts a collection rather than failing cleanly.
     /// </summary>
-    private (GameSituationInfo Situation, bool Mine, (string? User, string? Server) Account, PlayState Play, string? Confirmed)
+    private (GameSituationInfo Situation, bool Mine, (string? User, string? Server) Account, PlayState Play, string? Confirmed, string? SyncedWith)
         ReadSituation(GameInstall game)
     {
         // 🔴 **The same report the card is built from — there is no longer a second builder.**
@@ -1111,7 +1111,8 @@ public partial class MainWindow : Window
 
         // All RETURNED rather than recorded, for the reason given above this method.
         // The title as every product shows it, with its names in the other stores (GameChoice.Title).
-        return (situation, report.MyPosition is not null, report.SiteAccount, play, report.ConfirmedGame?.Title);
+        return (situation, report.MyPosition is not null, report.SiteAccount, play, report.ConfirmedGame?.Title,
+                report.SyncedWithAnother);
     }
 
     /// <summary>
@@ -2009,7 +2010,8 @@ public partial class MainWindow : Window
         // row says nothing new.
         if (SettleSetupWay(game)) redraw = true;
 
-        var (now, mine, account, play, confirmed) = await Task.Run(() => ReadSituation(game));
+        var (now, mine, account, play, confirmed, syncedWith) = await Task.Run(() => ReadSituation(game));
+        AskAgainIfSynced(game, syncedWith);
 
         _situations[game.Path] = now;
         _playStates[game.Path] = play;
@@ -2050,6 +2052,39 @@ public partial class MainWindow : Window
         }
 
         if (_selected is not null && _selected.Path == game.Path) await ShowSelectedAsync();
+    }
+
+    /// <summary>The (game, synced hash) pairs already asked about — each is asked once.</summary>
+    private readonly HashSet<string> _askedAfterSync = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A game's file says it synced with a published version this window does not hold: the
+    /// account's lineages and that game's published entry are read again, and the screen with them.
+    ///
+    /// 🔴 **Why** (user, 2026-10-22): the lineages are read once for the life of the window, so an
+    /// upload made from the game while it was open left the card comparing the file with the version
+    /// before it — and, the file having moved too, saying "Conflict" over a plain "Unpublished
+    /// changes". Publishing from here already reads them again (PublishAsync); a sync from the game
+    /// is the same event seen from the other side.
+    ///
+    /// ⚠ Once per synced hash and game, never on a clock: a published version that really is ahead
+    /// (Update available) is asked about once and then believed.
+    /// </summary>
+    private void AskAgainIfSynced(GameInstall game, string? syncedWith)
+    {
+        if (syncedWith is null || !_settings.Current.OnlineMode) return;
+        if (!_askedAfterSync.Add(game.Path + "|" + syncedWith)) return;
+        _ = AskAgainAfterSyncAsync(game);
+    }
+
+    private async Task AskAgainAfterSyncAsync(GameInstall game)
+    {
+        _online.Forget(game);
+        _lineages.Forget();
+        await _lineages.EnsureAsync(ApiTokenForLookups);
+        // Asks only what is missing or old, which is now this game's entry; ends in its own redraw.
+        StartOnlineSweep();
+        await RepublishAsync();
     }
 
     /// <summary>

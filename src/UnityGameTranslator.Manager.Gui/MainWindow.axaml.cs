@@ -6594,7 +6594,7 @@ public partial class MainWindow : Window
         {
             var api = new CatalogApiClient();
             // The copy this game already holds, read to compare: not a download.
-            var remote = await api.DownloadAsync(published.Id, _settings.Current.ApiToken, update: true);
+            var remote = await api.DownloadAsync(published.Id, report.ModReadsFormat, _settings.Current.ApiToken, update: true);
 
             if (remote is null)
             {
@@ -12896,7 +12896,7 @@ public partial class MainWindow : Window
         var api = new CatalogApiClient();
         // A take, unless this game already holds the lineage and is only refreshing its copy.
         bool refreshing = report.LocalTranslation?.Uuid is { } held && held == translation.Uuid;
-        var json = await api.DownloadAsync(translation.Id, _settings.Current.ApiToken, update: refreshing);
+        var json = await api.DownloadAsync(translation.Id, report.ModReadsFormat, _settings.Current.ApiToken, update: refreshing);
 
         if (json is null)
             return (false, $"The translation could not be downloaded ({api.LastError ?? "no reason given"}). Everything else is in place.");

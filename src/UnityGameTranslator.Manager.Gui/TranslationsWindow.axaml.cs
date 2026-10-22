@@ -617,7 +617,7 @@ public sealed class TranslationsWindow : Window
         {
             // ⚠ The same strip as the game's page, from the same rules — otherwise the same file
             // gets two descriptions depending on which window it was opened in.
-            body.Children.Add(TranslationBadges.ForOnline(translation, installed));
+            body.Children.Add(TranslationBadges.ForOnline(translation, installed, _report.ModReadsFormat));
             body.Children.Add(new QualityBar(translation) { Margin = new Thickness(0, 4, 0, 2) });
             if (QualityBar.Legend(translation) is { } legend) body.Children.Add(legend);
         }
@@ -648,6 +648,10 @@ public sealed class TranslationsWindow : Window
 
         var branchChosen = ownBranchId is { } branch && selectedId == branch;
 
+        // A file this game's mod would read wrong and write back damaged (common/TranslationFormat):
+        // not selectable, and the reason said under the button, before any click.
+        bool tooNew = !TranslationFormat.Reads(_report.ModReadsFormat, translation.FormatVersion);
+
         var take = new Button
         {
             // Named only where there is something to tell it apart from. On every other card the
@@ -672,13 +676,14 @@ public sealed class TranslationsWindow : Window
             // ⚠ Absent-in-effect rather than silently inert: the reason is written under it, with
             // where the act actually lives.
             // ⚠ See _mayChoose: the window is open to anyone, choosing is not.
-            IsEnabled = !chosen && (!installed || branchChosen) && _mayChoose,
+            IsEnabled = !chosen && (!installed || branchChosen) && _mayChoose && !tooNew,
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 8, 0, 0),
         };
 
         var outcome = Ui.Note("");
         outcome.IsVisible = false;
+        if (tooNew) Ui.Say(outcome, TranslationFormat.UpdateTheMod, Tone.Warning);
 
         // ⚠ "This game" is the name of the tab on the game's page (MainWindow.GameTabs), where the
         // choice is applied — named, never "the game's card".

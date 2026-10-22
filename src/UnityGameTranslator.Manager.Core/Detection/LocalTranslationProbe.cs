@@ -377,6 +377,32 @@ public static class LocalTranslationProbe
         }
     }
 
+    /// <summary>
+    /// The format of translation file the game's mod reads, as it writes it in its config
+    /// (`reads_format`, common/TranslationFormat) — 1 when the config does not say: a mod older
+    /// than the key, which reads exactly that.
+    /// </summary>
+    public static int ReadModFormat(string gamePath, LoaderDescriptor descriptor)
+    {
+        var path = DataFile(gamePath, descriptor, ConfigFileName);
+        if (path is null || !File.Exists(path)) return UnityGameTranslator.Common.TranslationFormat.Unannounced;
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return document.RootElement.TryGetProperty("reads_format", out var f)
+                   && f.ValueKind == JsonValueKind.Number && f.TryGetInt32(out int n) && n >= 1
+                ? n
+                : UnityGameTranslator.Common.TranslationFormat.Unannounced;
+        }
+        catch (Exception ex) when (Reading.Failed(ex))
+        {
+            // Unreadable: the format every mod reads — the safe answer for what may be installed.
+            Faults.Say("LocalTranslationProbe.ReadModFormat", ex, Sanitize.Path(path));
+            return UnityGameTranslator.Common.TranslationFormat.Unannounced;
+        }
+    }
+
     /// <summary>One language field, with "auto" and blanks reported as "not set".</summary>
     private static string? Named(JsonElement root, string property)
     {

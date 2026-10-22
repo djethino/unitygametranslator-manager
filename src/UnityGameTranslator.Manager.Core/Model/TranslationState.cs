@@ -171,6 +171,12 @@ public sealed class OnlineTranslation
     [JsonPropertyName("vote_count")] public int VoteCount { get; set; }
 
     /// <summary>
+    /// The format of its file (common/TranslationFormat). Absent from a site older than the field,
+    /// whose files are all format 1 — hence the default.
+    /// </summary>
+    [JsonPropertyName("format_version")] public int FormatVersion { get; set; } = 1;
+
+    /// <summary>
     /// This account's own vote: 1, -1, or null for none.
     ///
     /// ⚠ Only present when the request carried a token. Null therefore means "not voted OR not
@@ -830,6 +836,14 @@ public sealed class GameReport
     /// read — see LocalTranslationProbe.ReadSiteAccount.
     /// </summary>
     public (string? User, string? Server) SiteAccount { get; set; }
+
+    /// <summary>
+    /// The format of translation file this game's mod reads (`reads_format` in its config,
+    /// common/TranslationFormat): 1 when its config does not say — a mod older than the key — and
+    /// this Manager's own format when no mod is installed yet, since the one it installs reads it.
+    /// No translation past it is installed into this game; the way out is updating the mod.
+    /// </summary>
+    public int ModReadsFormat { get; set; } = UnityGameTranslator.Common.TranslationFormat.Current;
 
     /// <summary>
     /// The notices the person put away in the game, as the mod records them in the game's own

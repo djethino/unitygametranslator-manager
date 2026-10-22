@@ -175,7 +175,8 @@ public static class TranslationBadges
     }
 
     /// <summary>A published translation, in the community list.</summary>
-    public static Control ForOnline(OnlineTranslation translation, bool installed)
+    /// <param name="readsUpTo">The format this game's mod reads (GameReport.ModReadsFormat): the format chip is red past it.</param>
+    public static Control ForOnline(OnlineTranslation translation, bool installed, int readsUpTo)
     {
         var counts = TagCounts.From(translation);
 
@@ -217,6 +218,8 @@ public static class TranslationBadges
                 ? from.ToOrigin()
                 : null)
             .Where(badge => badge.Kind != BadgeKind.Publication)
+            // Its file's format, always, as the mod's community list shows it (Badges.Format).
+            .Append(Badges.Format(translation.FormatVersion, readsUpTo))
             .ToList());
     }
 }

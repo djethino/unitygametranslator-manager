@@ -359,6 +359,9 @@ public sealed class GameInventory
 
             report.TextsSeen = TextSystemsProbe.ReadSeen(game.Path, descriptor);
             report.SiteAccount = LocalTranslationProbe.ReadSiteAccount(game.Path, descriptor);
+            report.ModReadsFormat = report.InstalledPluginVersion is null
+                ? UnityGameTranslator.Common.TranslationFormat.Current
+                : LocalTranslationProbe.ReadModFormat(game.Path, descriptor);
             report.ConfirmedGame = Install.GameConfigWriter.ReadGameChoice(game.Path, descriptor);
             report.DismissedNotices = LocalTranslationProbe.ReadDismissedNotices(game.Path, descriptor);
             report.LoaderStanding = ReadLoaderStanding(report);

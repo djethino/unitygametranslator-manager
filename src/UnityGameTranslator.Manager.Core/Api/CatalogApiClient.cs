@@ -1,6 +1,7 @@
 ﻿using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Model;
 using UnityGameTranslator.Manager.Core.Net;
 
@@ -753,7 +754,11 @@ public sealed class CatalogApiClient
     /// taken. Said to the site, which then counts no download: "downloads" there counts players
     /// who took a lineage, not the times a copy was refreshed.
     /// </param>
-    public async Task<string?> DownloadAsync(int translationId, string? apiToken = null,
+    /// <param name="readsFormat">
+    /// The format the game's mod reads (GameReport.ModReadsFormat): the site serves nothing past it,
+    /// so a file that mod would damage is never written into its game.
+    /// </param>
+    public async Task<string?> DownloadAsync(int translationId, int readsFormat, string? apiToken = null,
                                              CancellationToken ct = default, bool update = false)
     {
         LastError = null;
@@ -763,6 +768,8 @@ public sealed class CatalogApiClient
         {
             var url = $"{BuildInfo.ApiBaseUrl}/translations/{translationId}/download" + (update ? "?update=1" : "");
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation(TranslationFormat.Header,
+                readsFormat.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
             if (!string.IsNullOrWhiteSpace(apiToken))
             {
@@ -778,6 +785,13 @@ public sealed class CatalogApiClient
                 // branch belonging to somebody else answers.
                 LastError = "This translation is a branch: only its author and the owner of its "
                           + "Main can download it.";
+                return null;
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                // A file made for a newer mod than this game's (common/TranslationFormat).
+                LastError = TranslationFormat.UpdateTheMod;
                 return null;
             }
 

@@ -95,7 +95,7 @@ public static class Http
         // from precisely the client that matters.
         // GitHubRateLimit outermost: it reads the answer, and names GitHub's "asked too often"
         // for what it is rather than as a network failure.
-        var client = new HttpClient(new GitHubRateLimit(new DeviceHeader(handler ?? DefaultHandler())));
+        var client = new HttpClient(new GitHubRateLimit(new DeviceHeader(new FormatHeader(handler ?? DefaultHandler()))));
 
         client.Timeout = timeout;
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
@@ -110,6 +110,34 @@ public static class Http
         client.MaxResponseContentBufferSize = Limits.TranslationFileBytes;
 
         return client;
+    }
+
+    /// <summary>
+    /// Says to the site which format of translation file this Manager reads (common/TranslationFormat),
+    /// on each request to it: the site lists nothing past it. A request that names a format itself —
+    /// a download for one game, made in the format that game's mod reads — keeps its own.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ The site only: a format is no identifier, but nobody else has a use for it.
+    /// </remarks>
+    private sealed class FormatHeader(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private static readonly string? SiteHost =
+            Uri.TryCreate(BuildInfo.ApiBaseUrl, UriKind.Absolute, out var site) ? site.Host : null;
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (SiteHost is not null && request.RequestUri is { } uri
+                && string.Equals(uri.Host, SiteHost, StringComparison.OrdinalIgnoreCase)
+                && !request.Headers.Contains(TranslationFormat.Header))
+            {
+                request.Headers.TryAddWithoutValidation(TranslationFormat.Header,
+                    TranslationFormat.Current.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     /// <summary>

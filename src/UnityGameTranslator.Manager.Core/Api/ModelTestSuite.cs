@@ -302,8 +302,6 @@ public static class ModelTestSuite
         return source.Length > 0 && source == Letters(translation ?? "");
     }
 
-    private static readonly Regex AnyTag = new(@"<[^>]+>", RegexOptions.Compiled);
-
     /// <summary>
     /// A translation in token form, each tag carrying the number it had IN THE SOURCE.
     ///
@@ -335,7 +333,8 @@ public static class ModelTestSuite
             return Markup.PlaceholderPrefix + index + Markup.PlaceholderSuffix;
         }
 
-        return AnyTag.Replace((translation ?? "").Replace("\n", Backends.LineBreak), match =>
+        // the tags as the socle reads them (Markup: one line, no other `<`), read before the line breaks become tokens
+        return Markup.ReplaceTags(translation ?? "", match =>
         {
             var tag = match.Value;
 
@@ -364,7 +363,7 @@ public static class ModelTestSuite
             for (var i = 0; i < tags.Count; i++)
                 if (!used.Contains(i) && tags[i] == tag) return Token(i);
             return tag;
-        });
+        }).Replace("\n", Backends.LineBreak);
     }
 
     /// <summary>

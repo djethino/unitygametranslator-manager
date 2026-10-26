@@ -160,7 +160,11 @@ internal static class MacChecks
                 "the start file takes the binary's place inside the bundle",
                 "Steam opens a bundle through LaunchServices, which passes no DYLD_INSERT_LIBRARIES on");
 
-            const string shipped = "#!/bin/sh\n# MACOS: architectures to run the game as\narchpreference=\"arm64,x86_64\"\n"
+            Program.Check(UnityGameProbe.Probe(folder) is { Architecture: GameArchitecture.X64 },
+                "once installed, the game is still read as what it runs as",
+                "read through the start file, both installed games were refused by their own install (2026-10-26)");
+
+            const string shipped ="#!/bin/sh\n# MACOS: architectures to run the game as\narchpreference=\"arm64,x86_64\"\n"
                                    + "        export ARCHPREFERENCE=\"${archpreference}\"\n";
             Program.Check(NativeLaunch.WithArchPreference(shipped, GameArchitecture.X64)
                               == shipped.Replace("archpreference=\"arm64,x86_64\"", "archpreference=\"x86_64\"")

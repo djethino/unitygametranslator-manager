@@ -101,6 +101,15 @@ public static class NativeLaunch
     private static bool InsideBundle(string startFile) =>
         startFile.Split('/', '\\')[0] is var first && MacBundle.IsBundleName(first);
 
+    /// <summary>
+    /// The game's own binary in a bundle, looking past the start file when ours stands in its
+    /// place: what the game runs as is read there, not in a shell script. Measured 2026-10-26 —
+    /// read through the start file, both installed games came back "Could not read 32-bit or
+    /// 64-bit" and were refused by their own install.
+    /// </summary>
+    public static string GameBinaryOf(string bundleBinary) =>
+        IsOurStartFile(bundleBinary) && File.Exists(bundleBinary + MovedExtension) ? bundleBinary + MovedExtension : bundleBinary;
+
     /// <summary>Whether this game's start file is in place now — read from the files.</summary>
     public static bool IsInPlace(GameInstall game) =>
         StartFileOf(game) is { } startFile && IsOurStartFile(Path.Combine(game.Path, startFile));

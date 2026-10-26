@@ -65,7 +65,9 @@ public static class EngineModules
         if (executable is not null && MacBundle.IsBundleName(executable))
         {
             var dylib = Path.Combine(MacBundle.FrameworksOf(executable), "UnityPlayer.dylib");
-            return File.Exists(dylib) ? dylib : MacBundle.ExecutablePath(executable) is { } binary && File.Exists(binary) ? binary : null;
+            return File.Exists(dylib) ? dylib
+                : MacBundle.ExecutablePath(executable) is { } binary && File.Exists(binary) ? Install.NativeLaunch.GameBinaryOf(binary)
+                : null;
         }
 
         foreach (var name in new[] { "UnityPlayer.dll", "UnityPlayer.so" })

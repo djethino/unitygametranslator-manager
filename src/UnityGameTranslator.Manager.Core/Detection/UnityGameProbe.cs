@@ -557,7 +557,8 @@ public static partial class UnityGameProbe
         if (executable is not null && MacBundle.IsBundleName(executable))
         {
             return MacBundle.ExecutablePath(executable) is { } binary
-                ? MachOFile.RunsAs(MachOFile.ReadArchitectures(binary), GameArchitectures.OfThisMachine)
+                ? MachOFile.RunsAs(MachOFile.ReadArchitectures(Install.NativeLaunch.GameBinaryOf(binary)),
+                                   GameArchitectures.OfThisMachine)
                 : GameArchitecture.Unknown;
         }
 

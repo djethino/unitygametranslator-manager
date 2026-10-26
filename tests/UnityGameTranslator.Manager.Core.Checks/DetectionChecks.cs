@@ -154,8 +154,11 @@ internal static class DetectionChecks
             "a path through a link resolves to the real folder",
             "compared as text, the two were two libraries and every game appeared twice");
 
-        Program.Check(RealPath.Of(Path.Combine(real, "missing", "..", "steamapps"))
-                      == Path.GetFullPath(Path.Combine(real, "steamapps")),
+        // From the sandbox's own real path: on macOS the temporary folder lives under /var, itself a
+        // link to /private/var, so the sandbox as given is NOT a path free of links there.
+        var plain = RealPath.Of(real);
+        Program.Check(RealPath.Of(Path.Combine(plain, "missing", "..", "steamapps"))
+                      == Path.GetFullPath(Path.Combine(plain, "steamapps")),
             "a path is tidied like GetFullPath when nothing is a link",
             "the plain case must not change");
     }

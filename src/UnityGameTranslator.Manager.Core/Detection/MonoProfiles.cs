@@ -25,7 +25,12 @@ public static class MonoProfiles
     /// <summary>The profile folder a game of this system and version runs on.</summary>
     public static string Profile(EngineModules.Platform platform, UnityVersion version) =>
         version.Major > 2021 || (version.Major == 2021 && version.Minor >= 2)
-            ? platform == EngineModules.Platform.Windows ? "unityjit-win32" : "unityjit-linux"
+            ? platform switch
+            {
+                EngineModules.Platform.Windows => "unityjit-win32",
+                EngineModules.Platform.MacOs => "unityjit-macos",
+                _ => "unityjit-linux",
+            }
             : "4.5";
 
     /// <summary>
@@ -36,6 +41,13 @@ public static class MonoProfiles
     {
         var windows = Path.Combine(game.Path, "MonoBleedingEdge", "EmbedRuntime", "mono-2.0-bdwgc.dll");
         if (File.Exists(windows)) return windows;
+
+        // macOS: in the bundle's Frameworks, beside UnityPlayer.dylib (measured on a 2022.3 game, 2026-10-26).
+        if (game.ExecutablePath is { } bundle && MacBundle.IsBundleName(bundle))
+        {
+            var mac = Path.Combine(MacBundle.FrameworksOf(bundle), "libmonobdwgc-2.0.dylib");
+            return File.Exists(mac) ? mac : null;
+        }
 
         if (game.DataDirectory is null) return null;
 

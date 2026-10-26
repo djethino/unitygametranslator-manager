@@ -125,7 +125,32 @@ public static class NativeLaunch
         if (index < 0) return;
 
         var named = $"executable_name=\"{MovedPathOf(startFile)}\"";
-        File.WriteAllText(script, text.Substring(0, index) + named + text.Substring(index + empty.Length));
+        text = text.Substring(0, index) + named + text.Substring(index + empty.Length);
+
+        if (InsideBundle(startFile)) text = WithArchPreference(text, game.Architecture);
+
+        File.WriteAllText(script, text);
+    }
+
+    /// <summary>
+    /// 🍎 BepInEx's macOS script (from 5.4.23.6) always starts the game through `arch`, with
+    /// <c>archpreference="arm64,x86_64"</c> — which stopped on an Intel Mac with "arch: Unknown
+    /// architecture: arm64", the game then running without its loader (2026-10-26). The script asks
+    /// for this line to be set; it is set to the slice the game was found to run as
+    /// (<see cref="Detection.MachOFile.RunsAs"/>), the same answer that chose the loader's build.
+    /// Left as shipped when that slice is not known, or is arm64 (the shipped default leads with it).
+    /// </summary>
+    public static string WithArchPreference(string script, GameArchitecture runsAs)
+    {
+        if (runsAs != GameArchitecture.X64) return script;
+
+        const string key = "archpreference=\"";
+        var at = script.IndexOf("\n" + key, StringComparison.Ordinal);
+        if (at < 0) return script;
+
+        var start = at + 1 + key.Length;
+        var end = script.IndexOf('"', start);
+        return end < 0 ? script : script.Substring(0, start) + "x86_64" + script.Substring(end);
     }
 
     /// <summary>

@@ -391,6 +391,21 @@ internal static class RuntimeLibrariesChecks
             "IL2CPP: no class library to complete", "");
         Program.Check(melon.MinimumLoaderVersion == "0.7.1" && LoaderSearchPath.For("melonloader", false)!.Separator == ':',
             "MelonLoader: from 0.7.1, separated as the system separates", "read in its sources");
+
+        // run_bepinex.sh as BepInEx 5.4.23.5 ships it, cut down: the setting near the top, and the
+        // same name assigned again where the script reads its command line.
+        var script = LoaderSearchPath.For("bepinex5", windowsBuild: false)!;
+        const string runBepInEx = "#!/bin/sh\n# Overrides default Mono DLL search path\ndll_search_path_override=\"\"\n"
+                                  + "debug_enable=\"0\"\n    --doorstop-mono-dll-search-path-override)\n"
+                                  + "        dll_search_path_override=\"$2\"\n";
+        var told = LoaderSearchPath.Add(runBepInEx, script, entry);
+        Program.Check(script.File == "run_bepinex.sh"
+                      && told.Contains($"\ndll_search_path_override=\"{entry}\"\ndebug_enable")
+                      && told.Contains("        dll_search_path_override=\"$2\"\n"),
+            "a native game's BepInEx is told in run_bepinex.sh, at its first assignment, with no space around '='",
+            "Doorstop there reads no doorstop_config.ini: the ini written for such a game was read by nothing (2026-10-26)");
+        Program.Check(LoaderSearchPath.Remove(told, script, entry) == runBepInEx,
+            "and removing it gives the script back as it was", "byte for byte");
     }
 
     /// <summary>

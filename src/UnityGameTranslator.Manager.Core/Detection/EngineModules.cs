@@ -57,10 +57,17 @@ public static class EngineModules
 
     /// <summary>
     /// The native player binary of a game folder: `UnityPlayer.dll` (Windows), `UnityPlayer.so`
-    /// (Linux) — or, before Unity split the player out, the executable itself, which then holds it.
+    /// (Linux), `Contents/Frameworks/UnityPlayer.dylib` in a macOS bundle — or, before Unity split the
+    /// player out, the executable itself (the bundle's binary on macOS), which then holds it.
     /// </summary>
     public static string? PlayerBinary(string gameFolder, string? executable)
     {
+        if (executable is not null && MacBundle.IsBundleName(executable))
+        {
+            var dylib = Path.Combine(MacBundle.FrameworksOf(executable), "UnityPlayer.dylib");
+            return File.Exists(dylib) ? dylib : MacBundle.ExecutablePath(executable) is { } binary && File.Exists(binary) ? binary : null;
+        }
+
         foreach (var name in new[] { "UnityPlayer.dll", "UnityPlayer.so" })
         {
             var path = Path.Combine(gameFolder, name);
@@ -291,15 +298,16 @@ public static class EngineModules
                                           CannotSupply(game, build?.Version ?? game.UnityVersion, build?.Changeset));
     }
 
-    public enum Platform { Windows, Linux }
+    public enum Platform { Windows, Linux, MacOs }
 
     /// <summary>
-    /// The system a game is built for, as far as engine modules go — a Windows build wherever it
-    /// runs (Proton included), a Linux one, or null for anything else (a macOS build copied over).
+    /// The system a game is built for — a Windows build wherever it runs (Proton included), a Linux
+    /// one, a macOS bundle, or null when none of them can be told.
     /// </summary>
     public static Platform? PlatformOf(Model.GameInstall game)
     {
         if (game.IsWindowsBuild) return Platform.Windows;
+        if (game.ExecutablePath is { } bundle && MacBundle.IsBundleName(bundle)) return Platform.MacOs;
         if (File.Exists(Path.Combine(game.Path, "UnityPlayer.so"))) return Platform.Linux;
 
         // Before 2019.3 the Linux player was the executable itself: an ELF file.
@@ -326,9 +334,13 @@ public static class EngineModules
     /// The sections of Unity's list of downloads that hold a platform's build support, newest
     /// name first — read on 2018.4 ("Linux") and 2021.3 ("Linux-Mono").
     /// </summary>
-    public static IReadOnlyList<string> PackageSections(Platform platform) => platform == Platform.Windows
-        ? new[] { "Windows-Mono" }
-        : new[] { "Linux-Mono", "Linux" };
+    public static IReadOnlyList<string> PackageSections(Platform platform) => platform switch
+    {
+        Platform.Windows => new[] { "Windows-Mono" },
+        Platform.Linux => new[] { "Linux-Mono", "Linux" },
+        // No "Mac-Mono" section exists: the Mac player is inside the editor package (UnityPackage).
+        _ => new[] { "Unity" },
+    };
 
     /// <summary>
     /// Whether Unity signs the engine modules of builds like this one — what decides whether a copy
@@ -355,7 +367,7 @@ public static class EngineModules
     public static string? CannotSupply(Model.GameInstall game, string? version, string? changeset)
     {
         if (PlatformOf(game) is not { } platform)
-            return "this game is not built for Windows or Linux, and Unity's engine modules for it cannot be found";
+            return "this game is not built for Windows, Linux or macOS, and Unity's engine modules for it cannot be found";
 
         if (UnityVersions.Parse(version) is not { } parsed)
             return "the game's Unity version could not be read, so no matching engine modules can be chosen";

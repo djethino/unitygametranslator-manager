@@ -18,10 +18,14 @@ namespace UnityGameTranslator.Manager.Core.Install;
 ///     folder. 0.7.0 has no such key. A partial file is read, completed with defaults and written
 ///     back whole (`LoaderConfig.Initialize`), so a file this tool creates keeps our entry.
 ///   · IL2CPP builds have no class library to complete.
+///   · 🔴 BepInEx in a NATIVE Linux or macOS game (2026-10-26): Doorstop there reads no
+///     `doorstop_config.ini` — `run_bepinex.sh` sets it, from its own `dll_search_path_override="…"`
+///     line near the top, `:`-separated. The ini written for such a game was read by nothing.
 /// </summary>
 public static class LoaderSearchPath
 {
-    public enum Syntax { Ini, Toml }
+    /// <summary>Shell: a `key="value"` assignment in a script — no section, no space around '='.</summary>
+    public enum Syntax { Ini, Toml, Shell }
 
     /// <param name="File">Relative to the game folder, forward slashes.</param>
     /// <param name="MinimumLoaderVersion">The first loader version that honours the key, or null.</param>
@@ -37,9 +41,14 @@ public static class LoaderSearchPath
     public const string Folder = "ugt-runtime-libraries";
 
     /// <summary>The setting for a loader, or null when it has none this tool knows how to write.</summary>
-    /// <param name="windowsBuild">Whether the game is a Windows build — MelonLoader separates as the system does.</param>
+    /// <param name="windowsBuild">
+    /// Whether the game is a Windows build — MelonLoader separates as the system does, and BepInEx is
+    /// configured by its ini there and by its start script in a native game.
+    /// </param>
     public static Setting? For(string loaderId, bool windowsBuild) => loaderId.ToLowerInvariant() switch
     {
+        "bepinex5" or "bepinex6-mono" when !windowsBuild =>
+            new Setting(NativeLaunch.BepInExScript, "", "dll_search_path_override", Syntax.Shell, ':', null),
         "bepinex5" or "bepinex6-mono" =>
             new Setting("doorstop_config.ini", "UnityMono", "dll_search_path_override", Syntax.Ini, ';', null),
         "melonloader" =>
@@ -87,6 +96,25 @@ public static class LoaderSearchPath
     {
         var newline = text is not null && text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
+        if (setting.Syntax == Syntax.Shell)
+        {
+            var script = Lines(text ?? "");
+            var at = Find(script, setting).KeyLine;
+            if (at is { } line)
+            {
+                var listed = Split(ValueOf(script[line]).Value, setting);
+                if (listed.Any(e => SamePath(e, entry))) return text!;
+                script[line] = Render(setting, new[] { entry }.Concat(listed).ToList(), quoted: true);
+            }
+            else
+            {
+                // Before anything runs: right after the interpreter line, when there is one.
+                script.Insert(script.Count > 0 && script[0].StartsWith("#!", StringComparison.Ordinal) ? 1 : 0,
+                              Render(setting, new[] { entry }, quoted: true));
+            }
+            return string.Join(newline, script);
+        }
+
         if (string.IsNullOrEmpty(text))
             return $"[{setting.Section}]{newline}{Render(setting, new[] { entry }, quoted: setting.Syntax == Syntax.Toml)}{newline}";
 
@@ -132,7 +160,7 @@ public static class LoaderSearchPath
         var kept = entries.Where(e => !SamePath(e, entry)).ToList();
         if (kept.Count == entries.Count) return text;
 
-        lines[keyLine] = Render(setting, kept, quoted || setting.Syntax == Syntax.Toml);
+        lines[keyLine] = Render(setting, kept, quoted || setting.Syntax != Syntax.Ini);
         return string.Join(newline, lines);
     }
 
@@ -142,17 +170,21 @@ public static class LoaderSearchPath
 
     private static List<string> Lines(string text) => text.Replace("\r\n", "\n").Split('\n').ToList();
 
-    /// <summary>The section's header line and the key's line inside it, when present.</summary>
+    /// <summary>
+    /// The section's header line and the key's line inside it, when present. A script has no
+    /// section: its FIRST assignment of the key is the setting — the same name is assigned again
+    /// further down, where the script reads its command line.
+    /// </summary>
     private static Located Find(List<string> lines, Setting setting)
     {
         int? section = null;
-        var inSection = false;
+        var inSection = setting.Syntax == Syntax.Shell;
 
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i].Trim();
 
-            if (line.StartsWith('[') && line.EndsWith(']'))
+            if (setting.Syntax != Syntax.Shell && line.StartsWith('[') && line.EndsWith(']'))
             {
                 inSection = line[1..^1].Trim().Equals(setting.Section, StringComparison.OrdinalIgnoreCase);
                 if (inSection) section = i;
@@ -193,6 +225,10 @@ public static class LoaderSearchPath
     private static string Render(Setting setting, IReadOnlyList<string> entries, bool quoted)
     {
         var value = string.Join(setting.Separator, entries);
+
+        // A shell refuses spaces around '=': `key = "x"` runs a command named key.
+        if (setting.Syntax == Syntax.Shell) return $"{setting.Key}=\"{value}\"";
+
         return quoted ? $"{setting.Key} = \"{value}\"" : $"{setting.Key} = {value}".TrimEnd();
     }
 

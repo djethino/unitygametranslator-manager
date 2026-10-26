@@ -133,7 +133,7 @@ public static class ClassLibrarySources
         if (missing.Count == 0) return null;
 
         if (EngineModules.PlatformOf(game) is null)
-            return "this game is not built for Windows or Linux, and Unity's .NET libraries for it cannot be found";
+            return "this game is not built for Windows, Linux or macOS, and Unity's .NET libraries for it cannot be found";
 
         if (UnityVersions.Parse(build ?? game.UnityVersion) is null)
             return "the game's Unity version could not be read, so no matching copy can be chosen";

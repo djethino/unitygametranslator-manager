@@ -35,9 +35,15 @@ public static class UnityPackage
     /// alike, the same bytes), `Variations/mono/Managed/` first in 2021's Windows package, and the
     /// player's own `…_player_nondevelopment_mono/Data/Managed/` in 2021's Linux one — which has no
     /// shared folder, its modules being built per platform.
+    ///
+    /// 🍎 macOS has no build support package of its own: the Mac player ships inside the macOS
+    /// EDITOR package, `Unity/Unity.app/Contents/PlaybackEngines/MacStandaloneSupport/Variations/mono/Managed`
+    /// — met at 400 MB of 4.3 GB and over by 532 MB in 2022.3.62f3 (measured 2026-10-26). Anchored on
+    /// the whole path: the editor's own `Contents/Managed` holds the editor's, not a player's.
     /// </summary>
     private static readonly Regex ModuleFolder = new(
-        @"^(Managed|Variations/(mono/Managed|(win(32|64)|linux(32|64))_player_nondevelopment_mono/Data/Managed))$",
+        @"^(Managed|Variations/(mono/Managed|(win(32|64)|linux(32|64))_player_nondevelopment_mono/Data/Managed)"
+        + @"|Unity/Unity\.app/Contents/PlaybackEngines/MacStandaloneSupport/Variations/mono/Managed)$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>

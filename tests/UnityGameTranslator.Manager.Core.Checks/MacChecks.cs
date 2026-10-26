@@ -160,6 +160,14 @@ internal static class MacChecks
                 "the start file takes the binary's place inside the bundle",
                 "Steam opens a bundle through LaunchServices, which passes no DYLD_INSERT_LIBRARIES on");
 
+            const string shipped = "#!/bin/sh\n# MACOS: architectures to run the game as\narchpreference=\"arm64,x86_64\"\n"
+                                   + "        export ARCHPREFERENCE=\"${archpreference}\"\n";
+            Program.Check(NativeLaunch.WithArchPreference(shipped, GameArchitecture.X64)
+                              == shipped.Replace("archpreference=\"arm64,x86_64\"", "archpreference=\"x86_64\"")
+                          && NativeLaunch.WithArchPreference(shipped, GameArchitecture.Arm64) == shipped,
+                "BepInEx's script runs the game as the slice the loader was chosen for",
+                "its arm64-first default stopped on an Intel Mac: \"Unknown architecture: arm64\" (2026-10-26)");
+
             var removed = new List<string>();
             NativeLaunch.Remove(folder, recorded!, removed);
             Program.Check(File.ReadAllBytes(binary).SequenceEqual(machO) && !File.Exists(moved),

@@ -272,6 +272,10 @@ public static class RuntimeLibrariesInstaller
             var temporary = Path.Combine(staging, "search-path.cfg");
             WriteText(temporary, updated, bom);
             files.PlaceFile(temporary, setting.File);
+
+            // 🔴 A copy takes the mode of what it copies: the start script would land as plain text,
+            // and the game's start file would then run the game without its loader, saying nothing.
+            if (setting.Syntax == LoaderSearchPath.Syntax.Shell) NativeLaunch.MakeExecutables(game.Path, loader);
         }
 
         // Ours, from before, that this choice no longer includes — a game update needing fewer.
@@ -540,7 +544,7 @@ public static class RuntimeLibrariesInstaller
             throw new InvalidOperationException("This game's Unity build could not be identified, so Unity's download cannot be found. Nothing was added.");
 
         var platform = EngineModules.PlatformOf(game)
-            ?? throw new InvalidOperationException("This game is not built for Windows or Linux. Nothing was added.");
+            ?? throw new InvalidOperationException("This game is not built for Windows, Linux or macOS. Nothing was added.");
 
         var folder = await DownloadModulesAsync(need, platform, http, staging, cache, status, ct).ConfigureAwait(false);
 
@@ -602,7 +606,7 @@ public static class RuntimeLibrariesInstaller
 
         var package = await UnityPackageOf(build, need.Changeset!, EngineModules.PackageSections(platform), http, status, ct)
                           .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Unity does not list a {platform} Build Support package for {build}. Nothing was added.");
+            ?? throw new InvalidOperationException($"Unity does not list the package holding the engine modules of {build}. Nothing was added.");
 
         status?.Invoke($"Downloading Unity's engine modules for {build} from {RuntimeLibraryOrigins.UnityDownloadHost}...");
 

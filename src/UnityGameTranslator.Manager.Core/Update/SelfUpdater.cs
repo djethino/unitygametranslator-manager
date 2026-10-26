@@ -226,7 +226,13 @@ public sealed class SelfUpdater
             return "An AppImage cannot update itself. Install UGT Manager to get updates, "
                    + "or download the new AppImage.";
 
-        var folder = Path.GetDirectoryName(executable);
+        // macOS: the whole bundle is replaced, in the folder holding it — that is where to write.
+        var bundle = Detection.MacBundle.BundleOfBinary(executable);
+        if (bundle is not null && Detection.MacBundle.IsTranslocated(bundle))
+            return "macOS runs UGT Manager from a temporary copy until it is moved. "
+                   + "Move it to the Applications folder to get updates.";
+
+        var folder = Path.GetDirectoryName(bundle ?? executable);
         if (folder is null || !Directory.Exists(folder))
             return "UGT Manager cannot find the folder it is running from, so it cannot update itself.";
 
@@ -389,6 +395,14 @@ public sealed class SelfUpdater
                         declaredBytes: offer.SizeBytes, ct: ct)
             .ConfigureAwait(false);
 
+        if (Detection.MacBundle.BundleOfBinary(executable) is { } bundle)
+        {
+            var set = ReplaceBundle(bundle, fetched.ExtractedPath, _platform.ExecutableFileName, offer.CurrentVersion);
+            try { Directory.Delete(staging, recursive: true); }
+            catch (Exception ex) when (Reading.WriteFailed(ex)) { Faults.Say("SelfUpdater staging", ex, Sanitize.Path(staging)); }
+            return new SelfUpdateResult(executable, set, offer.NewVersion, target.IsInstalledCopy);
+        }
+
         var incoming = Path.Combine(fetched.ExtractedPath, _platform.ExecutableFileName);
         if (!File.Exists(incoming))
         {
@@ -435,6 +449,44 @@ public sealed class SelfUpdater
     }
 
     /// <summary>
+    /// 🍎 Puts the downloaded bundle in place of the running one and returns where the old one was
+    /// set aside — the same three rules as for a single file, applied to the whole .app.
+    ///
+    /// ⚠ The whole bundle, never the binary alone: the bundle's ad hoc signature seals its
+    /// Info.plist and resources, and a bundle whose binary changed under its seal no longer verifies.
+    /// Renaming a running application's bundle is allowed: the open files stay open by identity.
+    /// Pure file operations, so the checks can play the sequence.
+    /// </summary>
+    public static string ReplaceBundle(string bundle, string extractedPath, string executableFileName, string currentVersion)
+    {
+        var incoming = Path.Combine(extractedPath, Platform.MacPlatform.AppBundleName);
+        if (!File.Exists(Path.Combine(incoming, "Contents", "MacOS", executableFileName)))
+        {
+            throw new InvalidOperationException(
+                $"The download does not contain {Platform.MacPlatform.AppBundleName} with its program. Nothing was replaced.");
+        }
+
+        var previous = $"{bundle}{PreviousMarker}{currentVersion}";
+        var attempt = 1;
+        while (Directory.Exists(previous) || File.Exists(previous))
+            previous = $"{bundle}{PreviousMarker}{currentVersion}-{++attempt}";
+
+        Directory.Move(bundle, previous);
+        try
+        {
+            Directory.Move(incoming, bundle);
+        }
+        catch
+        {
+            Directory.Move(previous, bundle);
+            throw;
+        }
+
+        MakeExecutable(Path.Combine(bundle, "Contents", "MacOS", executableFileName));
+        return previous;
+    }
+
+    /// <summary>
     /// Clears binaries set aside by a previous update, and reports how many went.
     ///
     /// Called at startup, and that timing IS the safety net: reaching this line means the new
@@ -446,6 +498,9 @@ public sealed class SelfUpdater
     {
         var executable = RunningExecutable;
         if (executable is null) return 0;
+
+        // macOS: the bundle was set aside whole, beside the one now running.
+        if (Detection.MacBundle.BundleOfBinary(executable) is { } bundle) return ClearPreviousBundles(bundle);
 
         var folder = Path.GetDirectoryName(executable);
         if (folder is null) return 0;
@@ -480,6 +535,39 @@ public sealed class SelfUpdater
         return cleared;
     }
 
+    /// <summary>The bundles an update set aside beside <paramref name="bundle"/>, removed; how many went. Never throws.</summary>
+    public static int ClearPreviousBundles(string bundle)
+    {
+        var folder = Path.GetDirectoryName(bundle);
+        if (folder is null) return 0;
+
+        var cleared = 0;
+        var stem = Path.GetFileName(bundle) + PreviousMarker;
+        try
+        {
+            foreach (var old in Directory.EnumerateDirectories(folder, stem + "*"))
+            {
+                try
+                {
+                    Directory.Delete(old, recursive: true);
+                    cleared++;
+                }
+                catch (Exception ex) when (Reading.WriteFailed(ex))
+                {
+                    // Not ours to delete, or in use. Tried again at the next start.
+                    Journal.Note("SelfUpdater.ClearPreviousBundles", $"{Path.GetFileName(old)} left for now ({ex.GetType().Name})");
+                }
+            }
+        }
+        catch (Exception ex) when (Reading.Failed(ex))
+        {
+            // An unreadable folder is not a reason to refuse to start — said.
+            Faults.Say("SelfUpdater.ClearPreviousBundles", ex, Sanitize.Path(folder));
+        }
+
+        return cleared;
+    }
+
     /// <summary>
     /// The archive this system needs, named exactly as prepare-release.ps1 writes it.
     ///
@@ -491,17 +579,18 @@ public sealed class SelfUpdater
     /// a case to work around: handing someone an x64 binary for an arm64 machine would produce a
     /// tool that no longer starts, and the previous one is already renamed by then.
     /// </summary>
-    private string? AssetNameFor(string version)
-    {
-        if (_platform.HostArchitecture != GameArchitecture.X64) return null;
+    private string? AssetNameFor(string version) => AssetName(_platform.OsId, _platform.HostArchitecture, version);
 
-        return _platform.OsId switch
-        {
-            "windows" => $"UnityGameTranslatorManager-v{version}-win-x64.zip",
-            "linux" => $"UnityGameTranslatorManager-v{version}-linux-x64.tar.gz",
-            _ => null,
-        };
-    }
+    /// <summary>The archive for a system and machine, or null when none is published. Pure: held by the checks.</summary>
+    public static string? AssetName(string osId, GameArchitecture host, string version) => (osId, host) switch
+    {
+        ("windows", GameArchitecture.X64) => $"UnityGameTranslatorManager-v{version}-win-x64.zip",
+        ("linux", GameArchitecture.X64) => $"UnityGameTranslatorManager-v{version}-linux-x64.tar.gz",
+        // Both Mac architectures are built: an Intel build on Apple Silicon would run through Rosetta.
+        ("macos", GameArchitecture.X64) => $"UnityGameTranslatorManager-v{version}-osx-x64.tar.gz",
+        ("macos", GameArchitecture.Arm64) => $"UnityGameTranslatorManager-v{version}-osx-arm64.tar.gz",
+        _ => null,
+    };
 
     /// <summary>
     /// The checksum to hold the download to, from the two places it can be stated.

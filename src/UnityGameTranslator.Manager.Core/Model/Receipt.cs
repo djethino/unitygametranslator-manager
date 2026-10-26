@@ -162,6 +162,13 @@ public sealed class ReceiptWineOverride
     [JsonPropertyName("file")] public string File { get; set; } = "";
     [JsonPropertyName("dll")] public string Dll { get; set; } = "";
 
+    /// <summary>
+    /// The executable the override was written for, in a prefix shared by several games (Wine's
+    /// AppDefaults); null for the prefix-wide section — a Proton prefix, and every receipt written
+    /// before this field existed.
+    /// </summary>
+    [JsonPropertyName("app")] public string? App { get; set; }
+
     /// <summary>What the entry held before; null when there was none, and uninstall removes it.</summary>
     [JsonPropertyName("previous")] public string? Previous { get; set; }
 }

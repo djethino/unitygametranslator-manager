@@ -67,6 +67,8 @@ internal static class Program
         MacChecks.WhatABundleSays();
         MacChecks.AGameInABundle();
         WinePrefixChecks.WhatThePrefixHolds();
+        WinePrefixChecks.WhatASharedBottleHolds();
+        MacChecks.HowTheMacAppUpdates();
         SetupWayChecks.WhenTheSetupHasBeenAnswered();
         HotkeySettleChecks.WhenTheKeyMovesInTheGame();
         PreferenceFieldsChecks.WhatAGamesAnswersAreFor();

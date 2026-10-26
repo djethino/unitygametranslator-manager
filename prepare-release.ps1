@@ -1,6 +1,6 @@
 ﻿#!/usr/bin/env pwsh
 # UnityGameTranslator Manager — release preparation
-# Usage: ./prepare-release.ps1 [-Rid win-x64,linux-x64]
+# Usage: ./prepare-release.ps1 [-Rid win-x64,linux-x64,osx-x64,osx-arm64] [-MacSigner { … }]
 #
 # Produces, in ./releases/, one archive per system and its .sha256 sidecar — plus, for Linux, an
 # AppImage and its own sidecar (built in a Docker container: see New-AppImage).
@@ -22,7 +22,16 @@ param(
     #
     # ⚠ The archive is then named "-local", because the one thing this must not allow is publishing
     # such a build by mistake. Without the switch, the addresses are CHECKED — see below.
-    [string] $LocalSite
+    [string] $LocalSite,
+
+    # 🍎 **Who signs the macOS bundle, when this does not run on a Mac** (osx-x64, osx-arm64).
+    #
+    # A bundle left unsigned is declared "damaged" once downloaded, with no way past it; signed ad hoc
+    # (no Apple account), it gets the ordinary "Open Anyway" in System Settings (measured 2026-10-26).
+    # Only Apple's codesign signs a bundle, so off macOS a Mac has to: called as
+    # `& $MacSigner <folder holding UGT Manager.app> <archive to write>`, it signs the bundle and
+    # writes the .tar.gz. On macOS, the local codesign does it and this is not needed.
+    [scriptblock] $MacSigner
 )
 
 $ErrorActionPreference = 'Stop'
@@ -214,6 +223,118 @@ function New-AppImage {
     if (-not (Test-Path $Destination)) { throw "appimagetool reported success but $outName is not there" }
 }
 
+# ── macOS ──────────────────────────────────────────────────────────────────────────────────────
+# The bundle's name. ⚠ One contract with MacPlatform.AppBundleName: the updater looks for exactly
+# this folder in the archive it downloads.
+$macAppName = 'UGT Manager.app'
+
+# An .icns made from app.ico — one source for the icon on every system. Its PNG frames go in as the
+# PNG entries macOS reads since 10.7 (16, 32, 64 and 128 pixels: the sizes app.ico holds).
+function New-Icns {
+    param([Parameter(Mandatory)] [string] $IcoPath, [Parameter(Mandatory)] [string] $Destination)
+
+    $types = @{ 16 = 'icp4'; 32 = 'icp5'; 64 = 'icp6'; 128 = 'ic07' }
+    $ico = [System.IO.File]::ReadAllBytes($IcoPath)
+    $count = [BitConverter]::ToUInt16($ico, 4)
+    $entries = New-Object System.IO.MemoryStream
+
+    function Write-BigEndian([System.IO.Stream] $stream, [int] $value) {
+        $stream.WriteByte(($value -shr 24) -band 0xFF); $stream.WriteByte(($value -shr 16) -band 0xFF)
+        $stream.WriteByte(($value -shr 8) -band 0xFF); $stream.WriteByte($value -band 0xFF)
+    }
+
+    for ($i = 0; $i -lt $count; $i++) {
+        $at = 6 + $i * 16
+        $size = if ($ico[$at] -eq 0) { 256 } else { [int]$ico[$at] }
+        $length = [BitConverter]::ToInt32($ico, $at + 8)
+        $offset = [BitConverter]::ToInt32($ico, $at + 12)
+        $isPng = $ico[$offset] -eq 0x89 -and $ico[$offset + 1] -eq 0x50
+        if (-not $isPng -or -not $types.ContainsKey($size)) { continue }
+
+        $entries.Write([System.Text.Encoding]::ASCII.GetBytes($types[$size]), 0, 4)
+        Write-BigEndian $entries ($length + 8)
+        $entries.Write($ico, $offset, $length)
+    }
+    if ($entries.Length -eq 0) { throw "$IcoPath holds no PNG frame an .icns can take" }
+
+    $file = [System.IO.File]::Create($Destination)
+    try {
+        $file.Write([System.Text.Encoding]::ASCII.GetBytes('icns'), 0, 4)
+        Write-BigEndian $file ([int]$entries.Length + 8)
+        $entries.WriteTo($file)
+    }
+    finally { $file.Dispose() }
+}
+
+# The bundle, unsigned: the binary in Contents/MacOS under the name the platform expects, the
+# licences in Contents/Resources (they travel with the application), the icon, and the property
+# list naming them. LF only: Info.plist is read by macOS, not by Notepad.
+function New-MacBundle {
+    param(
+        [Parameter(Mandatory)] [string] $StagingDir,
+        [Parameter(Mandatory)] [string] $ExecutableName,
+        [Parameter(Mandatory)] [string] $BundleRoot
+    )
+
+    # ⚠ Full path first: the .NET writers below resolve a relative one against the process, not
+    # against PowerShell's location (the same trap as New-TarGz's).
+    $BundleRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundleRoot)
+    $contents = Join-Path (Join-Path $BundleRoot $macAppName) 'Contents'
+    $macOs = Join-Path $contents 'MacOS'
+    $resources = Join-Path $contents 'Resources'
+    New-Item -ItemType Directory -Force -Path $macOs, $resources | Out-Null
+
+    Move-Item -LiteralPath (Join-Path $StagingDir $ExecutableName) -Destination (Join-Path $macOs $ExecutableName)
+    Get-ChildItem -LiteralPath $StagingDir -File | Move-Item -Destination $resources
+    New-Icns -IcoPath (Join-Path $PSScriptRoot 'src/UnityGameTranslator.Manager.Gui/Assets/app.ico') `
+             -Destination (Join-Path $resources 'AppIcon.icns')
+
+    # .NET 8 runs from macOS 12 on. No document type: opening a .ugtpack from Finder needs the
+    # application to answer Apple's open-document event, which it does not do yet.
+    $plist = @(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        '<plist version="1.0">'
+        '<dict>'
+        "    <key>CFBundleExecutable</key><string>$ExecutableName</string>"
+        '    <key>CFBundleIdentifier</key><string>com.asymptomatikgames.ugtmanager</string>'
+        '    <key>CFBundleName</key><string>UGT Manager</string>'
+        '    <key>CFBundleDisplayName</key><string>UGT Manager</string>'
+        '    <key>CFBundleIconFile</key><string>AppIcon</string>'
+        '    <key>CFBundlePackageType</key><string>APPL</string>'
+        "    <key>CFBundleShortVersionString</key><string>$Version</string>"
+        "    <key>CFBundleVersion</key><string>$Version</string>"
+        '    <key>LSMinimumSystemVersion</key><string>12.0</string>'
+        '    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>'
+        '    <key>NSHighResolutionCapable</key><true/>'
+        '</dict>'
+        '</plist>'
+        ''
+    ) -join "`n"
+    [System.IO.File]::WriteAllText((Join-Path $contents 'Info.plist'), $plist, [System.Text.UTF8Encoding]::new($false))
+}
+
+# On a Mac: Apple's codesign, ad hoc (no Apple account), then the archive — written by the system's
+# tar, which keeps the modes the bundle needs. Extended attributes go first: codesign refuses a
+# bundle carrying any ("resource fork, Finder information, or similar detritus not allowed").
+function Invoke-LocalMacSign {
+    param(
+        [Parameter(Mandatory)] [string] $BundleRoot,
+        [Parameter(Mandatory)] [string] $ExecutableName,
+        [Parameter(Mandatory)] [string] $Destination
+    )
+
+    $app = Join-Path $BundleRoot $macAppName
+    & chmod 755 (Join-Path $app "Contents/MacOS/$ExecutableName")
+    & xattr -cr $app
+    & codesign --force --sign - $app
+    if ($LASTEXITCODE -ne 0) { throw "codesign failed for $app" }
+    & codesign --verify --strict $app
+    if ($LASTEXITCODE -ne 0) { throw "The signed bundle does not verify: $app" }
+    & tar -czf $Destination -C $BundleRoot $macAppName
+    if ($LASTEXITCODE -ne 0) { throw "Could not archive $app" }
+}
+
 [xml]$props = Get-Content 'Directory.Build.props'
 $Version = ($props.Project.PropertyGroup | Where-Object { $_.Version }).Version
 if (-not $Version) { throw 'No <Version> found in Directory.Build.props' }
@@ -281,10 +402,20 @@ $releasesDir = 'releases'
 # Linux gets a tar.gz rather than a zip for one concrete reason: a zip cannot carry the execute
 # bit. Someone unpacking it on a Steam Deck would get a file the desktop refuses to run, with
 # nothing on screen saying why. A tar preserves the mode, and Ark and tar both honour it.
+#
+# macOS gets a .tar.gz holding UGT Manager.app, signed ad hoc on a Mac (-MacSigner): Archive Utility
+# opens it on a double-click and keeps the modes, and the updater reads the same file.
 $targets = @(
-    @{ Rid = 'win-x64';   Executable = 'UnityGameTranslatorManager.exe'; Archive = 'zip'    ; Shim = $true ; AppImage = $false }
-    @{ Rid = 'linux-x64'; Executable = 'unitygametranslator-manager';    Archive = 'tar.gz' ; Shim = $false; AppImage = $true }
+    @{ Rid = 'win-x64';   Executable = 'UnityGameTranslatorManager.exe'; Archive = 'zip'    ; Shim = $true ; AppImage = $false; MacBundle = $false }
+    @{ Rid = 'linux-x64'; Executable = 'unitygametranslator-manager';    Archive = 'tar.gz' ; Shim = $false; AppImage = $true ; MacBundle = $false }
+    @{ Rid = 'osx-x64';   Executable = 'unitygametranslator-manager';    Archive = 'tar.gz' ; Shim = $false; AppImage = $false; MacBundle = $true }
+    @{ Rid = 'osx-arm64'; Executable = 'unitygametranslator-manager';    Archive = 'tar.gz' ; Shim = $false; AppImage = $false; MacBundle = $true }
 ) | Where-Object { $Rid -contains $_.Rid }
+
+# Refused before anything is built: a bundle nothing can sign would only be found at the end.
+if (($targets | Where-Object { $_.MacBundle }) -and -not $IsMacOS -and -not $MacSigner) {
+    throw 'A macOS bundle is signed on a Mac: run this on macOS, pass -MacSigner, or leave osx-* out of -Rid.'
+}
 
 # The Windows command line entry point: one line of batch, not a second program.
 #
@@ -387,7 +518,21 @@ foreach ($target in $targets) {
     $archiveName = "$base.$($target.Archive)"
     $archivePath = Join-Path $releasesDir $archiveName
 
-    if ($target.Archive -eq 'zip') {
+    if ($target.MacBundle) {
+        $bundleRoot = Join-Path $releasesDir "bundle-$rid"
+        if (Test-Path $bundleRoot) { Remove-Item -Recurse -Force $bundleRoot }
+        New-MacBundle -StagingDir $stagingDir -ExecutableName $target.Executable -BundleRoot $bundleRoot
+
+        # Full paths: the signer may run anywhere, and .NET resolves relative ones against the process.
+        $bundleFull = (Resolve-Path $bundleRoot).Path
+        $archiveFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($archivePath)
+        if ($IsMacOS) { Invoke-LocalMacSign -BundleRoot $bundleFull -ExecutableName $target.Executable -Destination $archiveFull }
+        else { & $MacSigner $bundleFull $archiveFull }
+
+        if (-not (Test-Path $archivePath)) { throw "The macOS signer wrote no $archiveName" }
+        Remove-Item -Recurse -Force $bundleRoot
+    }
+    elseif ($target.Archive -eq 'zip') {
         Compress-Archive -Path (Join-Path $stagingDir '*') -DestinationPath $archivePath
     }
     else {

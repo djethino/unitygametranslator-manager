@@ -94,8 +94,11 @@ public static class GameLaunch
         game.RunsUnderProton
             ? ("Set this as the game's Steam launch options:",
                $"WINEDLLOVERRIDES=\"{dll}=n,b\" %command%")
-            : ("Add this environment variable in the game's settings in its launcher (Heroic, Lutris, Bottles):",
+            : ($"Add this environment variable in the game's settings in its launcher ({WineLaunchers}):",
                $"WINEDLLOVERRIDES={dll}=n,b");
+
+    /// <summary>The launchers that give a Windows game its Wine on this system, named for the advice above.</summary>
+    private static string WineLaunchers => OperatingSystem.IsMacOS() ? "CrossOver, Whisky, Heroic" : "Heroic, Lutris, Bottles";
 
     /// <summary>
     /// How this game runs on this computer — native, Proton or Wine — or null on Windows, where

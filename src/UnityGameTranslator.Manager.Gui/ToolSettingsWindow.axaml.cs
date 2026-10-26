@@ -154,7 +154,9 @@ public sealed class ToolSettingsWindow : Window
         layout.Children.Add(LoadersCard());
         layout.Children.Add(NetworkCard());
         layout.Children.Add(HomeCard());
-        layout.Children.Add(PackTypeCard());
+        // Not on macOS: a file opened from Finder reaches an application as an Apple event, which
+        // UGT Manager does not answer yet — an Associate button there could not do what it says.
+        if (!OperatingSystem.IsMacOS()) layout.Children.Add(PackTypeCard());
         layout.Children.Add(FilesCard());
 
         var cancel = new Button { Content = "Cancel", IsCancel = true };
@@ -1035,6 +1037,10 @@ public sealed class ToolSettingsWindow : Window
     /// </summary>
     private Control HomeCard()
     {
+        // 🍎 macOS has its own way in and out: an application lives in the Applications folder and
+        // leaves by the Trash. Offering an install of our own there would be a second way to do it.
+        if (OperatingSystem.IsMacOS()) return MacHomeCard();
+
         var panel = new StackPanel { Spacing = 10 };
         var installer = new SelfInstaller(_platform);
         var installed = installer.Installed();
@@ -1145,6 +1151,31 @@ public sealed class ToolSettingsWindow : Window
     /// ⚠ Greyed on a portable copy, and the reason is written, not left to a tooltip: a copy that
     /// can be moved cannot be what the system opens packs with.
     /// </summary>
+    /// <summary>
+    /// Where the application runs from on macOS, and the one thing worth saying: moved out of
+    /// Downloads, it updates itself; run where it was downloaded, macOS runs a temporary copy that
+    /// nothing can update (SelfUpdater.WhyCannotApply says the same at the moment of updating).
+    /// </summary>
+    private Control MacHomeCard()
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        var running = SelfUpdater.RunningExecutable;
+        var bundle = running is null ? null : UnityGameTranslator.Manager.Core.Detection.MacBundle.BundleOfBinary(running);
+
+        if (bundle is not null && UnityGameTranslator.Manager.Core.Detection.MacBundle.IsTranslocated(bundle))
+        {
+            panel.Children.Add(Note("Move UGT Manager to the Applications folder. Until then macOS runs a "
+                                    + "temporary copy, and updates cannot be applied.", Tone.Warning));
+        }
+        else
+        {
+            panel.Children.Add(Note(bundle ?? running ?? "UGT Manager"));
+            panel.Children.Add(Note("To remove UGT Manager, move it to the Trash."));
+        }
+
+        return Card("Installation", null, panel);
+    }
+
     private Control PackTypeCard()
     {
         var installer = new SelfInstaller(_platform);

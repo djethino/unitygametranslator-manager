@@ -184,6 +184,59 @@ internal static class MacChecks
         }
     }
 
+    /// <summary>UGT Manager updating itself on a Mac: which archive, and the bundle swapped whole.</summary>
+    internal static void HowTheMacAppUpdates()
+    {
+        Program.Section("UGT Manager on macOS: which archive, and the bundle replaced whole");
+
+        Program.Check(Update.SelfUpdater.AssetName("macos", GameArchitecture.Arm64, "1.0.0") == "UnityGameTranslatorManager-v1.0.0-osx-arm64.tar.gz"
+                      && Update.SelfUpdater.AssetName("macos", GameArchitecture.X64, "1.0.0") == "UnityGameTranslatorManager-v1.0.0-osx-x64.tar.gz"
+                      && Update.SelfUpdater.AssetName("linux", GameArchitecture.Arm64, "1.0.0") is null,
+            "each Mac gets the archive of its own processor, named as prepare-release.ps1 writes it",
+            "a name that differs is an update that is quietly never found");
+
+        var app = Path.Combine("Applications", "UGT Manager.app");
+        Program.Check(MacBundle.BundleOfBinary(Path.Combine(app, "Contents", "MacOS", "unitygametranslator-manager")) == app
+                      && MacBundle.BundleOfBinary(Path.Combine("opt", "ugt", "unitygametranslator-manager")) is null
+                      && MacBundle.IsTranslocated("/private/var/folders/x/AppTranslocation/1A2B/d/UGT Manager.app"),
+            "the running bundle is found from its binary, and macOS's temporary copy is told apart",
+            "an update written into the temporary copy would vanish at the next launch");
+
+        var root = Path.Combine(Path.GetTempPath(), "ugt-update-" + Guid.NewGuid().ToString("N"));
+        var bundle = Path.Combine(root, "Applications", Platform.MacPlatform.AppBundleName);
+        var extracted = Path.Combine(root, "staging");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(bundle, "Contents", "MacOS"));
+            File.WriteAllText(Path.Combine(bundle, "Contents", "MacOS", "unitygametranslator-manager"), "old");
+            File.WriteAllText(Path.Combine(bundle, "Contents", "Info.plist"), "old plist");
+            Directory.CreateDirectory(Path.Combine(extracted, Platform.MacPlatform.AppBundleName, "Contents", "MacOS"));
+            File.WriteAllText(Path.Combine(extracted, Platform.MacPlatform.AppBundleName, "Contents", "MacOS", "unitygametranslator-manager"), "new");
+            File.WriteAllText(Path.Combine(extracted, Platform.MacPlatform.AppBundleName, "Contents", "Info.plist"), "new plist");
+
+            var previous = Update.SelfUpdater.ReplaceBundle(bundle, extracted, "unitygametranslator-manager", "0.5.4");
+            Program.Check(File.ReadAllText(Path.Combine(bundle, "Contents", "MacOS", "unitygametranslator-manager")) == "new"
+                          && File.ReadAllText(Path.Combine(bundle, "Contents", "Info.plist")) == "new plist"
+                          && File.ReadAllText(Path.Combine(previous, "Contents", "MacOS", "unitygametranslator-manager")) == "old",
+                "the whole bundle is replaced, the old one kept aside until the new one has run",
+                "the binary alone under the old bundle's seal would no longer verify");
+
+            Program.Check(Update.SelfUpdater.ClearPreviousBundles(bundle) == 1 && !Directory.Exists(previous) && Directory.Exists(bundle),
+                "the next start clears the old bundle, and only it", "a copy left behind would sit in the Applications folder for ever");
+
+            Directory.CreateDirectory(Path.Combine(extracted, "empty"));
+            var refused = false;
+            try { Update.SelfUpdater.ReplaceBundle(bundle, Path.Combine(extracted, "empty"), "unitygametranslator-manager", "0.5.5"); }
+            catch (InvalidOperationException) { refused = true; }
+            Program.Check(refused && File.ReadAllText(Path.Combine(bundle, "Contents", "MacOS", "unitygametranslator-manager")) == "new",
+                "a download without the bundle replaces nothing", "the tool that runs must never be removed for nothing");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string Write(byte[] bytes)
     {
         var path = Path.Combine(Path.GetTempPath(), "ugt-macho-" + Guid.NewGuid().ToString("N"));

@@ -19,6 +19,12 @@ public sealed class MacPlatform : IPlatform
 {
     public string OsId => "macos";
 
+    /// <summary>
+    /// The application's bundle. ⚠ One contract with prepare-release.ps1 ($macAppName), which packs
+    /// it: the updater looks for exactly this folder in the archive it downloads.
+    /// </summary>
+    public const string AppBundleName = "UGT Manager.app";
+
     public GameArchitecture HostArchitecture => GameArchitectures.OfThisMachine;
 
     private static string Home =>
@@ -45,6 +51,52 @@ public sealed class MacPlatform : IPlatform
     {
         var heroic = Path.Combine(Home, "Games", "Heroic");
         if (Directory.Exists(heroic)) yield return new GameRootHint(heroic, GameStore.Manual);
+
+        // 🔸 Windows games run through Wine on a Mac live inside a bottle's drive_c, where Windows
+        // stores install them. Not tested with real bottles yet (2026-10-26): the folders are those
+        // CrossOver and Whisky document, and the stores' Windows defaults.
+        foreach (var bottles in new[]
+                 {
+                     Path.Combine(ApplicationSupport, "CrossOver", "Bottles"),
+                     Path.Combine(Home, "Library", "Containers", "com.isaacmarovitz.Whisky", "Bottles"),
+                 })
+        {
+            foreach (var root in WindowsGameFoldersIn(bottles)) yield return new GameRootHint(root, GameStore.Manual);
+        }
+    }
+
+    private static IReadOnlyList<string> BottlesIn(string bottles)
+    {
+        try { return Directory.EnumerateDirectories(bottles).ToList(); }
+        catch (Exception ex) when (Reading.Failed(ex))
+        {
+            // A bottle folder this account cannot read: its games are not listed — noted.
+            Journal.Note("MacPlatform.ExtraGameRoots", $"{Sanitize.Path(bottles)}: not searched ({ex.GetType().Name})");
+            return [];
+        }
+    }
+
+    /// <summary>Where Steam, Epic and GOG put Windows games, in each bottle of a folder of bottles.</summary>
+    private static IEnumerable<string> WindowsGameFoldersIn(string bottles)
+    {
+        if (!Directory.Exists(bottles)) yield break;
+
+        foreach (var bottle in BottlesIn(bottles))
+        {
+            var drive = Path.Combine(bottle, "drive_c");
+            foreach (var relative in new[]
+                     {
+                         Path.Combine("Program Files (x86)", "Steam", "steamapps", "common"),
+                         Path.Combine("Program Files", "Steam", "steamapps", "common"),
+                         Path.Combine("Program Files", "Epic Games"),
+                         Path.Combine("Program Files (x86)", "GOG Galaxy", "Games"),
+                         "GOG Games",
+                     })
+            {
+                var folder = Path.Combine(drive, relative);
+                if (Directory.Exists(folder)) yield return folder;
+            }
+        }
     }
 
     public string UserDataDirectory => Path.Combine(ApplicationSupport, "unitygametranslator-manager");

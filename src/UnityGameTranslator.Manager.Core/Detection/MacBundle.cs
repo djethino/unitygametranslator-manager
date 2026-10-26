@@ -44,6 +44,31 @@ public static class MacBundle
 
     public static string FrameworksOf(string bundle) => Path.Combine(bundle, "Contents", "Frameworks");
 
+    /// <summary>
+    /// The bundle a binary runs from — <c>X.app</c> for <c>X.app/Contents/MacOS/bin</c> — or null.
+    /// Pure, so the checks can hold it.
+    /// </summary>
+    public static string? BundleOfBinary(string binary)
+    {
+        var macOs = Path.GetDirectoryName(binary);
+        var contents = macOs is null ? null : Path.GetDirectoryName(macOs);
+        var bundle = contents is null ? null : Path.GetDirectoryName(contents);
+
+        return bundle is not null
+               && Path.GetFileName(macOs) == "MacOS"
+               && Path.GetFileName(contents) == "Contents"
+               && IsBundleName(bundle)
+            ? bundle
+            : null;
+    }
+
+    /// <summary>
+    /// Whether macOS runs this bundle from a temporary read-only copy: an application opened where it
+    /// was downloaded, not yet moved (App Translocation). Nothing written there lasts.
+    /// </summary>
+    public static bool IsTranslocated(string bundle) =>
+        bundle.Contains("/AppTranslocation/", StringComparison.Ordinal);
+
     /// <summary>The bundle a data folder belongs to, or null when it is not one of a bundle.</summary>
     public static string? BundleOfDataDirectory(string dataDirectory)
     {

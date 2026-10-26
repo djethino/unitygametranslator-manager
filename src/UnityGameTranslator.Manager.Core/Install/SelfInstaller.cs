@@ -217,9 +217,9 @@ public sealed class SelfInstaller
     /// </summary>
     private string? RefusalFor(string source, string target)
     {
-        // A Mac application is a .app bundle, which UGT Manager does not ship yet: a bare
-        // executable copied into a folder would open a terminal window from Finder.
-        if (OperatingSystem.IsMacOS()) return "Installing is not available on macOS yet.";
+        // macOS installs an application itself: the bundle is moved to the Applications folder.
+        // A copy of our own would be a second, parallel way (the settings window says so instead).
+        if (OperatingSystem.IsMacOS()) return "On macOS, move UGT Manager to the Applications folder.";
 
         if (string.Equals(RealPath.Of(Path.GetDirectoryName(source) ?? ""),
                           RealPath.Of(target), StringComparison.OrdinalIgnoreCase))

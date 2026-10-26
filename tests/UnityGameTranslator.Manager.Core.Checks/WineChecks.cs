@@ -209,4 +209,56 @@ internal static class WinePrefixChecks
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    /// <summary>
+    /// A bottle shared by several games (CrossOver, Whisky, a Wine prefix games were installed into):
+    /// found by the drive_c above the game, written for each game's executable alone.
+    /// </summary>
+    internal static void WhatASharedBottleHolds()
+    {
+        Program.Section("A Wine bottle shared by several games: one override per executable");
+
+        var bottle = Path.Combine(Path.GetTempPath(), "ugt-bottle-" + Guid.NewGuid().ToString("N"));
+        var common = Path.Combine(bottle, "drive_c", "Program Files (x86)", "Steam", "steamapps", "common");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(common, "First"));
+            Directory.CreateDirectory(Path.Combine(common, "Second"));
+            var userReg = Path.Combine(bottle, "user.reg");
+            var text = Header + @"[Software\\Wine\\Fonts] 1790000000" + "\n\"LogPixels\"=dword:00000060\n";
+            File.WriteAllText(userReg, text);
+
+            var first = new GameInstall { Name = "First", Path = Path.Combine(common, "First"),
+                                          ExecutablePath = Path.Combine(common, "First", "First.exe") };
+            var second = new GameInstall { Name = "Second", Path = Path.Combine(common, "Second"),
+                                           ExecutablePath = Path.Combine(common, "Second", "Second.exe") };
+
+            Program.Check(WinePrefixOverride.UserRegistry(first) == userReg && WinePrefixOverride.AppOf(first) == "First.exe"
+                          && WinePrefixOverride.AppOf(new GameInstall { Name = "P", Path = "/p", ProtonPrefix = "/c",
+                                                                        ExecutablePath = "/p/P.exe" }) is null,
+                "a game in a bottle is found its prefix by the drive_c above it; a Proton one keeps the prefix-wide section",
+                "the override was only ever written for Proton, and a CrossOver game needed a setting typed by hand");
+
+            var forFirst = WinePrefixOverride.Set(userReg, "winhttp", WinePrefixOverride.AppOf(first));
+            var forSecond = WinePrefixOverride.Set(userReg, "winhttp", WinePrefixOverride.AppOf(second));
+            Program.Check(File.ReadAllText(userReg).Contains(@"[Software\\Wine\\AppDefaults\\First.exe\\DllOverrides] ")
+                          && WinePrefixOverride.IsSet(userReg, "winhttp", "First.exe")
+                          && WinePrefixOverride.IsSet(userReg, "winhttp", "Second.exe")
+                          && !WinePrefixOverride.IsSet(userReg, "winhttp"),
+                "each game gets its own override, and the bottle's own setting is left alone",
+                "a bottle-wide override would make every game of the bottle prefer a DLL from its own folder");
+
+            WinePrefixOverride.Restore(forFirst);
+            Program.Check(!WinePrefixOverride.IsSet(userReg, "winhttp", "First.exe")
+                          && WinePrefixOverride.IsSet(userReg, "winhttp", "Second.exe"),
+                "uninstalling one game leaves the other's override in place",
+                "one shared entry removed by the first uninstall would leave the second game without its loader");
+
+            WinePrefixOverride.Restore(forSecond);
+        }
+        finally
+        {
+            Directory.Delete(bottle, recursive: true);
+        }
+    }
 }

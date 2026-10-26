@@ -478,11 +478,11 @@ public sealed class InstallEngine
             if (receipt.WineOverride is null
                 && _platform.NeedsDllOverride(plan.Game) && plan.Loader.ProtonDllOverride is { } dll
                 && WinePrefixOverride.UserRegistry(plan.Game) is { } userReg
-                && !WinePrefixOverride.IsSet(userReg, dll))
+                && !WinePrefixOverride.IsSet(userReg, dll, WinePrefixOverride.AppOf(plan.Game)))
             {
                 try
                 {
-                    receipt.WineOverride = WinePrefixOverride.Set(userReg, dll);
+                    receipt.WineOverride = WinePrefixOverride.Set(userReg, dll, WinePrefixOverride.AppOf(plan.Game));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -890,7 +890,8 @@ public sealed class InstallEngine
 
         if (_platform.NeedsDllOverride(plan.Game) && plan.Loader.ProtonDllOverride is { } dll)
         {
-            if (WinePrefixOverride.UserRegistry(plan.Game) is { } userReg && WinePrefixOverride.IsSet(userReg, dll))
+            if (WinePrefixOverride.UserRegistry(plan.Game) is { } userReg
+                && WinePrefixOverride.IsSet(userReg, dll, WinePrefixOverride.AppOf(plan.Game)))
             {
                 lines.Add($"{(plan.Game.RunsUnderProton ? "Proton" : "Wine")} is set to load {plan.Loader.Display} for this game.");
             }

@@ -58,15 +58,24 @@ Download the file for your system from the
 - **Linux, SteamOS, Bazzite**: the `.AppImage`. Allow it to run as a program (in Dolphin:
   Properties → Permissions → "Is executable"; or `chmod +x`), then open it. The `.tar.gz` holds
   the same program without the AppImage wrapper.
+- **macOS**: the `osx-arm64.tar.gz` for a Mac with Apple Silicon (M1 and later), the
+  `osx-x64.tar.gz` for an Intel Mac. Double-click it to unpack, move **UGT Manager** to the
+  Applications folder, then open it.
 
-There is nothing to install: it is a single program, and it offers to install itself properly if
-you want to keep it around — a menu entry, an uninstaller, and `.ugtpack` files that open in it.
+On Windows and Linux there is nothing to install: it is a single program, and it offers to install
+itself properly if you want to keep it around — a menu entry, an uninstaller, and `.ugtpack` files
+that open in it. On macOS the Applications folder is the installation, and the Trash removes it.
 See [Supported systems](#supported-systems).
 
 > **Windows SmartScreen will warn you.** This build is not signed with a paid certificate, and an
 > unknown executable with no reputation is exactly what SmartScreen exists to flag. Check the
 > download against its published `.sha256` — every release carries one beside the archive — and
 > the whole source is here.
+
+> **macOS will not open it the first time.** The app is signed, but not notarized by Apple, which
+> takes a paid Apple account. Open it once, then go to **System Settings → Privacy & Security**,
+> click **Open Anyway** next to UGT Manager and enter your password. This is needed once: the
+> updates UGT Manager downloads itself open without it.
 
 The whole project is in beta — the mod and the site as much as this tool. That is the state of the
 work, not a separate channel you have to opt into: releases are published normally.
@@ -90,7 +99,9 @@ ugt-manager self-update         Update this tool itself
 On Windows `ugt-manager.cmd` sits beside the executable and is the way to run commands: the
 executable is a window program, so that opening the tool never puts a console on your screen, and
 going through the small batch file is what keeps `> log.txt` and exit codes working from a
-PowerShell prompt. On Linux there is no such thing — run `unitygametranslator-manager` directly.
+PowerShell prompt. On Linux there is no such thing — run `unitygametranslator-manager` directly. On
+macOS the program is inside the app:
+`"/Applications/UGT Manager.app/Contents/MacOS/unitygametranslator-manager" scan`.
 
 Add `--offline` to any command to skip every network call. Run it with no command, or drop a game
 folder onto it, and you get the window.
@@ -101,7 +112,7 @@ folder onto it, and you get the window.
 |---|---|
 | Windows | Supported |
 | Linux / SteamOS | Supported — tested on Bazzite (KDE Plasma, Steam), the same desktop as SteamOS's Desktop Mode |
-| macOS | Not yet — see below |
+| macOS | New — tested in a macOS virtual machine (Intel), not yet on a real Mac. See below |
 
 ### Linux and SteamOS
 
@@ -123,13 +134,28 @@ games. In Game Mode there is no keyboard, so the key that opens UGT Mod in a gam
 
 ### macOS
 
-Nothing about macOS stands in the way: a game there is Mono or IL2CPP like anywhere else, and a
-Windows game running through a translation layer is the same case as Proton on Linux, which the
-code already handles.
+UGT Manager finds your Steam library and the games in it, with nothing to type into Steam:
 
-What is missing is on our side — this tool does not yet know where a Mac keeps its games, nor how
-a Unity game is laid out there. It is work, not a wall. If you want it, open an issue: knowing
-somebody is waiting is what moves it up.
+- **Mac games (Mono)**: UGT Manager starts the game through its mod loader, from Steam, Finder or
+  any launcher. If Steam updates the game, the game's page says so, and **Update** sets it back up.
+  When a game was built without parts of .NET or Unity that the mod needs, UGT Manager adds them
+  from Unity's own downloads (about 500 MB, once per Unity version).
+- **Mac games (IL2CPP)**: MelonLoader is installed, but its current version (0.7.3) stops on macOS
+  before loading any mod. This is on MelonLoader's side; it works again as soon as they fix it.
+
+What has been tested: Mono and IL2CPP Mac games from Steam, on an Intel Mac (a virtual machine),
+up to UGT Mod running in the game. What has not, and where your feedback is welcome — it should
+work, but nobody has confirmed it yet:
+
+- **Apple Silicon Macs** (M1 and later). One known limit: MelonLoader only exists for Intel, so on
+  Apple Silicon a game that runs natively gets BepInEx.
+- **Windows games through CrossOver, Whisky or another Wine**: UGT Manager looks for them in your
+  CrossOver and Whisky bottles, installs the Windows version of the mod loader, and writes the
+  setting it needs into the bottle — for that game only, so the other games of the bottle are not
+  touched. For a game it does not find, add its folder by hand.
+
+If something does not work on your Mac, [open an issue](https://github.com/djethino/unitygametranslator-manager/issues)
+with the output of `diagnose` (see [Command line](#command-line)).
 
 ## The loader catalog
 
@@ -162,6 +188,10 @@ dotnet run --project src/UnityGameTranslator.Manager.Gui -- scan
 Packaging the release files (`prepare-release.ps1`, PowerShell 7) also needs **Docker** for Linux:
 the AppImage is built in a container with `appimagetool`, which the script downloads once and checks
 against a pinned checksum. `-Rid win-x64` builds Windows only and needs no Docker.
+
+The macOS app (`-Rid osx-x64,osx-arm64`) is built anywhere, but signed on a Mac: an unsigned app is
+reported as damaged once downloaded. Run the script on macOS, where it uses Apple's `codesign`, or
+pass `-MacSigner` a script block that signs the bundle on a Mac and writes the archive.
 
 ## Project layout
 

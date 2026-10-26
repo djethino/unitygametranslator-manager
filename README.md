@@ -64,7 +64,8 @@ Download the file for your system from the
 
 On Windows and Linux there is nothing to install: it is a single program, and it offers to install
 itself properly if you want to keep it around — a menu entry, an uninstaller, and `.ugtpack` files
-that open in it. On macOS the Applications folder is the installation, and the Trash removes it.
+that open in it. On macOS the Applications folder is the installation, the Trash removes it, and
+`.ugtpack` files open in it with nothing to set up.
 See [Supported systems](#supported-systems).
 
 > **Windows SmartScreen will warn you.** This build is not signed with a paid certificate, and an

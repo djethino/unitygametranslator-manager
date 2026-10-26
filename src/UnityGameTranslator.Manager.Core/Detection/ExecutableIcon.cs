@@ -16,7 +16,8 @@ public sealed record ExecutableIcon(byte[] Data, bool IsPng, int Width, int Heig
 /// is right there with its icon inside. Same for Wine on macOS — CrossOver, Whisky, Apple's Game
 /// Porting Toolkit. A native Linux build carries none in its ELF — but Unity writes the game's icon
 /// beside it, <c>&lt;name&gt;_Data/Resources/UnityPlayer.png</c>, and that is read instead
-/// (<see cref="UnityPlayerIcon"/>; seen on a Bazzite VM, 2026-09-28).
+/// (<see cref="UnityPlayerIcon"/>; seen on a Bazzite VM, 2026-09-28). A native macOS game is a
+/// bundle, whose .icns is read instead (<see cref="BundleIcon"/>).
 ///
 /// Being pure file reading, it also works on Windows, where it can eventually replace the
 /// System.Drawing path and leave one code path instead of two.
@@ -43,6 +44,8 @@ public static class ExecutableIconReader
     {
         try
         {
+            if (MacBundle.IsBundleName(path) && Directory.Exists(path)) return BundleIcon(path, preferredSize);
+
             if (!File.Exists(path)) return null;
 
             var bytes = File.ReadAllBytes(path);
@@ -78,6 +81,66 @@ public static class ExecutableIconReader
         int BigEndian(int at) => (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3];
 
         return new ExecutableIcon(data, IsPng: true, BigEndian(16), BigEndian(20));
+    }
+
+    /// <summary>
+    /// A macOS game's icon: the .icns its Info.plist names (CFBundleIconFile, Unity writes
+    /// PlayerIcon.icns), from which a PNG entry is taken — the same choice as for a Windows icon.
+    /// </summary>
+    private static ExecutableIcon? BundleIcon(string bundle, int preferredSize)
+    {
+        var plist = Path.Combine(bundle, "Contents", "Info.plist");
+        var named = File.Exists(plist) ? MacBundle.PlistString(File.ReadAllText(plist), "CFBundleIconFile") : null;
+        if (string.IsNullOrEmpty(named)) return null;
+
+        // The extension may be left out of the property list; the file always has it.
+        var file = Path.Combine(bundle, "Contents", "Resources", named);
+        if (!File.Exists(file)) file += ".icns";
+        return File.Exists(file) ? ParseIcns(File.ReadAllBytes(file), preferredSize) : null;
+    }
+
+    /// <summary>
+    /// The PNG entries of an .icns file: "icns" and the total length, then entries of a four-letter
+    /// type, a length that counts its own eight bytes, and the data. Since macOS 10.7 the larger
+    /// sizes are stored as PNG; the older packed formats are skipped, like palette icons above.
+    /// Pure, so the checks can hold it.
+    /// </summary>
+    public static ExecutableIcon? ParseIcns(byte[] icns, int preferredSize)
+    {
+        if (icns.Length < 8 || icns[0] != 'i' || icns[1] != 'c' || icns[2] != 'n' || icns[3] != 's') return null;
+
+        int BigEndian(int at) => (icns[at] << 24) | (icns[at + 1] << 16) | (icns[at + 2] << 8) | icns[at + 3];
+
+        ExecutableIcon? best = null;
+        var at = 8;
+        while (at + 8 <= icns.Length)
+        {
+            var length = BigEndian(at + 4);
+            if (length < 8 || at + length > icns.Length) break;
+
+            var data = at + 8;
+            if (length >= 8 + 24 && icns[data] == 0x89 && icns[data + 1] == 'P' && icns[data + 2] == 'N' && icns[data + 3] == 'G')
+            {
+                // The size is in the IHDR chunk, big-endian, right after the 8-byte signature.
+                var width = BigEndian(data + 16);
+                var height = BigEndian(data + 20);
+
+                var fits = width <= preferredSize;
+                var better = best is null
+                             || (fits && (best.Width > preferredSize || width > best.Width))
+                             || (!fits && best.Width > preferredSize && width < best.Width);
+                if (better)
+                {
+                    var png = new byte[length - 8];
+                    Array.Copy(icns, data, png, 0, png.Length);
+                    best = new ExecutableIcon(png, IsPng: true, width, height);
+                }
+            }
+
+            at += length;
+        }
+
+        return best;
     }
 
     private static ExecutableIcon? Parse(byte[] pe, int preferredSize)

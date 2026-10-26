@@ -77,6 +77,14 @@ public sealed class RunningGames
         {
             if (game.ExecutablePath is not { Length: > 0 } executable) continue;
 
+            // macOS: the process carries the name of the binary inside the bundle, which its
+            // Info.plist chooses — TapNinja.app runs "Tap Ninja" (MacBundle).
+            if (MacBundle.IsBundleName(executable))
+            {
+                if (MacBundle.ExecutableName(executable) is { } binary) Index(binary, game);
+                continue;
+            }
+
             Index(Path.GetFileNameWithoutExtension(executable), game);
 
             // ⚠ Linux keeps 15 bytes of a process name: a long executable name is only ever seen

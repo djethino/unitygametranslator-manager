@@ -491,7 +491,7 @@ public sealed class InstallEngine
                 }
             }
 
-            // Native Linux: the start file in place of the game's executable, so any launcher
+            // Native Linux or macOS: the start file in place of the game's executable, so any launcher
             // starts it through our loader (NativeLaunch). Also on a plugin-only update: that is
             // how a game update that put the real executable back gets repaired.
             receipt.StartFile = existing?.StartFile;
@@ -905,7 +905,7 @@ public sealed class InstallEngine
             }
         }
         else if (NativeLaunch.Applies(plan.Game, _platform.OsId)
-                 && !(plan.Game.ExecutablePath is { } started && NativeLaunch.IsOurStartFile(started))
+                 && !NativeLaunch.IsInPlace(plan.Game)
                  && NativeLaunch.Advice(plan.Game, plan.Loader) is { } native)
         {
             lines.Add("One more step: UGT Mod does not load without it. " + native.Where);

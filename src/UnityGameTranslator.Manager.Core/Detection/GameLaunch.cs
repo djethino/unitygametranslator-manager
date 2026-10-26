@@ -71,7 +71,9 @@ public static class GameLaunch
         // without the DLL override set there — or not at all. Nothing to press Play on.
         if (!OperatingSystem.IsWindows() && game.IsWindowsBuild) return null;
 
-        if (game.ExecutablePath is { Length: > 0 } exe && File.Exists(exe))
+        // A macOS bundle is a folder: opened by the system (LaunchServices), like a double-click.
+        if (game.ExecutablePath is { Length: > 0 } exe
+            && (File.Exists(exe) || (MacBundle.IsBundleName(exe) && Directory.Exists(exe))))
         {
             return new LaunchRoute(exe, false,
                 "Started directly: this game needs no launcher.");
@@ -139,7 +141,10 @@ public static class GameLaunch
                 info.WorkingDirectory = Path.GetDirectoryName(route.Target) ?? "";
 
             var process = Process.Start(info);
-            if (route.ThroughStore) process?.Dispose();
+
+            // A bundle is handed to `open`, which returns at once: its end says nothing about the
+            // game, exactly like a store's process.
+            if (route.ThroughStore || MacBundle.IsBundleName(route.Target)) process?.Dispose();
             else started = process;
             return null;
         }

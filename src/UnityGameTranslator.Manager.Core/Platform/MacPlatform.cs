@@ -1,0 +1,165 @@
+using System.Diagnostics;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Platform;
+
+/// <summary>
+/// macOS.
+///
+/// What differs from Linux and is handled here: Steam and the tool's own data live under
+/// ~/Library/Application Support, the system's language is a preference rather than an environment
+/// variable, and a game is a .app bundle (read by Detection.MacBundle, not here).
+///
+/// ⚠ What this adapter does NOT do yet, deliberately (analyse/manager-macos.md, palier 2): a Mac
+/// application is a .app bundle, which UGT Manager does not ship. So no launcher, no entry in the
+/// system, no .ugtpack association — and SelfInstaller refuses to install, saying why. Every such
+/// answer below is "nothing", never a pretence of having done it.
+/// </summary>
+public sealed class MacPlatform : IPlatform
+{
+    public string OsId => "macos";
+
+    public GameArchitecture HostArchitecture => GameArchitectures.OfThisMachine;
+
+    private static string Home =>
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    private static string ApplicationSupport => Path.Combine(Home, "Library", "Application Support");
+
+    /// <summary>
+    /// Steam keeps its own folder here, steamapps included; libraries on other drives are listed in
+    /// its libraryfolders.vdf, which the Steam scanner reads from this root like on every system.
+    /// </summary>
+    public IEnumerable<string> SteamRoots()
+    {
+        var steam = Path.Combine(ApplicationSupport, "Steam");
+        if (Directory.Exists(Path.Combine(steam, "steamapps"))) yield return steam;
+    }
+
+    /// <summary>
+    /// Heroic's default folder, as on Linux. ⚠ Not /Applications: games installed there sit as bare
+    /// bundles among every other application, and that folder would become "the game's folder" the
+    /// loaders are written into.
+    /// </summary>
+    public IEnumerable<GameRootHint> ExtraGameRoots()
+    {
+        var heroic = Path.Combine(Home, "Games", "Heroic");
+        if (Directory.Exists(heroic)) yield return new GameRootHint(heroic, GameStore.Manual);
+    }
+
+    public string UserDataDirectory => Path.Combine(ApplicationSupport, "unitygametranslator-manager");
+
+    /// <summary>$TMPDIR: per-user on macOS already, unlike /tmp on Linux.</summary>
+    public string RuntimeStateDirectory => Path.GetTempPath();
+
+    public string SelfInstallDirectory => Path.Combine(UserDataDirectory, "bin");
+
+    public string ExecutableFileName => "unitygametranslator-manager";
+
+    public IReadOnlyList<LauncherKind> LauncherKinds => [];
+
+    public IReadOnlyList<string> CreateLauncher(LauncherKind kind, string executable) => [];
+
+    public string? RegisterInstalled(ToolInstallation installation) => null;
+
+    public void UnregisterInstalled(string registration)
+    {
+    }
+
+    /// <summary>Nothing was registered, so nothing can be missing. See RegisterInstalled.</summary>
+    public bool IsRegistered(string registration) => true;
+
+    /// <summary>
+    /// Null: a file type is declared by an application bundle's Info.plist, and there is no bundle
+    /// to declare it in yet.
+    /// </summary>
+    public IReadOnlyList<string>? RegisterPackType(ToolInstallation installation) => null;
+
+    public void UnregisterPackType()
+    {
+    }
+
+    public PackTypeState PackTypeStateFor(ToolInstallation installation) => PackTypeState.Absent;
+
+    /// <summary>The .NET Desktop Runtime is a Windows product; a Windows game here runs inside Wine.</summary>
+    public bool? HasDotnetDesktopRuntime(string majorVersion) => null;
+
+    /// <summary>A Windows build here runs through Wine (CrossOver, Whisky, the Game Porting Toolkit).</summary>
+    public bool NeedsDllOverride(GameInstall game) => game.IsWindowsBuild;
+
+    /// <summary>
+    /// The first of the languages chosen in the system's settings, as `defaults` prints them:
+    /// <c>( "fr-FR", "en-US" )</c>. LANG is the fallback — a terminal sets it, a desktop launch
+    /// usually does not.
+    /// </summary>
+    public string? SystemLanguage()
+    {
+        var listed = Commands.Output("defaults", ["read", "-g", "AppleLanguages"], TimeSpan.FromSeconds(5));
+        if (FirstListed(listed) is { } preferred) return preferred;
+
+        var lang = Environment.GetEnvironmentVariable("LANG");
+        return string.IsNullOrWhiteSpace(lang) ? null : lang.Trim();
+    }
+
+    /// <summary>The first entry of a list as `defaults read` prints it, or null. Pure, for the checks.</summary>
+    public static string? FirstListed(string? printed)
+    {
+        foreach (var raw in (printed ?? "").Split('\n'))
+        {
+            var entry = raw.Trim().Trim(',').Trim().Trim('"');
+            if (entry.Length >= 2 && char.IsLetter(entry[0])) return entry;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Null: not read yet on macOS. Never blocking — the whole list of models is then shown with
+    /// its requirements (see IPlatform).
+    /// </summary>
+    public long? VideoMemoryBytes() => null;
+
+    /// <summary>The socle's one list for macOS — the folders the mod of a native game reads.</summary>
+    public IEnumerable<string> FontFolders() =>
+        UnityGameTranslator.Common.SystemFontFolders
+            .For(UnityGameTranslator.Common.SystemFontFolders.Os.MacOs, home: Home)
+            .Where(Directory.Exists);
+
+    /// <summary>macOS keeps no table the mod reads: fonts are found by file name alone.</summary>
+    public IEnumerable<(string Name, string Path)> RegisteredFonts() => [];
+
+    /// <summary>
+    /// 🔴 Every process, by the file it runs from: a native game's binary is inside its bundle,
+    /// inside the game's folder. No name filter on purpose — the bundle's binary is named by its
+    /// Info.plist, not by the bundle (see RunningGames). Precision beats speed here.
+    ///
+    /// ⚠ A Windows game under Wine runs Wine's loader, outside the folder: not seen. Handled when
+    /// Wine on macOS is (analyse/manager-macos.md).
+    /// </summary>
+    public bool IsGameRunning(GameInstall game)
+    {
+        if (string.IsNullOrEmpty(game.Path)) return false;
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(game.Path)) + Path.DirectorySeparatorChar;
+        var self = Environment.ProcessId;
+
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                if (process.Id == self) continue;
+                try
+                {
+                    var file = process.MainModule?.FileName;
+                    if (file is not null && file.StartsWith(root, StringComparison.Ordinal)) return true;
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // A system process, another account's, or one that ended meanwhile: expected and
+                    // irrelevant here — one line for all of them, as on Windows.
+                    Journal.Note("MacPlatform.IsGameRunning", $"some processes could not be asked where they run from ({ex.GetType().Name})");
+                }
+            }
+        }
+        return false;
+    }
+}

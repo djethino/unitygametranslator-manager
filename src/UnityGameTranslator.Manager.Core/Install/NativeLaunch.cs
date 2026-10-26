@@ -1,20 +1,32 @@
+using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.Model;
 
 namespace UnityGameTranslator.Manager.Core.Install;
 
 /// <summary>
-/// How a loader is started in a NATIVE Linux game — the counterpart of Proton's DLL override.
+/// How a loader is started in a NATIVE Linux or macOS game — the counterpart of Proton's DLL override.
 ///
-/// 🔴 **Nothing loads a loader into a native Linux game by itself** (Bazzite VM, 2026-09-28). On
-/// Windows and under Wine the game picks up a DLL placed beside it; on Linux it must be started
+/// 🔴 **Nothing loads a loader into a native game by itself** (Bazzite VM, 2026-09-28). On Windows
+/// and under Wine the game picks up a DLL placed beside it; on Linux and macOS it must be started
 /// through a preload — BepInEx ships <c>run_bepinex.sh</c>, MelonLoader a library for
-/// <c>LD_PRELOAD</c>. The install used to end on "is ready" with neither said.
+/// <c>LD_PRELOAD</c> / <c>DYLD_INSERT_LIBRARIES</c>. The install used to end on "is ready" with
+/// neither said.
 ///
 /// 🔴 **A start file, not a launch option** (user, same day: "a Bazzite or Steam Deck user is not
-/// an advanced user"). The game's executable is renamed <c>&lt;name&gt;.ugt</c> and a small script
-/// takes its name: every launcher — Steam, Heroic, a desktop shortcut — starts the script, which
-/// starts the game through the loader. Measured: Unity finds <c>&lt;name&gt;_Data</c> from the
-/// renamed file (it drops the last extension), BepInEx and UGT Mod load, nothing typed anywhere.
+/// an advanced user"). The game's executable is renamed and a small script takes its name: every
+/// launcher — Steam, Heroic, a desktop shortcut, Finder — starts the script, which starts the game
+/// through the loader. Measured on Linux: Unity finds <c>&lt;name&gt;_Data</c> from the renamed file
+/// (it drops the last extension), BepInEx and UGT Mod load, nothing typed anywhere.
+///
+/// 🍎 **On macOS the start file goes INSIDE the bundle**, in place of the binary its Info.plist
+/// names (MacBundle). It has to: Steam opens a .app through LaunchServices, which does not pass
+/// <c>DYLD_INSERT_LIBRARIES</c> on (MelonLoader's own launch script says so), so the preload must be
+/// set by whatever LaunchServices starts. ⚠ To prove on a real Mac (analyse/manager-macos.md):
+/// the bundle's signature seal no longer matches once it is changed.
+///
+/// So a start file is named by its path RELATIVE TO THE GAME'S FOLDER: <c>Game.x86_64</c> on
+/// Linux, <c>Game.app/Contents/MacOS/Game</c> on macOS — what the receipt records, and all that
+/// removing or repairing it needs.
 ///
 /// ⚠ **A game update or Steam's "Verify files" puts the real executable back** over the script.
 /// The game then runs without the mod, beside a stale <c>.ugt</c>; <see cref="IsBroken"/> says so,
@@ -27,6 +39,9 @@ public static class NativeLaunch
 {
     public const string BepInExScript = "run_bepinex.sh";
 
+    /// <summary>MelonLoader's own launch script on macOS, given in <see cref="Advice"/>.</summary>
+    private const string MelonMacScript = "melonloader-launch.sh";
+
     /// <summary>The line that makes a start file ours — the only file uninstall will delete by that name.</summary>
     public const string Marker = "# UnityGameTranslator Manager: starts the game through its mod loader.";
 
@@ -35,9 +50,11 @@ public static class NativeLaunch
     /// <summary>MelonLoader 0.7 and later, then the name 0.6 used.</summary>
     private static readonly string[] MelonPreloads = ["MelonLoader.Bootstrap.so", "libversion.so"];
 
+    private const string MelonMacPreload = "MelonLoader.Bootstrap.dylib";
+
     /// <summary>True when this game on this system needs a loader started for it.</summary>
     public static bool Applies(GameInstall game, string osId) =>
-        osId == "linux" && !game.IsWindowsBuild;
+        osId is "linux" or "macos" && !game.IsWindowsBuild;
 
     private static bool IsBepInEx(LoaderDescriptor loader) =>
         loader.Id.StartsWith("bepinex", StringComparison.OrdinalIgnoreCase);
@@ -46,11 +63,47 @@ public static class NativeLaunch
         loader.Id.StartsWith("melonloader", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The name the game's executable takes: its stem and <c>.ugt</c>. Unity looks for its data
-    /// folder under the executable's name without the last extension, so the stem is kept.
+    /// The name the game's executable takes on Linux: its stem and <c>.ugt</c>. Unity looks for its
+    /// data folder under the executable's name without the last extension, so the stem is kept.
     /// </summary>
     public static string MovedName(string executableName) =>
         Path.GetFileNameWithoutExtension(executableName) + MovedExtension;
+
+    /// <summary>
+    /// Where the start file goes, relative to the game's folder — the executable itself on Linux,
+    /// the binary inside the bundle on macOS. Null when it cannot be told. Always written with '/':
+    /// it ends up in a shell script.
+    /// </summary>
+    public static string? StartFileOf(GameInstall game)
+    {
+        if (game.ExecutablePath is not { Length: > 0 } executable) return null;
+        if (!MacBundle.IsBundleName(executable)) return Path.GetFileName(executable);
+
+        return MacBundle.ExecutableName(executable) is { } binary
+            ? $"{Path.GetFileName(executable)}/Contents/MacOS/{binary}"
+            : null;
+    }
+
+    /// <summary>
+    /// The name the game's own executable takes, beside the start file. Inside a bundle the whole
+    /// name is kept and <c>.ugt</c> added: Unity finds its data there by the bundle, not by the
+    /// name, and the process then reads "Tap Ninja.ugt" — whose stem is still the game's binary,
+    /// which is how RunningGames recognises it.
+    /// </summary>
+    public static string MovedPathOf(string startFile)
+    {
+        if (InsideBundle(startFile)) return startFile + MovedExtension;
+
+        var folder = Path.GetDirectoryName(startFile) ?? "";
+        return folder.Length == 0 ? MovedName(startFile) : folder + "/" + MovedName(Path.GetFileName(startFile));
+    }
+
+    private static bool InsideBundle(string startFile) =>
+        startFile.Split('/', '\\')[0] is var first && MacBundle.IsBundleName(first);
+
+    /// <summary>Whether this game's start file is in place now — read from the files.</summary>
+    public static bool IsInPlace(GameInstall game) =>
+        StartFileOf(game) is { } startFile && IsOurStartFile(Path.Combine(game.Path, startFile));
 
     /// <summary>
     /// Readies the extracted loader BEFORE it is copied: BepInEx's script is given the game's
@@ -64,27 +117,30 @@ public static class NativeLaunch
         if (!IsBepInEx(loader)) return;
 
         var script = Path.Combine(extractedRoot, BepInExScript);
-        if (!File.Exists(script) || game.ExecutablePath is not { } executable) return;
+        if (!File.Exists(script) || StartFileOf(game) is not { } startFile) return;
 
         var text = File.ReadAllText(script);
         const string empty = "executable_name=\"\"";
         var index = text.IndexOf(empty, StringComparison.Ordinal);
         if (index < 0) return;
 
-        var named = $"executable_name=\"{MovedName(Path.GetFileName(executable))}\"";
+        var named = $"executable_name=\"{MovedPathOf(startFile)}\"";
         File.WriteAllText(script, text.Substring(0, index) + named + text.Substring(index + empty.Length));
     }
 
     /// <summary>
-    /// After the copy: BepInEx's script made executable. A zip written on Windows carries no mode,
-    /// so it lands as a text file the shell refuses to run.
+    /// After the copy: the loader's scripts made executable. A zip written on Windows carries no
+    /// mode, so they land as text files the shell refuses to run.
     /// </summary>
     public static void MakeExecutables(string gameRoot, LoaderDescriptor loader)
     {
-        if (OperatingSystem.IsWindows() || !IsBepInEx(loader)) return;
+        if (OperatingSystem.IsWindows()) return;
 
-        var script = Path.Combine(gameRoot, BepInExScript);
-        if (File.Exists(script)) MakeExecutable(script);
+        var script = IsBepInEx(loader) ? BepInExScript : IsMelonLoader(loader) ? MelonMacScript : null;
+        if (script is null) return;
+
+        var path = Path.Combine(gameRoot, script);
+        if (File.Exists(path)) MakeExecutable(path);
     }
 
     /// <summary>
@@ -96,20 +152,20 @@ public static class NativeLaunch
     {
         if (!IsBepInEx(loader) && !IsMelonLoader(loader)) return null;
 
-        var name = existing?.Executable ?? (game.ExecutablePath is { } path ? Path.GetFileName(path) : null);
+        var name = existing?.Executable ?? StartFileOf(game);
         if (string.IsNullOrEmpty(name)) return null;
 
-        var moved = existing?.MovedTo ?? MovedName(name);
+        var moved = existing?.MovedTo ?? MovedPathOf(name);
         var executable = Path.Combine(game.Path, name);
         var movedPath = Path.Combine(game.Path, moved);
 
         // The game's own file where the start file should be: the first install, or an update
         // that put it back. Either way it is the current game, and it replaces a stale copy.
-        // ⚠ Only a Linux program (ELF): anything else there is not the game Unity built, and
-        // renaming it could leave a game that no longer starts. The launch option is given instead.
+        // ⚠ Only a native program (ELF, Mach-O): anything else there is not the game Unity built,
+        // and renaming it could leave a game that no longer starts. The launch option is given instead.
         if (File.Exists(executable) && !IsOurStartFile(executable))
         {
-            if (!IsElf(executable)) return null;
+            if (!IsNativeProgram(executable)) return null;
             File.Move(executable, movedPath, overwrite: true);
         }
 
@@ -154,19 +210,24 @@ public static class NativeLaunch
         return File.Exists(executable) && !IsOurStartFile(executable);
     }
 
-    private static bool IsElf(string path)
+    /// <summary>A Linux program (ELF) or a macOS one (Mach-O, single or universal).</summary>
+    private static bool IsNativeProgram(string path)
     {
         try
         {
-            using var file = File.OpenRead(path);
-            Span<byte> magic = stackalloc byte[4];
-            return file.Read(magic) == 4 && magic[0] == 0x7F && magic[1] == (byte)'E'
-                   && magic[2] == (byte)'L' && magic[3] == (byte)'F';
+            using (var file = File.OpenRead(path))
+            {
+                Span<byte> magic = stackalloc byte[4];
+                if (file.Read(magic) == 4 && magic[0] == 0x7F && magic[1] == (byte)'E'
+                    && magic[2] == (byte)'L' && magic[3] == (byte)'F')
+                    return true;
+            }
+            return MachOFile.ReadArchitectures(path).Count > 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Not known to be a Linux executable: no start file is put in front of it — said.
-            Faults.Say("NativeLaunch.IsElf", e, Sanitize.Path(path));
+            // Not known to be a native executable: no start file is put in front of it — said.
+            Faults.Say("NativeLaunch.IsNativeProgram", e, Sanitize.Path(path));
             return false;
         }
     }
@@ -189,16 +250,30 @@ public static class NativeLaunch
     /// <summary>
     /// The launch option, for when there is no start file (the executable could not be read).
     /// Reads the game folder for MelonLoader, whose preload library changed name between versions.
+    ///
+    /// 🍎 On macOS the script is named by its FULL path: Steam there does not resolve a relative
+    /// one in launch options (MelonLoader's launch script says so).
     /// </summary>
     public static (string Where, string Setting)? Advice(GameInstall game, LoaderDescriptor loader)
     {
         var steam = game.SteamAppId is not null;
+        var mac = game.ExecutablePath is { } bundle && MacBundle.IsBundleName(bundle);
 
         if (IsBepInEx(loader))
         {
+            var script = mac ? $"\"{Path.Combine(game.Path, BepInExScript)}\"" : $"./{BepInExScript}";
             return steam
-                ? ("Set this as the game's Steam launch options:", $"./{BepInExScript} %command%")
+                ? ("Set this as the game's Steam launch options:", $"{script} %command%")
                 : ($"Start the game with {BepInExScript}, in the game's folder:", $"./{BepInExScript}");
+        }
+
+        if (IsMelonLoader(loader) && mac)
+        {
+            var script = $"\"{Path.Combine(game.Path, MelonMacScript)}\"";
+            return steam
+                ? ("Set this as the game's Steam launch options:", $"{script} %command%")
+                : ($"Start the game with {MelonMacScript}, in the game's folder:",
+                   $"./{MelonMacScript} \"./{StartFileOf(game) ?? "Game.app"}\"");
         }
 
         if (IsMelonLoader(loader))
@@ -218,19 +293,26 @@ public static class NativeLaunch
         MelonPreloads.FirstOrDefault(name => File.Exists(Path.Combine(gameRoot, name))) ?? MelonPreloads[0];
 
     /// <summary>
-    /// The start file. POSIX sh, LF, the game named in single quotes (a name may hold spaces).
-    /// MelonLoader's library is preloaded by NAME with the folder on the library path — a full
-    /// path in LD_PRELOAD is ignored under secure execution (MelonLoader's own guidance).
+    /// The start file. POSIX sh, LF, the game named in single quotes (a name may hold spaces), and
+    /// everything relative to the game's folder, which the script moves into first — from inside the
+    /// bundle on macOS, three levels down.
+    ///
+    /// Linux: MelonLoader's library is preloaded by NAME with the folder on the library path — a
+    /// full path in LD_PRELOAD is ignored under secure execution (MelonLoader's own guidance).
+    /// macOS: by full path, as MelonLoader's own launch script does.
     /// </summary>
     internal static string Script(GameInstall game, LoaderDescriptor loader, string moved)
     {
+        var mac = InsideBundle(moved);
         var quoted = "'./" + moved.Replace("'", "'\\''") + "'";
         var lines = new List<string>
         {
             "#!/bin/sh",
             Marker,
             $"# The game itself is {moved}. Uninstalling the mod loader with UGT Manager puts it back.",
-            "cd \"$(dirname \"$(readlink -f \"$0\")\")\" || exit 1",
+            mac
+                ? "cd \"$(dirname \"$(readlink -f \"$0\")\")/../../..\" || exit 1"
+                : "cd \"$(dirname \"$(readlink -f \"$0\")\")\" || exit 1",
         };
 
         // 🔴 The loader gone (deleted by hand, say), the game still starts — without the mod. A
@@ -240,6 +322,13 @@ public static class NativeLaunch
         {
             lines.Add($"[ -x ./{BepInExScript} ] || exec {quoted} \"$@\"");
             lines.Add($"exec ./{BepInExScript} {quoted} \"$@\"");
+        }
+        else if (mac)
+        {
+            lines.Add($"[ -f ./{MelonMacPreload} ] || exec {quoted} \"$@\"");
+            lines.Add("export DYLD_LIBRARY_PATH=\"$PWD${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}\"");
+            lines.Add($"export DYLD_INSERT_LIBRARIES=\"$PWD/{MelonMacPreload}${{DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}}\"");
+            lines.Add($"exec {quoted} \"$@\"");
         }
         else
         {

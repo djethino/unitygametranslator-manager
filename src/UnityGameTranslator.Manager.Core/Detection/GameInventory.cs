@@ -873,8 +873,12 @@ public sealed class GameInventory
 
         // A required desktop runtime we can prove is missing is a blocker, not a warning: the
         // game would fail at launch and the user would blame the mod.
+        // ⚠ Not for a native macOS game: MelonLoader fetches a portable .NET of its own there
+        // ("Downloading the Portable .NET Runtime", measured 2026-10-26), and the Desktop Runtime is
+        // a Windows product — the warning would be false.
         if (!string.IsNullOrEmpty(descriptor.Requires.DotnetDesktop)
-            && game.Runtime == UnityRuntime.Il2Cpp)
+            && game.Runtime == UnityRuntime.Il2Cpp
+            && !(_platform.OsId == "macos" && !game.IsWindowsBuild))
         {
             var present = _platform.HasDotnetDesktopRuntime(descriptor.Requires.DotnetDesktop);
             if (present == false)
@@ -908,7 +912,7 @@ public sealed class GameInventory
         else if (NativeLaunch.Applies(game, _platform.OsId) && game.ExecutablePath is null
                  && NativeLaunch.Advice(game, descriptor) is { } native)
         {
-            report.Warnings.Add($"On Linux the loader does not start without a setting. {native.Where} {native.Setting}");
+            report.Warnings.Add($"On {(_platform.OsId == "macos" ? "macOS" : "Linux")} the loader does not start without a setting. {native.Where} {native.Setting}");
         }
 
         // A missing download for this OS/architecture IS blocking: there is nothing to install.

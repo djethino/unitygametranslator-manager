@@ -27,6 +27,22 @@ public enum GameArchitecture
     Arm64,
 }
 
+public static class GameArchitectures
+{
+    /// <summary>
+    /// The machine's architecture — what IPlatform.HostArchitecture answers on every system, and
+    /// what a macOS game made of several architectures runs as (MachOFile.RunsAs).
+    /// </summary>
+    public static GameArchitecture OfThisMachine =>
+        System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.X64 => GameArchitecture.X64,
+            System.Runtime.InteropServices.Architecture.X86 => GameArchitecture.X86,
+            System.Runtime.InteropServices.Architecture.Arm64 => GameArchitecture.Arm64,
+            _ => GameArchitecture.Unknown,
+        };
+}
+
 /// <summary>
 /// Why a game cannot be modded. A refusal must always carry its reason: "it does not work"
 /// sends the user to our issue tracker, "this game ships an anti-cheat" does not.

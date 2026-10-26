@@ -9,14 +9,12 @@ public static class PlatformFactory
     /// learned from its refusal, by the callers that have something else to do on such a system.
     /// </summary>
     public static bool IsSupported =>
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+        || RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     /// <summary>
-    /// Resolves the adapter for the running OS.
-    ///
-    /// macOS deliberately throws rather than falling back to the Linux adapter: its Steam paths,
-    /// its .app bundles and its code-signing rules are all different, and a silent wrong answer
-    /// would be worse than a clear "not supported yet". See analyse/feature-installer.md §11.
+    /// Resolves the adapter for the running OS. ⚠ macOS has its own, never Linux's: its Steam paths,
+    /// its .app bundles and its code-signing rules all differ (analyse/manager-macos.md).
     /// </summary>
     public static IPlatform Create()
     {
@@ -27,9 +25,7 @@ public static class PlatformFactory
             return new LinuxPlatform();
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            throw new PlatformNotSupportedException(
-                "macOS is not supported yet. Only Mono games could ever be handled there " +
-                "(IL2CPP modding on macOS is not possible with current tooling).");
+            return new MacPlatform();
 
         throw new PlatformNotSupportedException(
             $"Unsupported operating system: {RuntimeInformation.OSDescription}");

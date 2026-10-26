@@ -14,13 +14,7 @@ public sealed class LinuxPlatform : IPlatform
 {
     public string OsId => "linux";
 
-    public GameArchitecture HostArchitecture => RuntimeInformation.OSArchitecture switch
-    {
-        System.Runtime.InteropServices.Architecture.X64 => GameArchitecture.X64,
-        System.Runtime.InteropServices.Architecture.X86 => GameArchitecture.X86,
-        System.Runtime.InteropServices.Architecture.Arm64 => GameArchitecture.Arm64,
-        _ => GameArchitecture.Unknown,
-    };
+    public GameArchitecture HostArchitecture => GameArchitectures.OfThisMachine;
 
     private static string Home =>
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

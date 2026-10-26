@@ -29,7 +29,17 @@ public static class Commands
     /// event would ever tell us which. The command is left running past it: ending it is not ours to
     /// decide.
     /// </param>
-    public static bool Run(string fileName, IEnumerable<string> arguments, TimeSpan? ceiling = null)
+    public static bool Run(string fileName, IEnumerable<string> arguments, TimeSpan? ceiling = null) =>
+        Execute(fileName, arguments, ceiling) is not null;
+
+    /// <summary>
+    /// What <paramref name="fileName"/> wrote on its standard output, when it ran and exited with 0;
+    /// null in every case <see cref="Run"/> answers false, for the same reasons, noted the same way.
+    /// </summary>
+    public static string? Output(string fileName, IEnumerable<string> arguments, TimeSpan? ceiling = null) =>
+        Execute(fileName, arguments, ceiling);
+
+    private static string? Execute(string fileName, IEnumerable<string> arguments, TimeSpan? ceiling)
     {
         var start = new ProcessStartInfo
         {
@@ -50,9 +60,9 @@ public static class Commands
         {
             // Not on this system: an ordinary answer to "can it be run", noted.
             Journal.Note("Commands.Run", $"{fileName}: {ex.Message}");
-            return false;
+            return null;
         }
-        if (process is null) return false;
+        if (process is null) return null;
 
         using (process)
         {
@@ -67,14 +77,14 @@ public static class Commands
                 // is the expected end of this run, observed here rather than left unobserved.
                 output.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 error.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                return false;
+                return null;
             }
 
-            if (process.ExitCode == 0) return true;
+            if (process.ExitCode == 0) return output.Result;
 
             // Its own words, which the person can act on ("Interactive authentication required").
             Journal.Note("Commands.Run", $"{fileName} exited with {process.ExitCode}: {First(error.Result, output.Result)}");
-            return false;
+            return null;
         }
     }
 

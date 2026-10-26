@@ -178,9 +178,13 @@ public static partial class UnityGameProbe
         return games;
     }
 
-    /// <summary>Folders Unity itself writes: never a game of their own, and always large.</summary>
+    /// <summary>
+    /// Folders Unity itself writes: never a game of their own, and always large. A macOS bundle
+    /// too: a game in one is found from the folder holding it, never from inside.
+    /// </summary>
     private static bool BelongsToAnEngine(string name) =>
         name.EndsWith("_Data", StringComparison.OrdinalIgnoreCase)
+        || MacBundle.IsBundleName(name)
         || name.Equals("Managed", StringComparison.OrdinalIgnoreCase)
         || name.Equals("il2cpp_data", StringComparison.OrdinalIgnoreCase)
         || name.Equals("MonoBleedingEdge", StringComparison.OrdinalIgnoreCase);
@@ -223,8 +227,10 @@ public static partial class UnityGameProbe
 
         if (dataDir is not null)
         {
-            var stem = Path.GetFileName(dataDir);
-            stem = stem[..^"_Data".Length];
+            // Game_Data, or Game.app/Contents/Resources/Data on macOS — "Data" alone names nothing.
+            var stem = MacBundle.BundleOfDataDirectory(dataDir) is { } bundle
+                ? Path.GetFileNameWithoutExtension(bundle)
+                : Path.GetFileName(dataDir)[..^"_Data".Length];
             if (stem.Length > 2 && !GenericFolderNames.Contains(stem)) return stem;
         }
 
@@ -322,6 +328,9 @@ public static partial class UnityGameProbe
     /// ⚠ The Managed/ assemblies are the same three <see cref="DetectRuntime"/> demands before it
     /// answers Mono. They already disagreed: a folder with a bare Managed/ was a game here and a
     /// game of unknown runtime there, which is how it reached the list at all.
+    ///
+    /// 🔸 A macOS game has no &lt;Game&gt;_Data: its data is Game.app/Contents/Resources/Data, held
+    /// to the same test (<see cref="MacBundle"/>). The game's folder stays the one holding the .app.
     /// </summary>
     public static string? FindDataDirectory(string folder)
     {
@@ -337,6 +346,13 @@ public static partial class UnityGameProbe
             // Unreadable folder: treated as "not a Unity game here" — noted, since a game could
             // be missing from the list because of it.
             Journal.Note("UnityGameProbe.FindDataDirectory", $"{Sanitize.Path(folder)}: not readable ({ex.GetType().Name})");
+            return null;
+        }
+
+        foreach (var bundle in MacBundle.BundlesIn(folder))
+        {
+            var data = MacBundle.DataDirectoryOf(bundle);
+            if (Directory.Exists(data) && HoldsEngine(data)) return data;
         }
         return null;
     }
@@ -374,6 +390,9 @@ public static partial class UnityGameProbe
 
     private static string? FindExecutable(string folder, string? dataDir)
     {
+        // macOS: the bundle itself is what is started (GameInstall.ExecutablePath).
+        if (dataDir is not null && MacBundle.BundleOfDataDirectory(dataDir) is { } bundle) return bundle;
+
         // The executable is named after the data folder: "Foo_Data" -> "Foo.exe".
         if (dataDir is not null)
         {
@@ -415,6 +434,12 @@ public static partial class UnityGameProbe
     {
         if (File.Exists(Path.Combine(folder, "GameAssembly.dll"))
             || File.Exists(Path.Combine(folder, "GameAssembly.so")))
+        {
+            return UnityRuntime.Il2Cpp;
+        }
+
+        if (dataDir is not null && MacBundle.BundleOfDataDirectory(dataDir) is { } bundle
+            && File.Exists(Path.Combine(MacBundle.FrameworksOf(bundle), "GameAssembly.dylib")))
         {
             return UnityRuntime.Il2Cpp;
         }
@@ -528,6 +553,14 @@ public static partial class UnityGameProbe
 
     private static GameArchitecture DetectArchitecture(string folder, string? executable)
     {
+        // macOS: the slice the system will run, which a universal binary leaves to the machine.
+        if (executable is not null && MacBundle.IsBundleName(executable))
+        {
+            return MacBundle.ExecutablePath(executable) is { } binary
+                ? MachOFile.RunsAs(MachOFile.ReadArchitectures(binary), GameArchitectures.OfThisMachine)
+                : GameArchitecture.Unknown;
+        }
+
         if (executable is not null && executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
             var arch = PeFile.ReadArchitecture(executable);

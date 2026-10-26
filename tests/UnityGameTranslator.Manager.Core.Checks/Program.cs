@@ -63,6 +63,9 @@ internal static class Program
         ModFormatChecks.ReadFromTheAssembly();
         NativeLaunchChecks.HowALinuxGameStartsItsLoader();
         NativeLaunchChecks.TheStartFileThroughAGameUpdate();
+        MacChecks.WhatAMacBinaryRunsAs();
+        MacChecks.WhatABundleSays();
+        MacChecks.AGameInABundle();
         WinePrefixChecks.WhatThePrefixHolds();
         SetupWayChecks.WhenTheSetupHasBeenAnswered();
         HotkeySettleChecks.WhenTheKeyMovesInTheGame();

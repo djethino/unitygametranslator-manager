@@ -139,7 +139,9 @@ public sealed class MacPlatform : IPlatform
     {
         if (string.IsNullOrEmpty(game.Path)) return false;
 
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(game.Path)) + Path.DirectorySeparatorChar;
+        // The real path: a process reports its file with every link resolved (/tmp reads as
+        // /private/tmp, measured 2026-10-26), so a library reached through a link must be too.
+        var root = Path.TrimEndingDirectorySeparator(Detection.RealPath.Of(game.Path)) + Path.DirectorySeparatorChar;
         var self = Environment.ProcessId;
 
         foreach (var process in Process.GetProcesses())

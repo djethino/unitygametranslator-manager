@@ -162,7 +162,9 @@ public sealed class RunningGames
     {
         try
         {
-            var root = Path.GetFullPath(folder);
+            // macOS reports a process's file with every link resolved (/tmp as /private/tmp,
+            // measured 2026-10-26): the folder is compared the same way there.
+            var root = OperatingSystem.IsMacOS() ? RealPath.Of(folder) : Path.GetFullPath(folder);
             if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
 
             return Path.GetFullPath(file).StartsWith(root, StringComparison.OrdinalIgnoreCase);

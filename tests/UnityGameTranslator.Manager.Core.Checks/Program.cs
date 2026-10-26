@@ -69,6 +69,7 @@ internal static class Program
         WinePrefixChecks.WhatThePrefixHolds();
         WinePrefixChecks.WhatASharedBottleHolds();
         MacChecks.HowTheMacAppUpdates();
+        MacChecks.WhichWineGameRuns();
         SetupWayChecks.WhenTheSetupHasBeenAnswered();
         HotkeySettleChecks.WhenTheKeyMovesInTheGame();
         PreferenceFieldsChecks.WhatAGamesAnswersAreFor();

@@ -59,6 +59,16 @@ public sealed class RunningGames
     public static RunningGames Sweep(IEnumerable<GameInstall> games)
     {
         var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        games = games as IReadOnlyCollection<GameInstall> ?? games.ToList();
+
+        // 🍎 A Windows game through Wine on a Mac runs Wine's program, named nothing like the game:
+        // read from the command lines instead, once for all of them (MacWineProcesses).
+        if (OperatingSystem.IsMacOS() && games.Where(g => g.IsWindowsBuild).ToList() is { Count: > 0 } throughWine)
+        {
+            var lines = MacWineProcesses.CommandLines();
+            foreach (var game in throughWine)
+                if (lines.Any(line => MacWineProcesses.Runs(line, game))) running.Add(game.Path);
+        }
 
         // What a process would have to be called to be one of these games, and which games that
         // name could belong to. Two games can carry the same executable name — a repack and an
@@ -92,7 +102,7 @@ public sealed class RunningGames
             if (onLinux) Index(LinuxGameProcess.CommOf(Path.GetFileName(executable)), game);
         }
 
-        if (byName.Count == 0) return None;
+        if (byName.Count == 0) return running.Count == 0 ? None : new RunningGames(running);
 
         Process[] processes;
         try
@@ -105,7 +115,7 @@ public sealed class RunningGames
             // No list of processes: no game is seen running, so writes are not refused on that
             // ground — which makes the failure worth saying.
             Faults.Say("RunningGames.GetProcesses", ex);
-            return None;
+            return running.Count == 0 ? None : new RunningGames(running);
         }
 
         foreach (var process in processes)

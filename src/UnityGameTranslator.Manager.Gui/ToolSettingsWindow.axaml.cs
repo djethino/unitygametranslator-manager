@@ -154,8 +154,8 @@ public sealed class ToolSettingsWindow : Window
         layout.Children.Add(LoadersCard());
         layout.Children.Add(NetworkCard());
         layout.Children.Add(HomeCard());
-        // Not on macOS: a file opened from Finder reaches an application as an Apple event, which
-        // UGT Manager does not answer yet — an Associate button there could not do what it says.
+        // Not on macOS: the app's own Info.plist declares the .ugtpack type, and macOS registers it
+        // by itself once the app is in Applications — there is nothing for a button to associate.
         if (!OperatingSystem.IsMacOS()) layout.Children.Add(PackTypeCard());
         layout.Children.Add(FilesCard());
 

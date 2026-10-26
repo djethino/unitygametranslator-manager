@@ -237,6 +237,35 @@ internal static class MacChecks
         }
     }
 
+    /// <summary>A Windows game through Wine on a Mac, recognised on Wine's command line.</summary>
+    internal static void WhichWineGameRuns()
+    {
+        Program.Section("A Windows game through Wine on a Mac: seen running from Wine's command line");
+
+        var folder = Path.Combine("Bottles", "Steam", "drive_c", "Program Files (x86)", "Steam", "steamapps", "common", "My Game");
+        var game = new GameInstall { Name = "My Game", Path = folder, ExecutablePath = Path.Combine(folder, "My Game.exe") };
+
+        Program.Check(MacWineProcesses.Runs(@"wine64-preloader C:\Program Files (x86)\Steam\steamapps\common\My Game\My Game.exe", game)
+                      && MacWineProcesses.Runs("\"/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine\" \"C:\\Games\\my game\\MY GAME.EXE\" -screen", game),
+            "the game's folder and executable at the end of a path on Wine's command line, whatever the drive and the case",
+            "Wine's process is Wine's own program: read from the file it runs, the game was never seen running and could be written into");
+
+        Program.Check(MacWineProcesses.Runs(@"C:\Program Files (x86)\Steam\steamapps\common\My Game\My Game.exe -screen 1", game),
+            "a process Wine renamed after the game is seen too: its line starts with the game's own path",
+            "Wine commonly names its process after the Windows program it runs");
+
+        Program.Check(!MacWineProcesses.Runs(@"wine64-preloader C:\Games\Other\My Game.exe", game)
+                      && !MacWineProcesses.Runs(@"wine64-preloader C:\Games\My Game\My Game.exe.bak", game)
+                      && !MacWineProcesses.Runs("/usr/bin/ssh host", game),
+            "another game's executable of the same name, or a longer file name, is not this game",
+            "a write refused for nothing would be a game that cannot be set up while another one plays");
+
+        Program.Check(!MacWineProcesses.Runs(@"zsh -c perl -e ""sleep 60"" ""C:\Games\My Game\My Game.exe""", game)
+                      && !MacWineProcesses.Runs(@"grep -r C:\Games\My Game\My Game.exe /tmp", game),
+            "a command that merely names the path is not the game",
+            "measured: the shell running a test script was taken for the running game (2026-10-26)");
+    }
+
     private static string Write(byte[] bytes)
     {
         var path = Path.Combine(Path.GetTempPath(), "ugt-macho-" + Guid.NewGuid().ToString("N"));

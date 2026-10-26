@@ -230,13 +230,14 @@ $macAppName = 'UGT Manager.app'
 
 # An .icns made from app.ico — one source for the icon on every system. Its PNG frames go in under
 # the types Apple's own iconutil gives PNG (compared on the macOS VM, 2026-10-26): 32 px as ic11
-# (16 pt at 2x), 64 px as ic12 (32 pt at 2x), 128 px as ic07. ⚠ Not icp4/icp5/icp6: Finder drew those
+# (16 pt at 2x), 64 px as ic12 (32 pt at 2x), 128 px as ic07, 256 px as ic08 — the frames each .ico
+# holds (the pack's has 256, the app's stops at 128). ⚠ Not icp4/icp5/icp6: Finder drew those
 # as coloured stripes — iconutil writes 16 and 32 pt at 1x as raw ARGB (ic04, ic05), never PNG, and
 # macOS scales the 2x entries down for them.
 function New-Icns {
     param([Parameter(Mandatory)] [string] $IcoPath, [Parameter(Mandatory)] [string] $Destination)
 
-    $types = @{ 32 = 'ic11'; 64 = 'ic12'; 128 = 'ic07' }
+    $types = @{ 32 = 'ic11'; 64 = 'ic12'; 128 = 'ic07'; 256 = 'ic08' }
     $ico = [System.IO.File]::ReadAllBytes($IcoPath)
     $count = [BitConverter]::ToUInt16($ico, 4)
     $entries = New-Object System.IO.MemoryStream
@@ -291,9 +292,13 @@ function New-MacBundle {
     Get-ChildItem -LiteralPath $StagingDir -File | Move-Item -Destination $resources
     New-Icns -IcoPath (Join-Path $PSScriptRoot 'src/UnityGameTranslator.Manager.Gui/Assets/app.ico') `
              -Destination (Join-Path $resources 'AppIcon.icns')
+    New-Icns -IcoPath (Join-Path $PSScriptRoot 'src/UnityGameTranslator.Manager.Core/Platform/PackIcon/ugtpack.ico') `
+             -Destination (Join-Path $resources 'PackIcon.icns')
 
-    # .NET 8 runs from macOS 12 on. No document type: opening a .ugtpack from Finder needs the
-    # application to answer Apple's open-document event, which it does not do yet.
+    # .NET 8 runs from macOS 12 on. The .ugtpack type is declared here, with its icon: macOS
+    # registers it on its own once the app is in Applications, and hands a double-clicked pack to
+    # the app as an open-document event (App.OnActivated). ⚠ The description and the MIME type are
+    # PackFileType.Description and PackFileType.MimeType: one contract, two files.
     $plist = @(
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
@@ -310,6 +315,25 @@ function New-MacBundle {
         '    <key>LSMinimumSystemVersion</key><string>12.0</string>'
         '    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>'
         '    <key>NSHighResolutionCapable</key><true/>'
+        '    <key>CFBundleDocumentTypes</key>'
+        '    <array><dict>'
+        '        <key>CFBundleTypeName</key><string>UGT asset pack</string>'
+        '        <key>CFBundleTypeRole</key><string>Viewer</string>'
+        '        <key>LSHandlerRank</key><string>Owner</string>'
+        '        <key>CFBundleTypeIconFile</key><string>PackIcon</string>'
+        '        <key>LSItemContentTypes</key><array><string>com.asymptomatikgames.ugtpack</string></array>'
+        '    </dict></array>'
+        '    <key>UTExportedTypeDeclarations</key>'
+        '    <array><dict>'
+        '        <key>UTTypeIdentifier</key><string>com.asymptomatikgames.ugtpack</string>'
+        '        <key>UTTypeDescription</key><string>UGT asset pack</string>'
+        '        <key>UTTypeIconFile</key><string>PackIcon</string>'
+        '        <key>UTTypeConformsTo</key><array><string>public.zip-archive</string><string>public.data</string></array>'
+        '        <key>UTTypeTagSpecification</key><dict>'
+        '            <key>public.filename-extension</key><array><string>ugtpack</string></array>'
+        '            <key>public.mime-type</key><string>application/x-ugtpack</string>'
+        '        </dict>'
+        '    </dict></array>'
         '</dict>'
         '</plist>'
         ''

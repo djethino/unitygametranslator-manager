@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
 using UnityGameTranslator.Manager.Core.Install;
 using UnityGameTranslator.Manager.Core.Platform;
 
@@ -30,6 +31,24 @@ public partial class App : Application
 
         // Every box of one line, before any window exists to hold one.
         SingleLinePaste.Install();
+
+        // 🍎 A pack double-clicked in Finder: macOS hands it to the running app as an event, never
+        // as an argument (Windows and Linux pass the path on the command line, Program.Main). Asked
+        // here, before the first window: a pack that opened the app arrives right after start-up.
+        if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
+            activatable.Activated += OnActivated;
+    }
+
+    /// <summary>Packs among the files the system opened with this app, handed to the same inbox as every other way in.</summary>
+    private static void OnActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e is not FileActivatedEventArgs opened) return;
+
+        foreach (var item in opened.Files)
+        {
+            if (item.TryGetLocalPath() is { } path && PackFileType.PackIn([path]) is { } pack)
+                PackInbox.Deliver(pack);
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()

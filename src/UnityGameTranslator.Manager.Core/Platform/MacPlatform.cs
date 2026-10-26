@@ -10,10 +10,11 @@ namespace UnityGameTranslator.Manager.Core.Platform;
 /// ~/Library/Application Support, the system's language is a preference rather than an environment
 /// variable, and a game is a .app bundle (read by Detection.MacBundle, not here).
 ///
-/// ⚠ What this adapter does NOT do yet, deliberately (analyse/manager-macos.md, palier 2): a Mac
-/// application is a .app bundle, which UGT Manager does not ship. So no launcher, no entry in the
-/// system, no .ugtpack association — and SelfInstaller refuses to install, saying why. Every such
-/// answer below is "nothing", never a pretence of having done it.
+/// ⚠ What macOS does itself, so this adapter does not: UGT Manager ships as a .app bundle
+/// (prepare-release.ps1), installed by moving it to Applications and removed by the Trash, and its
+/// Info.plist declares the .ugtpack type, which the system registers. So no launcher, no entry in a
+/// list of installed programs, no file-type registration from here — SelfInstaller refuses, saying
+/// where to put the app. Every such answer below is "nothing", never a pretence of having done it.
 /// </summary>
 public sealed class MacPlatform : IPlatform
 {
@@ -122,8 +123,8 @@ public sealed class MacPlatform : IPlatform
     public bool IsRegistered(string registration) => true;
 
     /// <summary>
-    /// Null: a file type is declared by an application bundle's Info.plist, and there is no bundle
-    /// to declare it in yet.
+    /// Null: on macOS a file type is declared by the application bundle's own Info.plist
+    /// (prepare-release.ps1), which the system registers by itself — nothing is written from here.
     /// </summary>
     public IReadOnlyList<string>? RegisterPackType(ToolInstallation installation) => null;
 
@@ -184,12 +185,15 @@ public sealed class MacPlatform : IPlatform
     /// inside the game's folder. No name filter on purpose — the bundle's binary is named by its
     /// Info.plist, not by the bundle (see RunningGames). Precision beats speed here.
     ///
-    /// ⚠ A Windows game under Wine runs Wine's loader, outside the folder: not seen. Handled when
-    /// Wine on macOS is (analyse/manager-macos.md).
+    /// ⚠ A Windows game under Wine runs Wine's program, outside the folder: it is recognised by the
+    /// path Wine was given on its command line instead (MacWineProcesses).
     /// </summary>
     public bool IsGameRunning(GameInstall game)
     {
         if (string.IsNullOrEmpty(game.Path)) return false;
+
+        if (game.IsWindowsBuild)
+            return Detection.MacWineProcesses.CommandLines().Any(line => Detection.MacWineProcesses.Runs(line, game));
 
         // The real path: a process reports its file with every link resolved (/tmp reads as
         // /private/tmp, measured 2026-10-26), so a library reached through a link must be too.

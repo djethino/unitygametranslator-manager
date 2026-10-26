@@ -228,12 +228,15 @@ function New-AppImage {
 # this folder in the archive it downloads.
 $macAppName = 'UGT Manager.app'
 
-# An .icns made from app.ico — one source for the icon on every system. Its PNG frames go in as the
-# PNG entries macOS reads since 10.7 (16, 32, 64 and 128 pixels: the sizes app.ico holds).
+# An .icns made from app.ico — one source for the icon on every system. Its PNG frames go in under
+# the types Apple's own iconutil gives PNG (compared on the macOS VM, 2026-10-26): 32 px as ic11
+# (16 pt at 2x), 64 px as ic12 (32 pt at 2x), 128 px as ic07. ⚠ Not icp4/icp5/icp6: Finder drew those
+# as coloured stripes — iconutil writes 16 and 32 pt at 1x as raw ARGB (ic04, ic05), never PNG, and
+# macOS scales the 2x entries down for them.
 function New-Icns {
     param([Parameter(Mandatory)] [string] $IcoPath, [Parameter(Mandatory)] [string] $Destination)
 
-    $types = @{ 16 = 'icp4'; 32 = 'icp5'; 64 = 'icp6'; 128 = 'ic07' }
+    $types = @{ 32 = 'ic11'; 64 = 'ic12'; 128 = 'ic07' }
     $ico = [System.IO.File]::ReadAllBytes($IcoPath)
     $count = [BitConverter]::ToUInt16($ico, 4)
     $entries = New-Object System.IO.MemoryStream

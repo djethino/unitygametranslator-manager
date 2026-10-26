@@ -100,7 +100,8 @@ public static class ExecutableIconReader
     }
 
     /// <summary>
-    /// The PNG entries of an .icns file: "icns" and the total length, then entries of a four-letter
+    /// The PNG entries of an .icns file (whatever their type: Unity's and iconutil's use ic07, ic11,
+    /// ic12…): "icns" and the total length, then entries of a four-letter
     /// type, a length that counts its own eight bytes, and the data. Since macOS 10.7 the larger
     /// sizes are stored as PNG; the older packed formats are skipped, like palette icons above.
     /// Pure, so the checks can hold it.

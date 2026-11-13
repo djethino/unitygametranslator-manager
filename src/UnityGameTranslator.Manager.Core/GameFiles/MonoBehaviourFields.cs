@@ -69,6 +69,7 @@ public static class MonoBehaviourFields
             throw new DirectoryNotFoundException("no Managed folder in " + dataFolder + ": this reads games of the Mono runtime");
 
         var scripts = ScriptIndex.Build(dataFolder, engineVersion);
+        var sharedTypes = new ManagedTypes(new ManagedAssemblies(managed));
 
         var choice = new LayoutChoice(ObjectLayouts.MonoBehaviourClassId);
         var shapesByVersion = new Dictionary<ulong, ClassShapes>();
@@ -86,7 +87,7 @@ public static class MonoBehaviourFields
             long end = o.Info.Start + o.Info.Size;
 
             if (!shapesByVersion.TryGetValue(o.VersionKey, out var shapes))
-                shapesByVersion[o.VersionKey] = shapes = new ClassShapes(managed, o.VersionKey);
+                shapesByVersion[o.VersionKey] = shapes = new ClassShapes(sharedTypes, o.VersionKey);
 
             // Which class this is: the header's m_Script. With a type tree the file kept, the header is part
             // of the one walk; otherwise it is read first, and the fields are walked once the class is known.

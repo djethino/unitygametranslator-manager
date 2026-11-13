@@ -51,6 +51,17 @@ public sealed class ClassShapes
         _version = EngineVersion.Of(versionKey);
     }
 
+    /// <summary>
+    /// Shapes for one Unity version over assemblies already read: the game's DLLs do not depend on the
+    /// version of the file that holds an object, and a game's bundles can name a dozen of them — each
+    /// reading its own copy of every DLL held tens of megabytes apiece.
+    /// </summary>
+    internal ClassShapes(ManagedTypes types, ulong versionKey)
+    {
+        _types = types;
+        _version = EngineVersion.Of(versionKey);
+    }
+
     /// <summary>The shape of a class, or why it cannot be said. Remembered.</summary>
     public ClassShape? Of(string assembly, string nameSpace, string className, out string? why)
     {

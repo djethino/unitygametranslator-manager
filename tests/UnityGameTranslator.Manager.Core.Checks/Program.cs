@@ -111,6 +111,10 @@ internal static class Program
         UninstallChecks.WhereTheLoaderTreeIs();
         BenchChecks.APerfectAnswerPassesEveryCase();
         BenchKeyChecks.EveryBenchRequestCarriesTheKey();
+        GameTextAssetsChecks.WhatATextAssetIs();
+        GameTextAssetsChecks.ReadFromFiles();
+        GameTextAssetsChecks.ARefusalIsNamed();
+        GameTextAssetsChecks.TheWalkKeepsTheFilesVersion();
         SilentCatchChecks.NothingSwallowed();
 
         Console.WriteLine();

@@ -84,6 +84,13 @@ public sealed class ScriptIndex
             int slash = pathName.LastIndexOf('/');
             return pathName.Substring(slash + 1);
         }
+
+        // Unity names its built-in resource files "Library/…" inside a build and keeps them under "Resources/".
+        if (pathName.StartsWith("Library/", StringComparison.OrdinalIgnoreCase)
+            && (pathName.EndsWith("unity default resources", StringComparison.OrdinalIgnoreCase)
+                || pathName.EndsWith("unity_builtin_extra", StringComparison.OrdinalIgnoreCase)))
+            return "Resources/" + pathName.Substring("Library/".Length);
+
         return pathName;
     }
 

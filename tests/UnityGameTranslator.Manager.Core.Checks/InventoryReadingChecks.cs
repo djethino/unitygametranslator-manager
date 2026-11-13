@@ -1,0 +1,156 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using UnityGameTranslator.Manager.Core.GameFiles;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+// Stand-ins for a game's code: this assembly has the literals and the calls the reader must tell apart. Every text here
+// is invented for the check; nothing comes from a game.
+internal static class CodeFixture
+{
+    public static string Stored = "";
+    public static void Show(string text) { Stored = text; }
+    public static void Reach()
+    {
+        Show("fixture literal given to a call");
+        Stored = "fixture literal stored in a field";
+        Show(string.Format("fixture literal formatted {0}", 1));   // Format returns a string: the text goes on to Show
+    }
+
+    // never called: only the REFERENCE to a decryptor matters
+    public static void Decrypts() { using var aes = Aes.Create(); using var d = aes.CreateDecryptor(); }
+}
+
+/// <summary>
+/// What a game's code, the files beside it and its ciphered TextAssets give to the inventory.
+///
+/// 🔴 Why: a text literal is useful only with the place that uses it (a label, a path, a log line say different things
+/// about it); a file beside the game and the inside of a zip are inputs nobody vouches for; and a key found in the code
+/// opens a TextAsset only when everything agrees. Built here from invented texts, byte by byte.
+/// </summary>
+internal static class InventoryReadingChecks
+{
+    public static void CodeLiterals()
+    {
+        Program.Section("Code literals: the text and what takes it");
+
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-code-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            // The game's Managed folder: this assembly holds the fixture code above.
+            File.Copy(typeof(CodeFixture).Assembly.Location, Path.Combine(folder, "Game.dll"));
+
+            var read = MonoCodeLiterals.Read(folder);
+            string Consumer(string text) => read.Literals.Where(l => l.Text == text).Select(l => l.Consumer).FirstOrDefault() ?? "(none)";
+
+            Program.Check(Consumer("fixture literal given to a call").StartsWith("call ", StringComparison.Ordinal) && Consumer("fixture literal given to a call").EndsWith("CodeFixture::Show", StringComparison.Ordinal),
+                "a literal passed to a method is that method's: the call", Consumer("fixture literal given to a call"));
+            Program.Check(Consumer("fixture literal stored in a field").StartsWith("field ", StringComparison.Ordinal) && Consumer("fixture literal stored in a field").EndsWith("CodeFixture::Stored", StringComparison.Ordinal),
+                "a literal stored in a field is that field's", Consumer("fixture literal stored in a field"));
+            Program.Check(Consumer("fixture literal formatted {0}").EndsWith("CodeFixture::Show", StringComparison.Ordinal),
+                "a call that RETURNS a string is not the consumer: the text goes on to the next call", Consumer("fixture literal formatted {0}"));
+            Program.Check(read.Literals.All(l => l.Dll == "Game.dll"), "each literal names the file it is in", string.Join(",", read.Literals.Select(l => l.Dll).Distinct()));
+            Program.Check(read.CallsDecryptor, "a reference to a decryptor is seen", read.CallsDecryptor.ToString());
+            Program.Check(read.Every.Contains("fixture literal given to a call"), "every literal is kept for the keys, with or without a letter", read.Every.Count.ToString());
+
+            File.WriteAllBytes(Path.Combine(folder, "Native.dll"), new byte[] { 0x4D, 0x5A, 0x00, 0x00 });
+            var withBroken = MonoCodeLiterals.Read(folder);
+            Program.Check(withBroken.NotRead.Any(n => n.StartsWith("Native.dll", StringComparison.Ordinal)) && withBroken.Literals.Count == read.Literals.Count,
+                "a file that is no assembly is named, the others are still read", string.Join("; ", withBroken.NotRead));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    public static void LooseFilesAndZips()
+    {
+        Program.Section("Files beside the game: text by content, and zips as untrusted input");
+
+        string root = Path.Combine(Path.GetTempPath(), "ugt-check-loose-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "StreamingAssets");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            // A budget of 100 bytes a text and 400 a zip: memory of 1 600 bytes (a sixteenth, a quarter).
+            const long Memory = 1600;
+            File.WriteAllText(Path.Combine(folder, "notes.dat"), "an invented line of text");
+            File.WriteAllBytes(Path.Combine(folder, "picture.bin"), Enumerable.Range(0, 300).Select(i => (byte)(i % 7)).ToArray());   // holds zeros
+            File.WriteAllText(Path.Combine(folder, "unity.bundle"), "UnityFS and what follows");
+            File.WriteAllText(Path.Combine(folder, "long.txt"), new string('a', 250));
+
+            using (var ms = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                {
+                    void Add(string name, byte[] bytes) { using var s = zip.CreateEntry(name).Open(); s.Write(bytes, 0, bytes.Length); }
+                    Add("a.txt", Encoding.UTF8.GetBytes("an invented zip text"));
+                    Add("../up.txt", Encoding.UTF8.GetBytes("a name that climbs"));
+                    Add("big.txt", Encoding.UTF8.GetBytes(new string('b', 150)));
+                    Add("bin.dat", new byte[] { 1, 2, 0, 3 });
+                    for (int i = 1; i <= 4; i++) Add($"c{i}.txt", Encoding.UTF8.GetBytes(new string((char)('c' + i), 90)));
+                }
+                File.WriteAllBytes(Path.Combine(folder, "pack.zip"), ms.ToArray());
+            }
+
+            var read = GameLooseFiles.Read(folder, Memory);
+            string? Text(string id) => read.Texts.FirstOrDefault(t => t.Id == id)?.Text;
+
+            Program.Check(Text("file:notes.dat") == "an invented line of text", "a file is text by its CONTENT, not its extension", Text("file:notes.dat") ?? "(none)");
+            Program.Check(read.UnityFiles == 1 && read.Texts.All(t => t.Id != "file:unity.bundle"), "a file that starts with Unity is the data walk's, not read here", read.UnityFiles.ToString());
+            Program.Check(read.NotText == 1, "a file with a zero byte is not text: counted, and not held", read.NotText.ToString());
+            Program.Check(read.NotRead.Any(n => n.StartsWith("file:long.txt", StringComparison.Ordinal) && n.Contains("100")), "a text over the budget is refused by name, with the budget", string.Join("; ", read.NotRead.Where(n => n.StartsWith("file:long"))));
+            Program.Check(Text("zip:pack.zip/a.txt") == "an invented zip text", "a zip's entry is read in memory, its id names the zip and the entry", Text("zip:pack.zip/a.txt") ?? "(none)");
+            Program.Check(Text("zip:pack.zip/../up.txt") == "a name that climbs" && !File.Exists(Path.Combine(root, "up.txt")) && !File.Exists(Path.Combine(folder, "..", "up.txt")),
+                "an entry's name is only a name: nothing is written at the path it spells", Text("zip:pack.zip/../up.txt") ?? "(none)");
+            Program.Check(read.NotRead.Any(n => n.StartsWith("zip:pack.zip/big.txt", StringComparison.Ordinal) && n.Contains("declares 150 bytes")), "an entry that declares more than the budget is refused by name, before it is read", string.Join("; ", read.NotRead.Where(n => n.Contains("big"))));
+            Program.Check(read.ZipEntriesNotText == 1, "an entry with a zero byte is not text: counted", read.ZipEntriesNotText.ToString());
+            Program.Check(read.NotRead.Any(n => n.Contains("pass what one zip may hold")) && Text("zip:pack.zip/c4.txt") is null,
+                "the entries of one zip are held to a total: the one that passes it and the ones after are named, not read", string.Join("; ", read.NotRead.Where(n => n.Contains("one zip"))));
+            Program.Check(read.Verdict == ReadVerdict.ReadInPart, "some read, some named: read in part", read.Verdict.ToString());
+
+            Directory.Delete(folder, true);
+            Program.Check(GameLooseFiles.Read(folder, Memory).Verdict == ReadVerdict.NothingToRead, "no folder: nothing to read", "");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    public static void Deciphering()
+    {
+        Program.Section("Ciphered TextAssets: opened only with a key the game's code holds");
+
+        // Invented texts and an invented key, built here.
+        string key = "an invented key of 32 characters";   // 32 characters = 32 bytes = AES-256
+        string text = "First invented line\nSecond invented line\nThird invented line of the sheet";
+        byte[] Ecb(string s, string k) { using var a = Aes.Create(); a.Key = Encoding.UTF8.GetBytes(k); return a.EncryptEcb(Encoding.UTF8.GetBytes(s), PaddingMode.PKCS7); }
+        byte[] Cbc(string s, string k) { using var a = Aes.Create(); a.Key = Encoding.UTF8.GetBytes(k); return a.EncryptCbc(Encoding.UTF8.GetBytes(s), new byte[16], PaddingMode.PKCS7); }
+
+        var literals = new List<string> { "not a key", "short", key, "another literal" };
+
+        var ecb = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", Ecb(text, key), false) }, literals, true);
+        Program.Check(ecb.Deciphered == 1 && ecb.Texts.Single().Text == text && ecb.How == "AES ECB, key of 256 bits from the code",
+            "AES-ECB opens with a key taken from the code's literals", ecb.Describe());
+
+        var cbc = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", Cbc(text, key), false) }, literals, true);
+        Program.Check(cbc.Deciphered == 1 && cbc.Texts.Single().Text == text && cbc.How!.StartsWith("AES CBC", StringComparison.Ordinal),
+            "AES-CBC with a zero IV opens too", cbc.Describe());
+
+        var noKey = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", Ecb(text, key), false) }, new List<string> { "not a key" }, true);
+        Program.Check(noKey.Deciphered == 0 && noKey.Unread.SequenceEqual(new[] { "textasset:a/Sheet" }), "no literal is the key: it stays unread, named", noKey.Describe());
+
+        var noDecryptor = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", Ecb(text, key), false) }, literals, false);
+        Program.Check(noDecryptor.Deciphered == 0 && noDecryptor.Unread.Count == 1 && noDecryptor.Describe().Contains("calls no decryptor"),
+            "a code that calls no decryptor: no key is tried, and it is said", noDecryptor.Describe());
+
+        string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("An invented line that was only encoded"));
+        var encoded = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Enc", Encoding.ASCII.GetBytes(b64), true) }, literals, false);
+        Program.Check(encoded.Encoded == 1 && encoded.Texts.Single().Text == "An invented line that was only encoded", "base64 that is only an encoding is taken", encoded.Describe());
+
+        string blob = Convert.ToBase64String(new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 });
+        var stays = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Blob", Encoding.ASCII.GetBytes(blob), true) }, literals, true);
+        Program.Check(stays.Base64Stayed == 1 && stays.Texts.Single().Text == blob && stays.Unread.Count == 0, "base64 nothing reads stays the text it was", stays.Describe());
+
+        var held = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Big", null, false) }, literals, true);
+        Program.Check(held.Unread.Count == 1 && held.Total == 1, "a binary asset no block cipher could have written is counted unread, never held", held.Describe());
+    }
+}

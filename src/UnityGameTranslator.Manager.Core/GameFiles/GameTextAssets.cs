@@ -25,10 +25,14 @@ public enum TextAssetKind
 /// <summary>One TextAsset of a game, with what became of it.</summary>
 /// <param name="Text">The decoded text for <see cref="TextAssetKind.Text"/>, <see cref="TextAssetKind.Base64"/> and <see cref="TextAssetKind.NoText"/>; null otherwise.</param>
 /// <param name="Length">The length of its bytes.</param>
+/// <param name="Bytes">Only what the deciphering may need: the bytes of a base64 text, and of a binary one whose length a block cipher could have written (a multiple of 16, at least 32). Null otherwise — a binary asset is never held in memory for nothing.</param>
 public sealed record TextAssetRead(string File, string? Inner, long PathId, string Name, TextAssetKind Kind,
-                                   string? Text, int Length)
+                                   string? Text, int Length, byte[]? Bytes = null)
 {
     public string Where => Inner is null ? File : File + "/" + Inner;
+
+    /// <summary>The id the inventory gives its text: the data file (the bundle, for one inside a bundle) and the asset's name.</summary>
+    public string SourceId => "textasset:" + File + "/" + Name;
 }
 
 /// <summary>
@@ -145,7 +149,8 @@ public static class GameTextAssets
             throw new UnityFileFormatException($"TextAsset {o.Info.PathId} has {objectEnd - end} byte(s) after m_Script: not the layout this reader knows");
 
         var kind = Decide(script, out var text);
-        return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length);
+        byte[]? held = kind == TextAssetKind.Base64 || kind == TextAssetKind.Binary && script.Length % 16 == 0 && script.Length >= 32 ? script : null;
+        return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length, held);
     }
 
     /// <summary>
@@ -167,8 +172,15 @@ public static class GameTextAssets
         return IsText(text) ? TextAssetKind.Text : TextAssetKind.NoText;
     }
 
+    /// <summary>The bytes as text a player could read, or null: decoded like a TextAsset, and kept only when it passes <see cref="IsText"/>.</summary>
+    internal static string? DecodeAsText(byte[] bytes)
+    {
+        Decide(bytes, out var text);
+        return text is not null && IsText(text) ? text : null;
+    }
+
     /// <summary>Text, not binary: no zero, no replacement character, holds a letter.</summary>
-    private static bool IsText(string s)
+    internal static bool IsText(string s)
     {
         bool letter = false;
         foreach (char c in s)

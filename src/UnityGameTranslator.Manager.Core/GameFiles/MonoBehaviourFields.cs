@@ -10,6 +10,15 @@ namespace UnityGameTranslator.Manager.Core.GameFiles;
 public readonly record struct StringField(string File, string? Inner, long PathId, string ObjectName, string Class,
                                           string Path, string Owner, string Field, string Value);
 
+/// <summary>
+/// Every primitive of one MonoBehaviour that holds text — what a recipe's `where` reads, what the units' neighbours
+/// are made of: concrete path to value, as text, in the order of the object's fields. A path met twice keeps its
+/// first place and its last value.
+/// </summary>
+/// <param name="Values">Strings as they are, booleans "True"/"False", numbers in the format the caller asked for.</param>
+public sealed record AssetPrimitives(string File, string? Inner, long PathId, string ObjectName, string Class,
+                                     IReadOnlyList<KeyValuePair<string, string>> Values);
+
 /// <summary>An object whose fields were not read, with why — never read in part.</summary>
 public sealed record FieldsRefusal(string Where, long PathId, string Class, string Reason)
 {
@@ -61,9 +70,13 @@ public sealed class FieldsReading
 /// </summary>
 public static class MonoBehaviourFields
 {
+    /// <param name="primitives">When given, called for each object that holds text with all its primitives (see <see cref="AssetPrimitives"/>).</param>
+    /// <param name="numbers">How floating-point values are written into <see cref="AssetPrimitives"/>; invariant when null (never the machine's culture).</param>
     public static FieldsReading Read(string dataFolder, Action<StringField> visit, string? engineVersion = null,
-                                     Action<int, int>? progress = null)
+                                     Action<int, int>? progress = null, Action<AssetPrimitives>? primitives = null,
+                                     IFormatProvider? numbers = null)
     {
+        numbers ??= System.Globalization.CultureInfo.InvariantCulture;
         string managed = Path.Combine(dataFolder, "Managed");
         if (!Directory.Exists(managed))
             throw new DirectoryNotFoundException("no Managed folder in " + dataFolder + ": this reads games of the Mono runtime");
@@ -103,7 +116,7 @@ public static class MonoBehaviourFields
 
             // Which class this is: the header's m_Script. With a type tree the file kept, the header is part
             // of the one walk; otherwise it is read first, and the fields are walked once the class is known.
-            var visitor = new FieldVisitor(o);
+            var visitor = new FieldVisitor(o, primitives is not null, numbers);
             ScriptName? script = null;
             string? why = null;
             ObjectWalk done;
@@ -118,7 +131,7 @@ public static class MonoBehaviourFields
                 }
                 else
                 {
-                    var header = new FieldVisitor(o);
+                    var header = new FieldVisitor(o, false, numbers);
                     WalkerFor(walkers, layout, o.VersionKey, shapes, referenced)
                         .Walk(new UnityFileReader(o.Stream, o.Serialized.BigEndian), o.Info.Start, end, header, "MonoBehaviour", wholeObject: false);
                     if (header.Script is not { } pointer)
@@ -164,7 +177,7 @@ public static class MonoBehaviourFields
             }
 
             read++;
-            strings += visitor.Flush(script.FullName, visit);
+            strings += visitor.Flush(script.FullName, visit, primitives);
             if (done.RegistryNotRead is { } unread)
             {
                 registriesUnread++;
@@ -208,14 +221,22 @@ public static class MonoBehaviourFields
     {
         private readonly WalkedObject _o;
         private readonly List<(string Path, string Owner, string Field, string Value)> _pending = new();
+        private readonly List<KeyValuePair<string, string>>? _prims;
+        private readonly IFormatProvider _numbers;
         private string _name = "";
 
         public (int FileId, long PathId)? Script;
 
-        public FieldVisitor(WalkedObject o) { _o = o; }
+        public FieldVisitor(WalkedObject o, bool keepPrimitives, IFormatProvider numbers)
+        {
+            _o = o;
+            _numbers = numbers;
+            if (keepPrimitives) _prims = new List<KeyValuePair<string, string>>();
+        }
 
         public void Value(in FieldSite site, object value)
         {
+            _prims?.Add(new KeyValuePair<string, string>(site.Path, AsText(value)));
             if (value is not string text) return;
             if (site.Path == "m_Name") { _name = text; return; }
             _pending.Add((site.Path, site.Owner, site.Field, text));
@@ -224,14 +245,39 @@ public static class MonoBehaviourFields
         public void Pointer(in FieldSite site, int fileId, long pathId)
         {
             if (site.Path == "m_Script") Script = (fileId, pathId);
+            // a reference is two primitives in the object's tree: the file it points into and the object in it
+            _prims?.Add(new KeyValuePair<string, string>(site.Path + ".m_FileID", fileId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            _prims?.Add(new KeyValuePair<string, string>(site.Path + ".m_PathID", pathId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
+
+        private string AsText(object value) => value switch
+        {
+            string s => s,
+            bool b => b ? "True" : "False",
+            IFormattable f => f.ToString(null, _numbers),
+            _ => value.ToString() ?? "",
+        };
 
         public void Skipped(in FieldSite site, long length) { }
 
-        public int Flush(string cls, Action<StringField> visit)
+        public int Flush(string cls, Action<StringField> visit, Action<AssetPrimitives>? primitives)
         {
             foreach (var (path, owner, field, value) in _pending)
                 visit(new StringField(_o.File, _o.Inner, _o.Info.PathId, _name, cls, path, owner, field, value));
+
+            // an object with no text is not an asset of the inventory
+            if (primitives is not null && _prims is not null && _pending.Any(p => p.Value.Any(char.IsLetter)))
+            {
+                var order = new List<string>();
+                var last = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (path, value) in _prims)
+                {
+                    if (!last.ContainsKey(path)) order.Add(path);
+                    last[path] = value;
+                }
+                primitives(new AssetPrimitives(_o.File, _o.Inner, _o.Info.PathId, _name, cls,
+                    order.Select(p => new KeyValuePair<string, string>(p, last[p])).ToList()));
+            }
             return _pending.Count;
         }
     }

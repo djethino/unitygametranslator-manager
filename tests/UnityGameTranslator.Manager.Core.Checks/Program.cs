@@ -114,6 +114,9 @@ internal static class Program
         LineEndingChecks.OneFingerprintWhateverTheLineEndings();
         MonoBehaviourScriptsChecks.TheClassOfAMonoBehaviour();
         SceneTreeChecks.TheParentOfAnObject();
+        InventoryReadingChecks.CodeLiterals();
+        InventoryReadingChecks.LooseFilesAndZips();
+        InventoryReadingChecks.Deciphering();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

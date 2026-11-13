@@ -115,10 +115,19 @@ public static class DataFolderWalk
                 return new FileCounts(false, serialized, objects);
             }
 
-            if (SerializedFile.LooksLikeOne(stream))
+            var probe = SerializedFile.Probe(stream, out var disagreement);
+            if (probe == SerializedProbe.Serialized)
             {
                 objects += ReadSerialized(stream, fallback, classId, file, null, visit, refused);
                 return new FileCounts(false, 1, objects);
+            }
+
+            // The header of a serialized file in a file of another size: cut short, or not what it was.
+            // Said, where a file of another kind is only counted.
+            if (probe == SerializedProbe.SizeDisagrees)
+            {
+                Refuse(refused, new WalkRefusal(file, null, null, disagreement!));
+                return new FileCounts(false, 0, 0);
             }
 
             // The older web bundles are Unity data this reader does not open: said, where a file of

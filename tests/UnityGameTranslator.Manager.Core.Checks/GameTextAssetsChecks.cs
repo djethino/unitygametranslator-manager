@@ -271,6 +271,21 @@ internal static class GameTextAssetsChecks
         }
         finally { Directory.Delete(outside, true); }
 
+        // 6. A serialized file cut short (a failed copy) is NAMED, not counted as "not Unity data".
+        string cut = Folder();
+        try
+        {
+            var whole = Serialized(new List<(long, byte[])> { (1, TextAsset("Lost", Utf8("cut off"))) });
+            Put(cut, "level0", whole.Take(whole.Length - 8).ToArray());
+            Put(cut, "level1", Serialized(new List<(long, byte[])> { (2, TextAsset("Kept", Utf8("whole"))) }));
+            Put(cut, "readme.txt", Utf8("not a Unity file at all"));
+            var r = GameTextAssets.Read(cut, "2021.3.27f1");
+            Program.Check(r.Verdict == ReadVerdict.ReadInPart && r.Objects.Count == 1 && r.NotRead.Count == 1 && r.NotRead[0].File == "level0"
+                          && r.NotRead[0].Reason.Contains("says") && r.Walk.NotUnityData == 1,
+                "a truncated serialized file is named with what disagrees; a text file is only counted", string.Join(" ; ", r.NotRead));
+        }
+        finally { Directory.Delete(cut, true); }
+
         // 5. The layout is checked, not assumed: bytes after m_Script (another layout) refuse THAT object only.
         string layout = Folder();
         try

@@ -80,7 +80,10 @@ public sealed class GameInventory
     /// Reads a Mono game. A game of the IL2CPP runtime is not read yet: it is said, never read in part
     /// (its code and its scripts need a reader this Manager does not have).
     /// </summary>
-    /// <param name="memoryBytes">What the process may hold, for the budget of the files beside the game (<see cref="GameLooseFiles"/>).</param>
+    /// <summary>The memory the process may still use: what the machine lets it hold, less what it already holds.</summary>
+    public static long MemoryLeft() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false);
+
+    /// <param name="memoryBytes">The memory left to hold the files beside the game in (<see cref="MemoryLeft"/>).</param>
     public static GameInventory Read(string game, string dataFolder, long memoryBytes, string? engineVersion = null, Action<int, int>? progress = null)
     {
         var notRead = new List<string>();

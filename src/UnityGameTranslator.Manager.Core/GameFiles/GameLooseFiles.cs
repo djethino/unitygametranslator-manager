@@ -50,24 +50,26 @@ public sealed class LooseFilesReading
 ///
 /// 🔴 A zip is an untrusted input. Entries are read in memory only — nothing is extracted to disk — and an entry's
 /// name is only a name: it goes into the id, never into a path. The size of what is read is bounded by what the machine
-/// can hold, not by a constant: a text becomes a string (two bytes a character) next to the bytes it was decoded from,
-/// so ONE text may hold at most a sixteenth of the memory the process may use, and all the entries of ONE zip at
-/// most a quarter of it. What a header declares is checked against what is really read: an entry that holds more or
-/// less than it says is refused, named.
+/// can hold, not by a constant — and by ONE rule: what does not fit in the memory left is refused and named. A text
+/// is held as the bytes it was read from and the string decoded from them (two bytes a character, never more
+/// characters than bytes), so it costs at most <see cref="HeldPerByte"/> bytes of memory for each byte of the file;
+/// that must fit in what is left, for one text and for all the entries of one zip together (the inventory keeps them
+/// all). What a header declares is checked against what is really read: an entry that holds more or less than it says
+/// is refused, named.
 ///
 /// Port of the prototype's `Inventory.ReadLooseFiles`; same texts on the test games (the comparison bench holds it).
 /// </summary>
 public static class GameLooseFiles
 {
-    /// <summary>One text, at most: a sixteenth of <paramref name="memoryBytes"/>.</summary>
-    public static long TextBudget(long memoryBytes) => memoryBytes / 16;
+    /// <summary>Bytes of memory held for each byte of a text file: the bytes read (1) and the string made of them (2 at most).</summary>
+    public const int HeldPerByte = 3;
 
-    /// <summary>All the entries of one zip, at most: a quarter of <paramref name="memoryBytes"/>.</summary>
-    public static long ZipBudget(long memoryBytes) => memoryBytes / 4;
+    /// <summary>The most bytes of text — one file, or all the entries of one zip — that <paramref name="availableBytes"/> of memory can hold.</summary>
+    public static long MostBytes(long availableBytes) => availableBytes / HeldPerByte;
 
     /// <param name="folder">The StreamingAssets folder; absent means nothing to read.</param>
-    /// <param name="memoryBytes">What the process may hold (<c>GC.GetGCMemoryInfo().TotalAvailableMemoryBytes</c>); the budgets derive from it.</param>
-    public static LooseFilesReading Read(string folder, long memoryBytes)
+    /// <param name="availableBytes">The memory left to hold texts in (<see cref="GameInventory.MemoryLeft"/>).</param>
+    public static LooseFilesReading Read(string folder, long availableBytes)
     {
         var texts = new List<LooseText>();
         var notRead = new List<string>();
@@ -83,11 +85,11 @@ public static class GameLooseFiles
             {
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 string head = Head(stream);
-                if (head.StartsWith("PK", StringComparison.Ordinal)) ReadZip(stream, rel, memoryBytes, texts, notRead, ref zipNotText);
+                if (head.StartsWith("PK", StringComparison.Ordinal)) ReadZip(stream, rel, availableBytes, texts, notRead, ref zipNotText);
                 else if (head.StartsWith("Unity", StringComparison.Ordinal)) unity++;
                 else
                 {
-                    var bytes = ReadText(stream, TextBudget(memoryBytes), out string? why);
+                    var bytes = ReadText(stream, MostBytes(availableBytes), out string? why);
                     if (why is not null) notRead.Add($"file:{rel}: {why}");
                     else if (bytes is null) notText++;
                     else if (GameTextAssets.DecodeAsText(bytes) is { Length: > 0 } text) texts.Add(new LooseText("file:" + rel, text));
@@ -109,9 +111,9 @@ public static class GameLooseFiles
         return System.Text.Encoding.ASCII.GetString(buffer, 0, n);
     }
 
-    private static void ReadZip(Stream stream, string rel, long memoryBytes, List<LooseText> texts, List<string> notRead, ref int notText)
+    private static void ReadZip(Stream stream, string rel, long availableBytes, List<LooseText> texts, List<string> notRead, ref int notText)
     {
-        long entryBudget = TextBudget(memoryBytes), zipBudget = ZipBudget(memoryBytes), taken = 0;
+        long most = MostBytes(availableBytes), taken = 0;
         ZipArchive zip;
         try { zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true); }
         catch (InvalidDataException ex) { notRead.Add($"zip:{rel}: not a zip this reader opens ({ex.Message})"); return; }
@@ -124,20 +126,20 @@ public static class GameLooseFiles
                 string id = "zip:" + rel + "/" + entry.FullName;
                 try
                 {
-                    if (entry.Length > entryBudget)
+                    if (entry.Length > most)
                     {
-                        notRead.Add($"{id}: declares {entry.Length} bytes, more than one text may hold on this machine ({entryBudget})");
+                        notRead.Add($"{id}: declares {entry.Length} bytes, more than the memory left can hold as text ({most} bytes)");
                         continue;
                     }
-                    if (taken + entry.Length > zipBudget)
+                    if (taken + entry.Length > most)
                     {
-                        notRead.Add($"{id}: the entries of this zip already read, with this one, pass what one zip may hold on this machine ({zipBudget} bytes); this and the entries after it are not read");
+                        notRead.Add($"{id}: the entries of this zip already read, with this one, pass what the memory left can hold as text ({most} bytes); this and the entries after it are not read");
                         return;
                     }
                     taken += entry.Length;
 
                     using var entryStream = entry.Open();
-                    var bytes = ReadText(entryStream, entryBudget, out string? why);
+                    var bytes = ReadText(entryStream, most, out string? why);
                     if (why is not null) { notRead.Add($"{id}: {why}"); continue; }
                     if (bytes is null) { notText++; continue; }
                     if (bytes.Length != entry.Length) { notRead.Add($"{id}: holds {bytes.Length} bytes where its header says {entry.Length}"); continue; }
@@ -176,7 +178,7 @@ public static class GameLooseFiles
             if (markKnown && !utf16Mark && Array.IndexOf(chunk, (byte)0, 0, n) >= 0) return null;
             if (memory.Length + n > budget)
             {
-                refused = $"holds more than one text may on this machine ({budget} bytes) and shows no zero byte: not read";
+                refused = $"holds more than the memory left can hold as text ({budget} bytes) and shows no zero byte: not read";
                 return null;
             }
             memory.Write(chunk, 0, n);

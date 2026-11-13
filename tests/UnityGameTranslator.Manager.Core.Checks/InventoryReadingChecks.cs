@@ -72,8 +72,8 @@ internal static class InventoryReadingChecks
         try
         {
             Directory.CreateDirectory(folder);
-            // A budget of 100 bytes a text and 400 a zip: memory of 1 600 bytes (a sixteenth, a quarter).
-            const long Memory = 1600;
+            // 300 bytes of memory left hold 100 bytes of text (three held for each): one text, or all the entries of one zip.
+            const long Memory = 300;
             File.WriteAllText(Path.Combine(folder, "notes.dat"), "an invented line of text");
             File.WriteAllBytes(Path.Combine(folder, "picture.bin"), Enumerable.Range(0, 300).Select(i => (byte)(i % 7)).ToArray());   // holds zeros
             File.WriteAllText(Path.Combine(folder, "unity.bundle"), "UnityFS and what follows");
@@ -88,7 +88,7 @@ internal static class InventoryReadingChecks
                     Add("../up.txt", Encoding.UTF8.GetBytes("a name that climbs"));
                     Add("big.txt", Encoding.UTF8.GetBytes(new string('b', 150)));
                     Add("bin.dat", new byte[] { 1, 2, 0, 3 });
-                    for (int i = 1; i <= 4; i++) Add($"c{i}.txt", Encoding.UTF8.GetBytes(new string((char)('c' + i), 90)));
+                    for (int i = 1; i <= 4; i++) Add($"c{i}.txt", Encoding.UTF8.GetBytes(new string((char)('c' + i), 30)));
                 }
                 File.WriteAllBytes(Path.Combine(folder, "pack.zip"), ms.ToArray());
             }
@@ -105,9 +105,48 @@ internal static class InventoryReadingChecks
                 "an entry's name is only a name: nothing is written at the path it spells", Text("zip:pack.zip/../up.txt") ?? "(none)");
             Program.Check(read.NotRead.Any(n => n.StartsWith("zip:pack.zip/big.txt", StringComparison.Ordinal) && n.Contains("declares 150 bytes")), "an entry that declares more than the budget is refused by name, before it is read", string.Join("; ", read.NotRead.Where(n => n.Contains("big"))));
             Program.Check(read.ZipEntriesNotText == 1, "an entry with a zero byte is not text: counted", read.ZipEntriesNotText.ToString());
-            Program.Check(read.NotRead.Any(n => n.Contains("pass what one zip may hold")) && Text("zip:pack.zip/c4.txt") is null,
-                "the entries of one zip are held to a total: the one that passes it and the ones after are named, not read", string.Join("; ", read.NotRead.Where(n => n.Contains("one zip"))));
+            Program.Check(read.NotRead.Any(n => n.StartsWith("zip:pack.zip/c2.txt", StringComparison.Ordinal) && n.Contains("pass what the memory left can hold")) && Text("zip:pack.zip/c1.txt") is not null && Text("zip:pack.zip/c4.txt") is null,
+                "the entries of one zip are held to the same total: the one that passes it and the ones after are named, not read", string.Join("; ", read.NotRead.Where(n => n.Contains("c2"))));
             Program.Check(read.Verdict == ReadVerdict.ReadInPart, "some read, some named: read in part", read.Verdict.ToString());
+
+            // A zip whose header lies about the size of an entry: a valid zip made in memory, then the size it announces
+            // is changed in its local header and its central directory.
+            byte[] Lying(int announced)
+            {
+                using var ms = new MemoryStream();
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                {
+                    var bytes = Encoding.UTF8.GetBytes(new string('t', 50));
+                    using var s = zip.CreateEntry("liar.txt").Open();
+                    s.Write(bytes, 0, bytes.Length);
+                }
+                var raw = ms.ToArray();
+                void Patch(byte[] signature, int at)
+                {
+                    int i = raw.AsSpan().IndexOf(signature);
+                    BitConverter.GetBytes(announced).CopyTo(raw, i + at);
+                }
+                Patch(new byte[] { 0x50, 0x4B, 0x03, 0x04 }, 22);   // local header: uncompressed size
+                Patch(new byte[] { 0x50, 0x4B, 0x01, 0x02 }, 24);   // central directory: uncompressed size
+                return raw;
+            }
+            void WriteLiar(string name, int announced)
+            {
+                string liar = Path.Combine(root, "liar-" + name);
+                Directory.CreateDirectory(liar);
+                File.WriteAllBytes(Path.Combine(liar, "lie.zip"), Lying(announced));
+            }
+            WriteLiar("more", 80);
+            var more = GameLooseFiles.Read(Path.Combine(root, "liar-more"), 3000);
+            Program.Check(more.Texts.Count == 0 && more.NotRead.Any(n => n.StartsWith("zip:lie.zip/liar.txt", StringComparison.Ordinal) && n.Contains("holds 50 bytes where its header says 80")),
+                "an entry that holds less than its header announces is refused by name, never taken for what it announced", string.Join("; ", more.NotRead));
+
+            // The other lie — more bytes than announced — is not seen by the archive reader either: it stops at the size
+            // announced. What is held is that never more than the header says is read, which is what bounds a zip bomb.
+            WriteLiar("less", 30);
+            var less = GameLooseFiles.Read(Path.Combine(root, "liar-less"), 3000);
+            Program.Check(less.Texts.Count == 1 && less.Texts[0].Text.Length <= 30,
+                "an entry that holds more than its header announces is never read past what it announces", less.Texts.Count == 1 ? less.Texts[0].Text.Length + " characters" : string.Join("; ", less.NotRead));
 
             Directory.Delete(folder, true);
             Program.Check(GameLooseFiles.Read(folder, Memory).Verdict == ReadVerdict.NothingToRead, "no folder: nothing to read", "");

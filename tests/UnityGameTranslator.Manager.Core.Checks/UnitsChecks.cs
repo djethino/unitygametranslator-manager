@@ -30,6 +30,28 @@ internal static class UnitsChecks
                 "a folder's files by name without regard to case, then its subfolders in turn, their own subfolders after", string.Join(" ", order));
         }
         finally { Directory.Delete(root, true); }
+
+        // Names with letters beyond ASCII, the Turkish i's among them: one order on every system, no culture asked.
+        string accents = Path.Combine(Path.GetTempPath(), "ugt-check-order2-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(accents);
+            // (a file system that ignores case holds i.txt and I.txt as one file: the case-only ties are tried on the comparison itself)
+            var names = new[] { "\u0131.txt", "\u0130.txt", "i.txt", "\u00E9.txt", "\u00C4.txt", "\u00DF.txt", "a.txt", "B.txt" };
+            foreach (var n in names) File.WriteAllText(Path.Combine(accents, n), "x");
+            var order = GameFileOrder.Files(accents).Select(Path.GetFileName).ToList();
+            var expected = new[] { "a.txt", "B.txt", "i.txt", "\u0131.txt", "\u00DF.txt", "\u00C4.txt", "\u00E9.txt", "\u0130.txt" };
+            Program.Check(order.SequenceEqual(expected), "names beyond ASCII: by their capitals as Unicode gives them, whatever the runtime or the language",
+                string.Join(" ", order.Select(n => string.Join("", n.Select(c => c < 128 ? c.ToString() : "\\u" + ((int)c).ToString("X4"))))));
+        }
+        finally { Directory.Delete(accents, true); }
+
+        Program.Check(GameFileOrder.CompareNames("I.txt", "i.txt") < 0 && GameFileOrder.CompareNames("i.txt", "I.txt") > 0
+                      && GameFileOrder.CompareNames("\u00C9.txt", "\u00E9.txt") < 0 && GameFileOrder.CompareNames("\u00E4.txt", "\u00C4.txt") > 0
+                      && GameFileOrder.CompareNames("\u0131.txt", "i.txt") > 0 && GameFileOrder.CompareNames("\u0131.txt", "j.txt") < 0
+                      && GameFileOrder.CompareNames("\u0130.txt", "z.txt") > 0 && GameFileOrder.CompareNames("\u00DF.txt", "sa.txt") > 0 && GameFileOrder.CompareNames("\u00DF.txt", "st.txt") < 0
+                      && GameFileOrder.CompareNames("a.txt", "A.TXT") != 0,
+            "names with the same capitals keep a fixed order (capital first); the dotless i goes with i (Unicode's rule, not Turkish), the dotted I stays apart, ß is Ss; no two names tie", "");
     }
 
     public static void Documents()

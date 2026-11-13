@@ -110,6 +110,7 @@ internal static class Program
         EngineModulesChecks.HowUnitysPackageIsRead();
         UninstallChecks.WhereTheLoaderTreeIs();
         BenchChecks.APerfectAnswerPassesEveryCase();
+        BenchKeyChecks.EveryBenchRequestCarriesTheKey();
         SilentCatchChecks.NothingSwallowed();
 
         Console.WriteLine();

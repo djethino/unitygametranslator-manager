@@ -683,6 +683,10 @@ public sealed class ModelTestWindow : Window
         var url = _url.Text?.Trim();
         if (model is null || string.IsNullOrWhiteSpace(url)) return;
 
+        // The key as typed at the start of the run, sent on every request of it exactly as a game
+        // sends `ai_api_key` — and shown nowhere.
+        var key = string.IsNullOrWhiteSpace(_apiKey.Text) ? null : _apiKey.Text.Trim();
+
         _suiteStop = new CancellationTokenSource();
         _testButton.Content = "Stop tests";
         _testOutput.Children.Clear();
@@ -713,7 +717,7 @@ public sealed class ModelTestWindow : Window
         {
             // The token reaches the measurement too, or "Stop" would sit unanswered through the four
             // requests this makes before the suite even starts.
-            var trial = await _probe.MeasureAsync(url, model, _suiteStop.Token);
+            var trial = await _probe.MeasureAsync(url, model, _suiteStop.Token, apiKey: key);
             // ⚠ The wording lives on AiTrial, not here: the CLI prints the same fact and the two
             // must not phrase it differently. It also states a SHARE — a model 83% on the card was
             // being announced as running on the processor.
@@ -757,7 +761,7 @@ public sealed class ModelTestWindow : Window
                 + "The times are what you would wait in the game."));
 
             await _probe.RunSuiteAsync(url, model, language, ct: _suiteStop.Token,
-                                      sourceCode: sourceCode, rate: true,
+                                      sourceCode: sourceCode, rate: true, apiKey: key,
                                       onResult: result =>
             {
                 Dispatcher.UIThread.Post(() =>

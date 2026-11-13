@@ -225,14 +225,14 @@ public sealed class AiServerProbe
     /// play the model shares the GPU with the rendering. Whoever shows this figure must say so.
     /// </summary>
     public async Task<AiTrial> MeasureAsync(string baseUrl, string model,
-                                            CancellationToken ct = default)
+                                            CancellationToken ct = default, string? apiKey = null)
     {
         // Whether the first run pays for loading the model is not ours to assume: it depends on
         // what the server already has in memory. Asked before measuring, rather than asserted
         // afterwards — a "includes loading the model" printed next to 0.6s is simply false.
         var alreadyLoaded = await IsLoadedAsync(baseUrl, model, ct).ConfigureAwait(false) == true;
 
-        var first = await TryTranslateAsync(baseUrl, model, ct).ConfigureAwait(false);
+        var first = await TryTranslateAsync(baseUrl, model, ct, apiKey).ConfigureAwait(false);
         if (!first.Succeeded) return first;
 
         // Several warm runs, and the BEST is kept.
@@ -252,7 +252,7 @@ public sealed class AiServerProbe
 
         for (var run = 0; run < WarmRuns; run++)
         {
-            var attempt = await TryTranslateAsync(baseUrl, model, ct).ConfigureAwait(false);
+            var attempt = await TryTranslateAsync(baseUrl, model, ct, apiKey).ConfigureAwait(false);
             if (!attempt.Succeeded) continue;
             if (bestWarm is null || attempt.Elapsed < bestWarm) bestWarm = attempt.Elapsed;
 
@@ -310,11 +310,15 @@ public sealed class AiServerProbe
     /// like its own, so running the same cases twice — judged by itself, then by another — is the
     /// only way to see how far that goes on the small models this project runs on.
     /// </param>
+    /// <param name="apiKey">
+    /// Sent as the game sends `ai_api_key`: a bearer token on every request of the run, the judge's
+    /// included. Never written to the journal or to a message.
+    /// </param>
     public async Task<IReadOnlyList<ModelTestResult>> RunSuiteAsync(
         string baseUrl, string model, string targetLanguage,
         Action<ModelTestResult>? onResult = null, CancellationToken ct = default,
         string? gameContext = null, string? sourceCode = null, string? gameName = null,
-        bool rate = false, string? judge = null)
+        bool rate = false, string? judge = null, string? apiKey = null)
     {
         var results = new List<ModelTestResult>();
         LastPlacement = null;
@@ -341,7 +345,7 @@ public sealed class AiServerProbe
             // than it has to, and each case is several requests.
             ct.ThrowIfCancellationRequested();
 
-            var attempt = await TranslateLikeTheModAsync(baseUrl, model, test.Instructions, test.Source, ct)
+            var attempt = await TranslateLikeTheModAsync(baseUrl, model, test.Instructions, test.Source, ct, apiKey)
                 .ConfigureAwait(false);
 
             var answer = attempt.Answer;
@@ -400,7 +404,7 @@ public sealed class AiServerProbe
                     var mark = await RateAsync(baseUrl, judge ?? model, sourceLanguageName,
                                                Languages.NameOf(targetLanguage),
                                                Backends.WireForm(test.Source, out _),
-                                               Backends.WireForm(translation, out _), ct)
+                                               Backends.WireForm(translation, out _), ct, apiKey)
                         .ConfigureAwait(false);
 
                     result = result with { SelfAssessment = mark };
@@ -475,7 +479,8 @@ public sealed class AiServerProbe
     /// </summary>
     private async Task<ModAttempt> TranslateLikeTheModAsync(string baseUrl, string model,
                                                             Func<Prompts.Markers, TextType, string> instructions,
-                                                            string source, CancellationToken ct)
+                                                            string source, CancellationToken ct,
+                                                            string? apiKey)
     {
         var job = new ModelJob
         {
@@ -491,7 +496,7 @@ public sealed class AiServerProbe
 
         // Off the caller's thread: the loop is synchronous, as it is in a game's worker, and its
         // requests wait on the network.
-        var answer = await Task.Run(() => LineTranslation.AskModel(source, job, Chat(baseUrl, model, null, ct)), ct)
+        var answer = await Task.Run(() => LineTranslation.AskModel(source, job, Chat(baseUrl, model, apiKey, ct)), ct)
             .ConfigureAwait(false);
 
         stopwatch.Stop();
@@ -536,7 +541,7 @@ public sealed class AiServerProbe
     private static readonly string?[] ReasoningEffortLadder = { "none", "low", null };
 
     public async Task<AiTrial> TryTranslateAsync(string baseUrl, string model,
-                                                 CancellationToken ct = default)
+                                                 CancellationToken ct = default, string? apiKey = null)
     {
         // Walk the ladder until the server accepts one: a rejected parameter is answered with an
         // error, not with a translation, and giving up on the first rung would report a perfectly
@@ -545,7 +550,7 @@ public sealed class AiServerProbe
 
         foreach (var effort in ReasoningEffortLadder)
         {
-            var attempt = await TryOnceAsync(baseUrl, model, effort, ct).ConfigureAwait(false);
+            var attempt = await TryOnceAsync(baseUrl, model, effort, ct, apiKey).ConfigureAwait(false);
             if (attempt.Succeeded) return attempt;
             last = attempt;
         }
@@ -570,7 +575,8 @@ public sealed class AiServerProbe
     /// </summary>
     public async Task<int?> RateAsync(string baseUrl, string judgeModel,
                                       string sourceLanguage, string targetLanguage,
-                                      string source, string translation, CancellationToken ct)
+                                      string source, string translation, CancellationToken ct,
+                                      string? apiKey = null)
     {
         // Read off the text by the socle, as for a translation — never by a copy of its rule.
         var markers = LineTranslation.MarkersOf(source);
@@ -590,7 +596,7 @@ public sealed class AiServerProbe
         // labels are in English like the rest of the instructions.
         var userContent = $"SOURCE:\n{source}\n\nTRANSLATION:\n{translation}";
 
-        var answer = await AskAsync(baseUrl, judgeModel, systemPrompt, userContent, ct)
+        var answer = await AskAsync(baseUrl, judgeModel, systemPrompt, userContent, ct, apiKey)
             .ConfigureAwait(false);
 
         return Answers.ReadRating(answer);
@@ -600,11 +606,12 @@ public sealed class AiServerProbe
     /// Sends one instruction and returns the answer, walking the reasoning ladder like the mod.
     /// </summary>
     public async Task<string?> AskAsync(string baseUrl, string model, string systemPrompt,
-                                        string? userContent = null, CancellationToken ct = default)
+                                        string? userContent = null, CancellationToken ct = default,
+                                        string? apiKey = null)
     {
         foreach (var effort in ReasoningEffortLadder)
         {
-            var answer = await AskOnceAsync(baseUrl, model, systemPrompt, userContent, effort, ct)
+            var answer = await AskOnceAsync(baseUrl, model, systemPrompt, userContent, effort, ct, apiKey)
                 .ConfigureAwait(false);
             if (answer is not null) return answer;
         }
@@ -618,7 +625,7 @@ public sealed class AiServerProbe
     /// </summary>
     private async Task<string?> AskOnceAsync(string baseUrl, string model, string systemPrompt,
                                              string? userContent, string? effort,
-                                             CancellationToken ct)
+                                             CancellationToken ct, string? apiKey)
     {
         // Two messages, split exactly as the mod splits them: the rules go in the system turn
         // and only the text to translate goes in the user turn.
@@ -640,7 +647,7 @@ public sealed class AiServerProbe
         // a single word of the answer.
         var maxTokens = Math.Max(200, (userContent ?? systemPrompt).Length * 2);
 
-        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct)
+        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey)
             .ConfigureAwait(false);
     }
 
@@ -741,7 +748,7 @@ public sealed class AiServerProbe
     }
 
     private async Task<AiTrial> TryOnceAsync(string baseUrl, string model, string? effort,
-                                             CancellationToken ct)
+                                             CancellationToken ct, string? apiKey)
     {
         // The rules the mod itself sends, in the same words, around a line carrying the
         // placeholders it actually uses. Testing with a bare sentence would measure a job the
@@ -765,7 +772,7 @@ public sealed class AiServerProbe
         {
             // The request itself is built in exactly one place, so the timed path and the
             // instruction suite cannot drift into asking the model two different things.
-            var text = await AskOnceAsync(baseUrl, model, rules, line, effort, ct)
+            var text = await AskOnceAsync(baseUrl, model, rules, line, effort, ct, apiKey)
                 .ConfigureAwait(false);
             stopwatch.Stop();
 

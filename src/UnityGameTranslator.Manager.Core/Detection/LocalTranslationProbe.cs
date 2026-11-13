@@ -158,23 +158,9 @@ public static class LocalTranslationProbe
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (ReadFile(File.ReadAllText(path)) is not { } file) return null;
 
-            string? uuid = null;
-            var lines = new List<KeyValuePair<string, TranslationLine>>();
-
-            foreach (var property in root.EnumerateObject())
-            {
-                if (property.Name == ContentHash.UuidKey && property.Value.ValueKind == JsonValueKind.String)
-                    uuid = property.Value.GetString();
-                if (!TranslationFileLines.IsLine(property.Name, property.Value)) continue;
-
-                lines.Add(new KeyValuePair<string, TranslationLine>(property.Name, LineOf(property.Value)));
-            }
-
-            return ContentHash.Of(lines, uuid ?? "");
+            return ContentHash.Of(file.Lines, file.Uuid ?? "");
         }
         catch (Exception ex) when (Reading.Failed(ex))
         {
@@ -184,6 +170,46 @@ public static class LocalTranslationProbe
             return null;
         }
     }
+
+    /// <summary>
+    /// The one place this tool turns the text of a translation file into lines — for its hash AND
+    /// for what it compares — so the two cannot read a file differently.
+    ///
+    /// 🔴 **Line endings are LF, in keys and values, before anything else** (the contract:
+    /// <c>spec/translation-file/schema.json</c> — « every reader normalises CRLF before anything
+    /// else, and the hash is computed on the normalised form »). The site does it (a CR or CRLF in a
+    /// text becomes LF) and the mod does it on loading; a file holding a CR hashed raw here would
+    /// differ from the hash the server issued, and read as « changed » for a file nobody touched.
+    ///
+    /// ⚠ Null when the text is not a JSON object. The rule below is written here because
+    /// <c>common</c> has no function for it yet; it belongs there (analyse/smart-suivi-manager.md).
+    /// </summary>
+    public static (string? Uuid, List<KeyValuePair<string, TranslationLine>> Lines)? ReadFile(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+
+        string? uuid = null;
+        var lines = new List<KeyValuePair<string, TranslationLine>>();
+
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Name == ContentHash.UuidKey && property.Value.ValueKind == JsonValueKind.String)
+                uuid = property.Value.GetString();
+            if (!TranslationFileLines.IsLine(property.Name, property.Value)) continue;
+
+            var line = LineOf(property.Value);
+            line.Value = LineEndings(line.Value)!;
+            lines.Add(new KeyValuePair<string, TranslationLine>(LineEndings(property.Name)!, line));
+        }
+
+        return (uuid, lines);
+    }
+
+    /// <summary>CRLF and a lone CR become LF — what the contract and the site's hash call the normalised form.</summary>
+    public static string? LineEndings(string? text) =>
+        text is null ? null : text.Replace("\r\n", "\n").Replace('\r', '\n');
 
     /// <summary>
     /// The snapshot the mod keeps of the file as it stood at the last sync, beside the file itself.
@@ -205,17 +231,10 @@ public static class LocalTranslationProbe
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (ReadFile(File.ReadAllText(path)) is not { } file) return null;
 
             var lines = new Dictionary<string, TranslationLine>(StringComparer.Ordinal);
-
-            foreach (var property in root.EnumerateObject())
-            {
-                if (!TranslationFileLines.IsLine(property.Name, property.Value)) continue;
-                lines[property.Name] = LineOf(property.Value);
-            }
+            foreach (var line in file.Lines) lines[line.Key] = line.Value;
 
             return lines;
         }

@@ -111,6 +111,7 @@ internal static class Program
         UninstallChecks.WhereTheLoaderTreeIs();
         BenchChecks.APerfectAnswerPassesEveryCase();
         BenchKeyChecks.EveryBenchRequestCarriesTheKey();
+        LineEndingChecks.OneFingerprintWhateverTheLineEndings();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();
         GameTextAssetsChecks.ARefusalIsNamed();

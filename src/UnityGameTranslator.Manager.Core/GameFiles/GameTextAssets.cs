@@ -90,14 +90,12 @@ public sealed class TextAssetReading
 /// The TextAssets of a game's data files — what the inventory of the prototype calls its « blobs » —
 /// read with `common`'s own readers, never with a third-party library.
 ///
-/// ⚠ Layout. A TextAsset is <c>m_Name</c> then <c>m_Script</c>, each a length, its bytes, a pad to
-/// four, in every Unity version of the type tree dump (3.4 to 6000.6; before 2017.1 a <c>m_PathName</c>
-/// follows). The bytes are read here, along that layout, because `TypeTreeWalker` gives a string
-/// field back as UTF-8 text and loses what the decision needs (a zero byte, a UTF-16 mark). The
-/// layout is CHECKED on every object, never assumed: a type tree the file kept must start with the
-/// same two strings, and the object must end where the layout ends. What fails is refused by name.
-/// Debt: the byte order is read from the file's header, and the generated layout table is not used
-/// — both belong in `common` (analyse/smart-suivi-manager.md, « ce qui manque dans common »).
+/// ⚠ Layout. A TextAsset is <c>m_Name</c> then <c>m_Script</c>, strings, in every Unity version of the
+/// type tree dump (3.4 to 6000.6; before 2017.1 a <c>m_PathName</c> follows). A release build keeps no
+/// type tree, so the layout is built here and read with `common`'s walker, the two strings asked as
+/// BYTES (a zero byte, a UTF-16 mark or binary content must not become text). The object must end
+/// where the layout ends — checked on every object, refused by name when it does not. Debt: the
+/// layout belongs to `common`'s generated layouts, beside Font's.
 /// </summary>
 public static class GameTextAssets
 {
@@ -114,51 +112,40 @@ public static class GameTextAssets
         return new TextAssetReading(found, walk);
     }
 
+    // The layout of a TextAsset, built here: two strings. Unity strips a release build's type trees;
+    // the class has been these two fields first in every version of the type tree dump (3.4 to 6000.6).
+    private static readonly TypeNode[] Layout =
+    {
+        new TypeNode(0, "TextAsset", "Base", -1, 0, 0x8000),
+        new TypeNode(1, "string", "m_Name", -1, 0, 0x8001),
+        new TypeNode(2, "Array", "Array", -1, 1, 0x4001),
+        new TypeNode(3, "SInt32", "size", 4, 0, 0x1),
+        new TypeNode(3, "char", "data", 1, 0, 0x1),
+        new TypeNode(1, "string", "m_Script", -1, 0, 0x8001),
+        new TypeNode(2, "Array", "Array", -1, 1, 0x4001),
+        new TypeNode(3, "SInt32", "size", 4, 0, 0x1),
+        new TypeNode(3, "char", "data", 1, 0, 0x1),
+    };
+
+    private static readonly string[] Wanted = { "m_Name", "m_Script" };
+
     private static TextAssetRead ReadObject(WalkedObject o)
     {
-        CheckTree(o);
+        // The tree the file kept, when it kept one, is the file's own truth; otherwise the layout above.
+        var kept = o.Serialized.KeptTreeOf(o.Info);
+        var fields = o.Serialized.Fields(o.Info, kept ?? Layout, Wanted, null, Wanted, out long end);
 
-        var reader = new UnityFileReader(o.Stream, BigEndianOf(o.Stream));
-        long end = o.Info.Start + o.Info.Size;
-        reader.Position = o.Info.Start;
-
-        var name = reader.Bytes(reader.Count());
-        reader.Align(4);
-        var script = reader.Bytes(reader.Count());
-        reader.Align(4);
-
-        if (reader.Position > end)
-            throw new UnityFileFormatException($"TextAsset {o.Info.PathId} reads past its {o.Info.Size} byte(s): not the layout it was written with");
+        if (fields.GetValueOrDefault("m_Name") is not byte[] name || fields.GetValueOrDefault("m_Script") is not byte[] script)
+            throw new UnityFileFormatException($"TextAsset {o.Info.PathId}: its type tree has no m_Name and m_Script as strings");
 
         // From 2017.1 the object ends with m_Script. A longer one is another layout: said, not taken.
-        if (reader.Position != end && (o.VersionKey == 0 || o.VersionKey >= PathNameGone))
-            throw new UnityFileFormatException($"TextAsset {o.Info.PathId} has {end - reader.Position} byte(s) after m_Script: not the layout this reader knows");
+        // (Only our own layout is held to it: a tree the file kept says what is after.)
+        long objectEnd = o.Info.Start + o.Info.Size;
+        if (kept is null && end != objectEnd && (o.VersionKey == 0 || o.VersionKey >= PathNameGone))
+            throw new UnityFileFormatException($"TextAsset {o.Info.PathId} has {objectEnd - end} byte(s) after m_Script: not the layout this reader knows");
 
         var kind = Decide(script, out var text);
         return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length);
-    }
-
-    /// <summary>A tree the file kept must begin with the two strings the reader walks over.</summary>
-    private static void CheckTree(WalkedObject o)
-    {
-        var tree = o.Serialized.KeptTreeOf(o.Info);
-        if (tree is null) return;
-
-        // Depth 0 is the object itself; its first two children, at depth 1, are the fields.
-        var top = tree.Where(n => n.Depth == 1).Take(2).ToList();
-        if (top.Count < 2 || top[0].Name != "m_Name" || top[1].Name != "m_Script" || top[0].Type != "string" || top[1].Type != "string")
-            throw new UnityFileFormatException($"TextAsset {o.Info.PathId}: its type tree does not begin with m_Name and m_Script as strings");
-    }
-
-    // The byte order of an object's data is the file's: byte 16 of the header, in every format.
-    private static bool BigEndianOf(Stream stream)
-    {
-        long at = stream.Position;
-        stream.Position = 16;
-        int flag = stream.ReadByte();
-        stream.Position = at;
-        if (flag is not (0 or 1)) throw new UnityFileFormatException($"a serialized file whose byte order is {flag}");
-        return flag == 1;
     }
 
     /// <summary>

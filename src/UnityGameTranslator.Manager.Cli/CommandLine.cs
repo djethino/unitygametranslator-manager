@@ -1319,6 +1319,8 @@ public static class CommandLine
 
             if (!result.Accepted) cost += ", refused — left untranslated";
             else if (result.Repaired) cost += ", repaired by UGT Mod";
+            // Failed on an answer the mod took as it came: nothing in it asked for another request.
+            if (result.Accepted && !result.Passed && !result.Test.ForReading) cost += ", accepted by UGT Mod";
             // Not a failure: the mod takes this off before a player sees it. Said
             // because it is a habit rather than an accident — a model that wraps one
             // answer wraps them all, and that separates two models that both pass.

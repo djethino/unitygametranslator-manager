@@ -2292,6 +2292,10 @@ public sealed class SettingsWindow : Window
 
         if (!result.Accepted) cost += " · failed, left untranslated";
         else if (result.Repaired) cost += " · fixed by UGT Mod";
+        // A test can fail on an answer the mod took at the first request: every placeholder is there,
+        // so nothing asked for a second one — a word left as it was, a colour around the wrong words.
+        // The count alone read as an error nobody retried.
+        if (result.Accepted && !result.Passed && !result.Test.ForReading) cost += " · accepted by UGT Mod";
 
         // Not a failure: the mod takes this off before a player sees it. Said because it is a
         // habit rather than an accident — a model that wraps one answer wraps them all, and that

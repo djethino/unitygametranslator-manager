@@ -146,8 +146,18 @@ public sealed class AiServerProbe
 
     private readonly HttpClient _http;
 
-    public AiServerProbe(HttpClient? http = null)
+    /// <summary>How each chat request gets its client; replaced only by checks, which must not open a socket.</summary>
+    private readonly Func<TimeSpan, HttpClient> _chatClients;
+
+    /// <param name="http">The client for lists, discovery and Ollama's own endpoints.</param>
+    /// <param name="chatClients">
+    /// The client of one chat request, given its ceiling. Null is the real one (<see cref="Http.Create"/>).
+    /// A check passes a client over an in-memory handler to see what the bench sends, with no network
+    /// and no listening socket (a listener is what the Windows firewall asks about).
+    /// </param>
+    public AiServerProbe(HttpClient? http = null, Func<TimeSpan, HttpClient>? chatClients = null)
     {
+        _chatClients = chatClients ?? Http.Create;
         // Short timeout: this runs against a closed port most of the time, and a settings screen
         // that takes ten seconds to say "nothing found" is a settings screen nobody opens twice.
         _http = http ?? Http.Create(TimeSpan.FromSeconds(2));
@@ -704,7 +714,7 @@ public sealed class AiServerProbe
             try
             {
                 using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                using var client = Http.Create(ceiling ?? TimeSpan.FromMinutes(2));
+                using var client = _chatClients(ceiling ?? TimeSpan.FromMinutes(2));
                 using var request = new HttpRequestMessage(HttpMethod.Post, Endpoints.Chat(baseUrl)) { Content = content };
 
                 // The same header the mod sends. Local servers take none; a cloud provider refuses

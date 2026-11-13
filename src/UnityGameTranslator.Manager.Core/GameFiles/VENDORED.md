@@ -41,6 +41,19 @@ marked "AssetsTools.NET" is read from `MonoCecilTempGenerator`.
   `THIRD_PARTY_LICENSES.md` of the Manager.
 - **Nothing is copied but these tables** and the version thresholds: no code is vendored, and AssetsTools.NET
   is not a dependency of the Manager.
+- Where the notice travels: MIT asks that it accompany copies and substantial portions. The Manager ships
+  `THIRD_PARTY_LICENSES.md` beside every binary it releases (`prepare-release.ps1`, the `$documents` list), and
+  that file now carries this notice — the text of the repository's `LICENSE`, reproduced as it is (an earlier
+  draft of it had been written from memory and differed; replaced 2026-11-13 by the file's own text).
+
+**Changed from AssetsTools.NET** (each held by a check, `ClassShapesChecks`):
+- a field of a multidimensional array is not serialized (its generator writes it as a single field and reads every
+  later field twelve bytes off — the prototype's correction of 2026-10-26);
+- a `[SerializeReference]` field of its own declaring type IS serialized (its generator drops it);
+- the registry of references is written once, after the last field (its generator adds one per class of the hierarchy);
+- a class with no field to serialize holds no byte (a type tree a file kept writes it with size 0 or -1);
+- `RenderingLayerMask` is known (it is not in its tables);
+- a type this table does not know for the game's version REFUSES the object, where its generator reads whatever it can.
 
 `RenderingLayerMask` is not from there: it was met in a Unity 6 game of the test set. It is four bytes like
 `LayerMask`, and a wrong guess would show as an object refused.

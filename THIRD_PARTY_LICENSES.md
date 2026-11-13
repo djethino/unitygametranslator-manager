@@ -117,6 +117,34 @@ Technologies verifies. A module downloaded from Unity's server may carry none, s
 neither its Linux builds nor versions before 2020; one whose signature is present and fails is
 refused whatever its origin.
 
+### AssetsTools.NET (tables only)
+
+How the Manager reads the texts of a Mono game's scripts from its data files
+(`src/UnityGameTranslator.Manager.Core/GameFiles/`, see its `VENDORED.md`).
+
+- **Source:** https://github.com/nesrak1/AssetsTools.NET
+- **License:** MIT
+- **Copyright:** Copyright (c) 2020 nesrak1
+
+The layouts Unity writes for its own built-in types (Gradient, AnimationCurve, GUIStyle and a few
+structs), and the Unity versions each variant starts at, are taken from its `CommonMonoTemplateHelper`.
+No code of theirs is shipped and the library is not a dependency.
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Notes
 
 Games are never modified beyond adding the loader and plugin files, and — for a game that lacks

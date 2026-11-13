@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 using UnityGameTranslator.Common.UnityFiles;
+using static UnityGameTranslator.Manager.Core.GameFiles.ShapeBuilder;
 
 namespace UnityGameTranslator.Manager.Core.GameFiles;
 
@@ -68,61 +69,6 @@ public sealed class ClassShapes
         return known.Shape;
     }
 
-    // ---------------------------------------------------------------- the nodes
-
-    private sealed class N
-    {
-        public string Name = "", Type = "";
-        public int Size = -1;
-        public byte TypeFlags;
-        public uint Meta;
-        public List<N> Kids = new();
-
-        public N Clone() => new N { Name = Name, Type = Type, Size = Size, TypeFlags = TypeFlags, Meta = Meta, Kids = Kids };
-    }
-
-    private static N Prim(string name, string type, int size, bool aligned = false) =>
-        new N { Name = name, Type = type, Size = size, Meta = aligned ? 0x4000u : 0u };
-
-    private static N Int(string name) => Prim(name, "int", 4);
-    private static N UInt(string name) => Prim(name, "unsigned int", 4);
-    private static N Long(string name) => Prim(name, "SInt64", 8);
-    private static N Float(string name) => Prim(name, "float", 4);
-    private static N Bool(string name, bool aligned = false) => Prim(name, "bool", 1, aligned);
-    private static N UShort(string name) => Prim(name, "UInt16", 2);
-    private static N Byte(string name, bool aligned = false) => Prim(name, "UInt8", 1, aligned);
-    private static N SByte(string name) => Prim(name, "SInt8", 1);
-
-    private static N ArrayOf(N data)
-    {
-        // The element is "data", never aligned by itself: the array is, once, after all its elements.
-        var element = data.Clone();
-        element.Name = "data";
-        element.Meta &= ~0x4000u;
-        return new N { Name = "Array", Type = "Array", TypeFlags = 1, Meta = 0x4001, Kids = { Int("size"), element } };
-    }
-
-    private static N Str(string name) => new N
-    {
-        Name = name, Type = "string", Meta = 0x8001,
-        Kids = { ArrayOf(Prim("data", "char", 1)) },
-    };
-
-    private static N Vector(N field) => new N { Name = field.Name, Type = "vector", Kids = { ArrayOf(field) } };
-    private static N VectorWithType(N field) => new N { Name = field.Name, Type = field.Type, Kids = { ArrayOf(field) } };
-
-    private static List<TypeNode> Flatten(IEnumerable<N> roots, int depth)
-    {
-        var list = new List<TypeNode>();
-        void Add(N n, int d)
-        {
-            list.Add(new TypeNode(d, n.Type, n.Name, n.Size, n.TypeFlags, n.Meta));
-            foreach (var kid in n.Kids) Add(kid, d + 1);
-        }
-        foreach (var root in roots) Add(root, depth);
-        return list;
-    }
-
     // ---------------------------------------------------------------- the rules
 
     private sealed class Builder
@@ -143,15 +89,6 @@ public sealed class ClassShapes
             "mscorlib", "netstandard", "System.Core", "System", "System.Private.CoreLib", "System.Collections", "System.Collections.NonGeneric",
         };
 
-        private static readonly HashSet<string> SpecialUnityTypes = new(StringComparer.Ordinal)
-        {
-            "UnityEngine.Color", "UnityEngine.Color32", "UnityEngine.Gradient", "UnityEngine.Vector2", "UnityEngine.Vector3",
-            "UnityEngine.Vector4", "UnityEngine.LayerMask", "UnityEngine.Quaternion", "UnityEngine.Bounds", "UnityEngine.Rect",
-            "UnityEngine.RectOffset", "UnityEngine.Matrix4x4", "UnityEngine.AnimationCurve", "UnityEngine.GUIStyle",
-            "UnityEngine.Vector2Int", "UnityEngine.Vector3Int", "UnityEngine.PropertyName", "UnityEngine.BoundsInt",
-            "UnityEngine.RenderingLayerMask",
-        };
-
         private int SerializationLimit =>
             _v.Major > 2020 || (_v.Major == 2020 && (_v.Minor > 1 || (_v.Minor == 1 && _v.Patch >= 4))) || (_v.Major == 2019 && _v.Minor == 4 && _v.Patch >= 9)
                 ? 10 : 7;
@@ -159,13 +96,13 @@ public sealed class ClassShapes
         public ClassShape Build(ClassRepr type)
         {
             bool uses = false;
-            var fields = new List<N>();
+            var fields = new List<ShapeNode>();
             Load(type, fields, SerializationLimit, true, ref uses);
-            if (uses) fields.Add(new N { Name = "references", Type = "ManagedReferencesRegistry" });
+            if (uses) fields.Add(new ShapeNode { Name = "references", Type = "ManagedReferencesRegistry" });
             return new ClassShape(Flatten(fields, 1), uses);
         }
 
-        private void Load(ClassRepr type, List<N> into, int depth, bool isRecursiveCall, ref bool uses)
+        private void Load(ClassRepr type, List<ShapeNode> into, int depth, bool isRecursiveCall, ref bool uses)
         {
             if (!isRecursiveCall) depth--;
 
@@ -264,9 +201,9 @@ public sealed class ClassShapes
             }
 
             if (depth < 0)
-                return _types.IsValueType(type) && (ManagedTypes.IsSerializable(type) || SpecialUnityTypes.Contains(type.FullName));
+                return _types.IsValueType(type) && (ManagedTypes.IsSerializable(type) || BuiltinTypes.Knows(type.FullName));
 
-            if (_types.DerivesFromUnityObject(type) || SpecialUnityTypes.Contains(type.FullName)) return true;
+            if (_types.DerivesFromUnityObject(type) || BuiltinTypes.Knows(type.FullName)) return true;
 
             if (referenced) return !_types.IsValueType(type) && type.GenericParameterCount == 0;
 
@@ -275,15 +212,15 @@ public sealed class ClassShapes
             return !ManagedTypes.IsAbstract(type) && ManagedTypes.IsSerializable(type);
         }
 
-        private List<N> ReadTypes(ClassRepr type, int depth, ref bool uses)
+        private List<ShapeNode> ReadTypes(ClassRepr type, int depth, ref bool uses)
         {
-            var nodes = new List<N>();
+            var nodes = new List<ShapeNode>();
             var reader = type.Assembly.Reader;
 
             foreach (var (field, solid, collection) in Acceptable(type, depth))
             {
                 string name = reader.GetString(field.Name);
-                N node;
+                ShapeNode node;
                 bool primitive = false, text = false, pointer = false;
 
                 if (solid is PrimitiveRepr p)
@@ -292,7 +229,7 @@ public sealed class ClassShapes
                     else if (p.FullName == "System.Object")
                     {
                         uses = true;
-                        node = new N { Name = name, Type = "managedReference", Kids = { _v.AtLeast(2021, 2) ? Long("rid") : Int("id") } };
+                        node = new ShapeNode { Name = name, Type = "managedReference", Kids = { _v.AtLeast(2021, 2) ? Long("rid") : Int("id") } };
                     }
                     else { node = PrimitiveNode(name, p.FullName); primitive = true; }
                 }
@@ -302,21 +239,28 @@ public sealed class ClassShapes
                     if (_types.IsEnum(c)) { node = PrimitiveNode(name, _types.EnumUnderlying(c)); primitive = true; }
                     else if (_types.DerivesFromUnityObject(c))
                     {
-                        node = new N { Name = name, Type = "PPtr<$" + c.Name + ">", Kids = PPtrKids() };
+                        node = new ShapeNode { Name = name, Type = "PPtr<$" + c.Name + ">", Kids = PPtrKids() };
                         pointer = true;
                     }
                     else if (HasAttribute(type, field, "UnityEngine.SerializeReference"))
                     {
                         uses = true;
-                        node = new N { Name = name, Type = "managedReference", Kids = { _v.AtLeast(2021, 2) ? Long("rid") : Int("id") } };
+                        node = new ShapeNode { Name = name, Type = "managedReference", Kids = { _v.AtLeast(2021, 2) ? Long("rid") : Int("id") } };
                     }
                     else
                     {
-                        node = new N { Name = name, Type = c.Name };
-                        if (SpecialUnityTypes.Contains(c.FullName) && HandWritten(c.Name) is { } kids) node.Kids = kids;
-                        else if (ManagedTypes.IsSerializable(c) || SpecialUnityTypes.Contains(c.FullName))
+                        node = new ShapeNode { Name = name, Type = c.Name };
+                        if (BuiltinTypes.Knows(c.FullName) && !BuiltinTypes.IsFromAssembly(c.FullName))
                         {
-                            var inner = new List<N>();
+                            node.Kids = BuiltinTypes.Fields(c.FullName, _v, PPtrKids);
+
+                            // A PropertyName is one string in the versions that write it so, whatever its template says.
+                            if (c.FullName == "UnityEngine.PropertyName" && node.Kids.Count == 1 && node.Kids[0].Type == "string")
+                                node = Str(name);
+                        }
+                        else if (ManagedTypes.IsSerializable(c) || BuiltinTypes.Knows(c.FullName))
+                        {
+                            var inner = new List<ShapeNode>();
                             Load(c, inner, depth, false, ref uses);
                             node.Kids = inner;
                         }
@@ -330,7 +274,7 @@ public sealed class ClassShapes
             return nodes;
         }
 
-        private static N PrimitiveNode(string name, string fullName) => fullName switch
+        private static ShapeNode PrimitiveNode(string name, string fullName) => fullName switch
         {
             "System.Boolean" => Prim(name, "UInt8", 1, aligned: true),
             "System.SByte" => Prim(name, "SInt8", 1, aligned: true),
@@ -347,115 +291,54 @@ public sealed class ClassShapes
             _ => throw new ManagedTypeException($"a field of type {fullName}"),
         };
 
-        private List<N> PPtrKids() => _v.Major >= 5
-            ? new List<N> { Int("m_FileID"), Long("m_PathID") }
-            : new List<N> { Int("m_FileID"), Int("m_PathID") };
+        private List<ShapeNode> PPtrKids() => _v.Major >= 5
+            ? new List<ShapeNode> { Int("m_FileID"), Long("m_PathID") }
+            : new List<ShapeNode> { Int("m_FileID"), Int("m_PathID") };
+    }
+}
 
-        // ---- the built-in types of Unity whose layout is written out (AssetsTools' CommonMonoTemplateHelper)
+/// <summary>The nodes Unity writes for the shapes every class is made of: primitives, strings, arrays.</summary>
+internal static class ShapeBuilder
+{
+    internal static ShapeNode Prim(string name, string type, int size, bool aligned = false) =>
+        new ShapeNode { Name = name, Type = type, Size = size, Meta = aligned ? 0x4000u : 0u };
 
-        private static N V2(string n) => new N { Name = n, Type = "Vector2f", Kids = { Float("x"), Float("y") } };
-        private static N V3(string n) => new N { Name = n, Type = "Vector3f", Kids = { Float("x"), Float("y"), Float("z") } };
-        private static N Rgbaf(string n) => new N { Name = n, Type = "ColorRGBA", Kids = { Float("r"), Float("g"), Float("b"), Float("a") } };
-        private static N V3i(string n) => new N { Name = n, Type = "int3_storage", Kids = { Int("x"), Int("y"), Int("z") } };
-        private static N RectOffset(string n) => new N { Name = n, Type = "RectOffset", Kids = { Int("m_Left"), Int("m_Right"), Int("m_Top"), Int("m_Bottom") } };
+    internal static ShapeNode Int(string name) => Prim(name, "int", 4);
+    internal static ShapeNode UInt(string name) => Prim(name, "unsigned int", 4);
+    internal static ShapeNode Long(string name) => Prim(name, "SInt64", 8);
+    internal static ShapeNode Float(string name) => Prim(name, "float", 4);
+    internal static ShapeNode Bool(string name, bool aligned = false) => Prim(name, "bool", 1, aligned);
+    internal static ShapeNode UShort(string name) => Prim(name, "UInt16", 2);
+    internal static ShapeNode Byte(string name, bool aligned = false) => Prim(name, "UInt8", 1, aligned);
+    internal static ShapeNode SByte(string name) => Prim(name, "SInt8", 1);
 
-        private List<N>? HandWritten(string name)
+    internal static ShapeNode ArrayOf(ShapeNode data)
+    {
+        // The element is "data", never aligned by itself: the array is, once, after all its elements.
+        var element = data.Clone();
+        element.Name = "data";
+        element.Meta &= ~0x4000u;
+        return new ShapeNode { Name = "Array", Type = "Array", TypeFlags = 1, Meta = 0x4001, Kids = { Int("size"), element } };
+    }
+
+    internal static ShapeNode Str(string name) => new ShapeNode
+    {
+        Name = name, Type = "string", Meta = 0x8001,
+        Kids = { ArrayOf(Prim("data", "char", 1)) },
+    };
+
+    internal static ShapeNode Vector(ShapeNode field) => new ShapeNode { Name = field.Name, Type = "vector", Kids = { ArrayOf(field) } };
+    internal static ShapeNode VectorWithType(ShapeNode field) => new ShapeNode { Name = field.Name, Type = field.Type, Kids = { ArrayOf(field) } };
+
+    internal static List<TypeNode> Flatten(IEnumerable<ShapeNode> roots, int depth)
+    {
+        var list = new List<TypeNode>();
+        void Add(ShapeNode n, int d)
         {
-            switch (name)
-            {
-                case "LayerMask": return new List<N> { UInt("m_Bits") };
-                case "RenderingLayerMask": return new List<N> { UInt("m_Bits") };
-                case "Bounds": return new List<N> { V3("m_Center"), V3("m_Extent") };
-                case "BoundsInt": return new List<N> { V3i("m_Position"), V3i("m_Size") };
-                case "Rect": return new List<N> { Float("x"), Float("y"), Float("width"), Float("height") };
-                case "RectOffset": return new List<N> { Int("m_Left"), Int("m_Right"), Int("m_Top"), Int("m_Bottom") };
-                case "Color32": return new List<N> { UInt("rgba") };
-                case "Vector2Int": return new List<N> { Int("x"), Int("y") };
-                case "Vector3Int": return new List<N> { Int("x"), Int("y"), Int("z") };
-                case "AnimationCurve": return AnimationCurve();
-                case "Gradient": return Gradient();
-                case "PropertyName": return PropertyName();
-                case "GUIStyle": return GuiStyle();
-                case "SphericalHarmonicsL2": return Enumerable.Range(0, 27).Select(i => Float("sh[" + (_v.Major >= 5 && i < 10 ? i.ToString().PadLeft(2) : i.ToString()) + "]")).ToList();
-                default: return null;   // Color, Vector2/3/4, Quaternion, Matrix4x4: read like any serializable struct, from the assembly
-            }
+            list.Add(new TypeNode(d, n.Type, n.Name, n.Size, n.TypeFlags, n.Meta));
+            foreach (var kid in n.Kids) Add(kid, d + 1);
         }
-
-        private List<N> AnimationCurve()
-        {
-            var key = new List<N> { Float("time"), Float("value"), Float("inSlope"), Float("outSlope") };
-            if (_v.Major >= 2018) { key.Add(Int("weightedMode")); key.Add(Float("inWeight")); key.Add(Float("outWeight")); }
-            var fields = new List<N>
-            {
-                Vector(new N { Name = "m_Curve", Type = "Keyframe", Kids = key }),
-                Int("m_PreInfinity"), Int("m_PostInfinity"),
-            };
-            if (_v.Major > 5 || (_v.Major == 5 && _v.Minor >= 3)) fields.Add(Int("m_RotationOrder"));
-            return fields;
-        }
-
-        private List<N> Gradient()
-        {
-            var fields = new List<N>();
-            if (_v.Major > 5 || (_v.Major == 5 && _v.Minor >= 6))
-            {
-                for (int i = 0; i < 8; i++) fields.Add(Rgbaf("key" + i));
-                for (int i = 0; i < 8; i++) fields.Add(Prim("ctime" + i, "UInt16", 2));
-                for (int i = 0; i < 8; i++) fields.Add(Prim("atime" + i, "UInt16", 2));
-                if (_v.Major > 2022 || (_v.Major == 2022 && _v.Minor >= 2)) { fields.Add(Byte("m_Mode")); fields.Add(SByte("m_ColorSpace")); }
-                else fields.Add(Int("m_Mode"));
-                fields.Add(Byte("m_NumColorKeys"));
-                fields.Add(Byte("m_NumAlphaKeys", true));
-            }
-            else
-            {
-                for (int i = 0; i < 8; i++) fields.Add(new N { Name = "key" + i, Type = "ColorRGBA", Kids = { UInt("rgba") } });
-            }
-            return fields;
-        }
-
-        private List<N> PropertyName()
-        {
-            bool single =
-                _v.Major > 2020
-                || (_v.Major == 2020 && (_v.Minor > 2 || (_v.Minor == 2 && (_v.Kind != 'a' || _v.Number >= 16))))
-                || (_v.Major == 2020 && (_v.Minor > 1 || (_v.Minor == 1 && _v.Kind != 'a' && (_v.Kind != 'b' || _v.Number >= 15))))
-                || (_v.Major == 2019 && (_v.Minor > 4 || (_v.Minor == 4 && (_v.Kind != 'a' || _v.Patch >= 3))))
-                || (_v.Major == 2018 && (_v.Minor > 4 || (_v.Minor == 4 && (_v.Kind != 'a' || _v.Patch >= 25))));
-            if (!single) return new List<N> { Int("id") };
-            return new List<N> { Str("id") };
-        }
-
-        private List<N> GuiStyle()
-        {
-            N State(string n) => new N
-            {
-                Name = n, Type = "GUIStyleState",
-                Kids = { new N { Name = "m_Background", Type = "PPtr<Texture2D>", Kids = PPtrKids() }, Rgbaf("m_TextColor") },
-            };
-            var f = new List<N> { Str("m_Name"), State("m_Normal"), State("m_Hover"), State("m_Active"), State("m_Focused"),
-                                  State("m_OnNormal"), State("m_OnHover"), State("m_OnActive"), State("m_OnFocused"), RectOffset("m_Border") };
-            if (_v.Major >= 4) { f.Add(RectOffset("m_Margin")); f.Add(RectOffset("m_Padding")); }
-            else { f.Add(RectOffset("m_Padding")); f.Add(RectOffset("m_Margin")); }
-            f.Add(RectOffset("m_Overflow"));
-            f.Add(new N { Name = "m_Font", Type = "PPtr<Font>", Kids = PPtrKids() });
-            if (_v.Major >= 4)
-            {
-                f.Add(Int("m_FontSize")); f.Add(Int("m_FontStyle")); f.Add(Int("m_Alignment")); f.Add(Bool("m_WordWrap")); f.Add(Bool("m_RichText", true));
-            }
-            else
-            {
-                f.Add(Int("m_ImagePosition")); f.Add(Int("m_Alignment")); f.Add(Bool("m_WordWrap", true));
-            }
-            f.Add(Int("m_TextClipping"));
-            if (_v.Major >= 4) f.Add(Int("m_ImagePosition"));
-            f.Add(V2("m_ContentOffset"));
-            if (_v.Major < 4) f.Add(V2("m_ClipOffset"));
-            f.Add(Float("m_FixedWidth")); f.Add(Float("m_FixedHeight"));
-            if (_v.Major >= 4) f.Add(Bool("m_StretchWidth"));
-            else { f.Add(Int("m_FontSize")); f.Add(Int("m_FontStyle")); f.Add(Bool("m_StretchWidth", true)); }
-            f.Add(Bool("m_StretchHeight", true));
-            return f;
-        }
+        foreach (var root in roots) Add(root, depth);
+        return list;
     }
 }

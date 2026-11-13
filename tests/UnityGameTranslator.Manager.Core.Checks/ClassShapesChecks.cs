@@ -13,6 +13,9 @@ namespace UnityEngine
     [AttributeUsage(AttributeTargets.Field)] public sealed class SerializeReference : Attribute { }
     [Serializable] public struct Rect { public float x, y, width, height; }
     [Serializable] public struct Vector3 { public float x, y, z; }
+    [Serializable] public sealed class Gradient { }
+    [Serializable] public sealed class AnimationCurve { }
+    [Serializable] public struct PropertyName { }
 }
 
 namespace Fixture
@@ -32,6 +35,42 @@ namespace Fixture
     [Serializable] public class Box<T> { public T value; }
 
     public class Parent { public int fromParent; }
+
+    [Serializable] public class Deep0 { public int v; public Deep1? next; }
+    [Serializable] public class Deep1 { public int v; public Deep2? next; }
+    [Serializable] public class Deep2 { public int v; public Deep3? next; }
+    [Serializable] public class Deep3 { public int v; public Deep4? next; }
+    [Serializable] public class Deep4 { public int v; public Deep5? next; }
+    [Serializable] public class Deep5 { public int v; public Deep6? next; }
+    [Serializable] public class Deep6 { public int v; public Deep7? next; }
+    [Serializable] public class Deep7 { public int v; public Deep8? next; }
+    [Serializable] public class Deep8 { public int v; public Deep9? next; }
+    [Serializable] public class Deep9 { public int v; public Deep10? next; }
+    [Serializable] public class Deep10 { public int v; public Deep11? next; }
+    [Serializable] public class Deep11 { public int v; public Deep12? next; }
+    [Serializable] public class Deep12 { public int v; }
+
+    public abstract class Shape { }
+    public interface IThing { }
+    [Serializable] public class NotMarked { }
+
+    public class Builtins : UnityEngine.MonoBehaviour
+    {
+        public UnityEngine.Gradient gradient = new();
+        public UnityEngine.AnimationCurve curve = new();
+        public UnityEngine.PropertyName name;
+    }
+
+    public class Chain : UnityEngine.MonoBehaviour { public Deep0 start = new(); }
+
+    public class Refusals : UnityEngine.MonoBehaviour
+    {
+        public Shape? abstractField;             // abstract: not serialized
+        public IThing? interfaceField;           // an interface: not serialized
+        public class Unmarked { public int x; }
+        public Unmarked? noSerializable;         // no [Serializable]: not serialized
+        public int kept;
+    }
 
     public class Probe : Parent
     {
@@ -134,6 +173,27 @@ namespace UnityGameTranslator.Manager.Core.Checks
                 var anyOld = old!.Fields.SkipWhile(n => n.Name != "any").Skip(1).First();
                 var anyNew = probe.Fields.SkipWhile(n => n.Name != "any").Skip(1).First();
                 Program.Check(anyNew.Name == "rid" && anyOld.Name == "id", "a reference's id is a long from Unity 2021.2", anyOld.Name + " / " + anyNew.Name);
+
+                // The depth limit of the engine: a chain of nested classes is cut at ten levels from 2020.1.4, seven before.
+                int Links(ClassShape shape) => shape.Fields.Count(n => n.Name == "next");
+                var chain21 = shapes.Of(assembly, "Fixture", "Chain", out _)!;
+                var chain19 = new ClassShapes(folder, UnityVersions.Key("2019.1.0f1")).Of(assembly, "Fixture", "Chain", out _)!;
+                Program.Check(Links(chain21) == 10 && Links(chain19) == 7,
+                    "nested classes are cut at the engine's depth limit: ten levels from 2020.1.4, seven before", $"{Links(chain19)} / {Links(chain21)} links");
+
+                var refusals = shapes.Of(assembly, "Fixture", "Refusals", out _)!;
+                Program.Check(Describe(refusals.Fields, 1) == "kept:int",
+                    "an abstract type, an interface and a class with no [Serializable] are not serialized", Describe(refusals.Fields, 1));
+
+                // The built-in types come from a table by Unity version.
+                var built = shapes.Of(assembly, "Fixture", "Builtins", out _)!;
+                var oldBuilt = new ClassShapes(folder, UnityVersions.Key("5.2.0f1")).Of(assembly, "Fixture", "Builtins", out _)!;
+                string Under(ClassShape sh, string field) => string.Join(",", sh.Fields.SkipWhile(n => n.Name != field).Skip(1).TakeWhile(n => n.Depth > 1).Where(n => n.Depth == 2).Select(n => n.Name));
+                Program.Check(Under(built, "gradient").EndsWith("m_Mode,m_NumColorKeys,m_NumAlphaKeys") && Under(built, "gradient").Contains("ctime0") && !Under(oldBuilt, "gradient").Contains("ctime0")
+                              && Under(oldBuilt, "gradient").StartsWith("key0"),
+                    "a built-in type has the layout of the game's Unity version (a Gradient: eight colours before 5.6; an AnimationCurve has no rotation order before 5.3)", Under(oldBuilt, "gradient").Length + " / " + Under(built, "gradient").Length);
+                Program.Check(!Under(oldBuilt, "curve").Contains("m_RotationOrder") && built.Fields.Any(n => n.Name == "name" && n.Type == "string"),
+                    "an AnimationCurve and a PropertyName follow the version too", Under(built, "curve"));
 
                 // A class that is not there says so, by name.
                 var missing = shapes.Of("NotAnAssembly", "", "X", out var missingWhy);

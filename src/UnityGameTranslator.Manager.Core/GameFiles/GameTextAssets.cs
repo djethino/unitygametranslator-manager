@@ -25,9 +25,10 @@ public enum TextAssetKind
 /// <summary>One TextAsset of a game, with what became of it.</summary>
 /// <param name="Text">The decoded text for <see cref="TextAssetKind.Text"/>, <see cref="TextAssetKind.Base64"/> and <see cref="TextAssetKind.NoText"/>; null otherwise.</param>
 /// <param name="Length">The length of its bytes.</param>
+/// <param name="Instance">Which serialized file of the walk it was in (<see cref="WalkedObject.Instance"/>).</param>
 /// <param name="Bytes">Only what the deciphering may need: the bytes of a base64 text, and of a binary one whose length a block cipher could have written (a multiple of 16, at least 32). Null otherwise — a binary asset is never held in memory for nothing.</param>
 public sealed record TextAssetRead(string File, string? Inner, long PathId, string Name, TextAssetKind Kind,
-                                   string? Text, int Length, byte[]? Bytes = null)
+                                   string? Text, int Length, byte[]? Bytes = null, int Instance = 0)
 {
     public string Where => Inner is null ? File : File + "/" + Inner;
 
@@ -150,7 +151,7 @@ public static class GameTextAssets
 
         var kind = Decide(script, out var text);
         byte[]? held = kind == TextAssetKind.Base64 || kind == TextAssetKind.Binary && script.Length % 16 == 0 && script.Length >= 32 ? script : null;
-        return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length, held);
+        return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length, held, o.Instance);
     }
 
     /// <summary>

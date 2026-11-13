@@ -20,7 +20,7 @@ public sealed class LooseFilesReading
         NotRead = notRead;
     }
 
-    /// <summary>Every text read, in the order of the files (ordinal on their paths), a zip's entries in the archive's order.</summary>
+    /// <summary>Every text read, in the order of the files (a folder's files by name without case, then its subfolders: <see cref="GameFileOrder"/>), a zip's entries in the archive's order.</summary>
     public IReadOnlyList<LooseText> Texts { get; }
 
     public int FilesSeen { get; }
@@ -73,8 +73,7 @@ public static class GameLooseFiles
         var notRead = new List<string>();
         if (!Directory.Exists(folder)) return new LooseFilesReading(texts, 0, 0, 0, 0, notRead);
 
-        var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
-        Array.Sort(files, StringComparer.Ordinal);
+        var files = GameFileOrder.Files(folder).ToArray();
         int unity = 0, notText = 0, zipNotText = 0;
 
         foreach (var path in files)

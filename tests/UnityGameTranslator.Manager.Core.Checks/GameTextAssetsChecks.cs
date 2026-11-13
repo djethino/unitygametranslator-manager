@@ -222,7 +222,7 @@ internal static class GameTextAssetsChecks
             Program.Check(read.Verdict == ReadVerdict.Read && read.NotRead.Count == 0, "read, nothing refused", read.Describe());
             Program.Check(read.Objects.Count == 7, "every TextAsset is read, whatever it became", $"{read.Objects.Count} of 7");
             Program.Check(read.Objects.Select(o => o.Where).SequenceEqual(new[] { "b.bundle/CAB-aaaa", "c.bundle/CAB-bbbb", "level0", "level0", "level0", "level0", "sub/level1" }),
-                "files in sorted order, bundles by their entry", "the order the fonts are read in");
+                "files in the order a game's files are met (a folder's files by name without case, then its subfolders), bundles by their entry", "one stated order, the same on every system");
             var level0 = read.Objects.Where(o => o.File == "level0").ToList();
             Program.Check(level0.Select(o => o.PathId).SequenceEqual(new long[] { 11, 12, 13, 14 }) && level0.Select(o => o.Name).SequenceEqual(new[] { "Menu", "Table", "Menu", "Nothing" }),
                 "path ids and names, repeated names kept apart by the path id", "the name alone is not an identity");

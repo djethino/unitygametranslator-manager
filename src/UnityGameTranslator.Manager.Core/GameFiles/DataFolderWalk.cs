@@ -10,9 +10,10 @@ namespace UnityGameTranslator.Manager.Core.GameFiles;
 /// <param name="Inner">The file inside a bundle; null for a serialized file on disk.</param>
 /// <param name="Serialized">The serialized file the object is in.</param>
 /// <param name="Info">Where the object is, in <paramref name="Stream"/>.</param>
+/// <param name="Instance">Which serialized file of the walk this is (0, 1, 2…, every one opened counts, whatever it holds): the same number in two walks of one folder, so what two readings found can be put back in the order the files came in.</param>
 /// <param name="VersionKey">The Unity version kept for this file (<see cref="UnityVersions.Key"/>); 0 when nothing names one.</param>
 public sealed record WalkedObject(string File, string? Inner, SerializedFile Serialized,
-                                  SerializedFile.ObjectInfo Info, Stream Stream, ulong VersionKey)
+                                  SerializedFile.ObjectInfo Info, Stream Stream, ulong VersionKey, int Instance = 0)
 {
     /// <summary>Where it was read: the data file, and in a bundle the file inside it.</summary>
     public string Where => Inner is null ? File : File + "/" + Inner;
@@ -70,8 +71,8 @@ public static class DataFolderWalk
     public static WalkResult Run(string dataFolder, int[] classIds, string? engineVersion,
                                  Action<WalkedObject> visit, Action<int, int>? progress = null)
     {
-        var files = Directory.GetFiles(dataFolder, "*", SearchOption.AllDirectories);
-        Array.Sort(files, StringComparer.Ordinal);
+        var files = GameFileOrder.Files(dataFolder).ToArray();
+        var instances = new int[1];
 
         var refused = new List<WalkRefusal>();
 
@@ -82,7 +83,7 @@ public static class DataFolderWalk
 
         for (int i = 0; i < files.Length; i++)
         {
-            var counts = ReadFile(files[i], Relative(dataFolder, files[i]), classIds, fallback, visit, refused);
+            var counts = ReadFile(files[i], Relative(dataFolder, files[i]), classIds, fallback, visit, refused, instances);
             if (counts.NotUnity) notUnity++;
             serializedRead += counts.Serialized;
             visited += counts.Objects;
@@ -95,7 +96,7 @@ public static class DataFolderWalk
     private readonly record struct FileCounts(bool NotUnity, int Serialized, int Objects);
 
     private static FileCounts ReadFile(string path, string file, int[] classIds, ulong fallback,
-                                       Action<WalkedObject> visit, List<WalkRefusal> refused)
+                                       Action<WalkedObject> visit, List<WalkRefusal> refused, int[] instances)
     {
         int serialized = 0, objects = 0;
         try
@@ -112,7 +113,7 @@ public static class DataFolderWalk
                     try
                     {
                         using var inner = bundle.Open(entry);
-                        objects += ReadSerialized(inner, key != 0 ? key : fallback, classIds, file, entry.Path, visit, refused);
+                        objects += ReadSerialized(inner, key != 0 ? key : fallback, classIds, file, entry.Path, visit, refused, instances);
                         serialized++;
                     }
                     catch (UnityFileFormatException ex)
@@ -126,7 +127,7 @@ public static class DataFolderWalk
             var probe = SerializedFile.Probe(stream, out var disagreement);
             if (probe == SerializedProbe.Serialized)
             {
-                objects += ReadSerialized(stream, fallback, classIds, file, null, visit, refused);
+                objects += ReadSerialized(stream, fallback, classIds, file, null, visit, refused, instances);
                 return new FileCounts(false, 1, objects);
             }
 
@@ -156,9 +157,10 @@ public static class DataFolderWalk
     }
 
     private static int ReadSerialized(Stream stream, ulong bundleOrFallback, int[] classIds, string file, string? inner,
-                                      Action<WalkedObject> visit, List<WalkRefusal> refused)
+                                      Action<WalkedObject> visit, List<WalkRefusal> refused, int[] instances)
     {
         var serialized = SerializedFile.Open(stream);
+        int instance = instances[0]++;
         ulong key = UnityVersions.Key(serialized.EngineVersion);
         if (key == 0) key = bundleOrFallback;
 
@@ -167,7 +169,7 @@ public static class DataFolderWalk
         {
             if (Array.IndexOf(classIds, info.ClassId) < 0) continue;
             objects++;
-            try { visit(new WalkedObject(file, inner, serialized, info, stream, key)); }
+            try { visit(new WalkedObject(file, inner, serialized, info, stream, key, instance)); }
             catch (UnityFileFormatException ex) { Refuse(refused, new WalkRefusal(file, inner, info.PathId, ex.Message)); }
         }
         return objects;

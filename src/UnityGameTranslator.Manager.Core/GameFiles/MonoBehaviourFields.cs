@@ -5,10 +5,11 @@ namespace UnityGameTranslator.Manager.Core.GameFiles;
 /// <summary>One string field of a MonoBehaviour, with where it was met — handed over and not kept.</summary>
 /// <param name="Class">The script's class, "Namespace.Name".</param>
 /// <param name="Path">The concrete path in the object: <c>items.Array[3].name</c>, <c>references[7]&lt;Foo&gt;.label</c>.</param>
-/// <param name="Owner">The class that declares the field.</param>
+/// <param name="Owner">The class that declares the field, by its short name (no namespace): the one a recipe or a template writes.</param>
 /// <param name="Field">The field's name.</param>
+/// <param name="Instance">Which serialized file of the walk it was in (<see cref="WalkedObject.Instance"/>).</param>
 public readonly record struct StringField(string File, string? Inner, long PathId, string ObjectName, string Class,
-                                          string Path, string Owner, string Field, string Value);
+                                          string Path, string Owner, string Field, string Value, int Instance = 0);
 
 /// <summary>
 /// Every primitive of one MonoBehaviour that holds text — what a recipe's `where` reads, what the units' neighbours
@@ -16,8 +17,9 @@ public readonly record struct StringField(string File, string? Inner, long PathI
 /// first place and its last value.
 /// </summary>
 /// <param name="Values">Strings as they are, booleans "True"/"False", numbers in the format the caller asked for.</param>
+/// <param name="Instance">Which serialized file of the walk it was in (<see cref="WalkedObject.Instance"/>).</param>
 public sealed record AssetPrimitives(string File, string? Inner, long PathId, string ObjectName, string Class,
-                                     IReadOnlyList<KeyValuePair<string, string>> Values);
+                                     IReadOnlyList<KeyValuePair<string, string>> Values, int Instance = 0);
 
 /// <summary>An object whose fields were not read, with why — never read in part.</summary>
 public sealed record FieldsRefusal(string Where, long PathId, string Class, string Reason)
@@ -160,7 +162,7 @@ public static class MonoBehaviourFields
                     }
 
                     done = WalkerFor(walkers, tree, o.VersionKey, shapes, referenced)
-                        .Walk(new UnityFileReader(o.Stream, o.Serialized.BigEndian), o.Info.Start, end, visitor, script.FullName);
+                        .Walk(new UnityFileReader(o.Stream, o.Serialized.BigEndian), o.Info.Start, end, visitor, ShortName(script.FullName));
                 }
             }
             catch (UnityFileFormatException ex)
@@ -187,6 +189,9 @@ public static class MonoBehaviourFields
 
         return new FieldsReading(walk, scripts, refused, objects, read, registriesUnread, strings);
     }
+
+    /// <summary>The class name after the last dot: the owner of the fields its own declaration holds.</summary>
+    private static string ShortName(string fullName) => fullName.Substring(fullName.LastIndexOf('.') + 1);
 
     private static ObjectWalker WalkerFor(Dictionary<(IReadOnlyList<TypeNode>, ulong), ObjectWalker> walkers, IReadOnlyList<TypeNode> tree,
                                           ulong version, ClassShapes shapes, Dictionary<(ulong, string), IReadOnlyList<TypeNode>?> referenced)
@@ -262,8 +267,10 @@ public static class MonoBehaviourFields
 
         public int Flush(string cls, Action<StringField> visit, Action<AssetPrimitives>? primitives)
         {
+            // an object whose type tree the file kept was walked before its class was known: its own fields were owned by "MonoBehaviour"
+            string own = ShortName(cls);
             foreach (var (path, owner, field, value) in _pending)
-                visit(new StringField(_o.File, _o.Inner, _o.Info.PathId, _name, cls, path, owner, field, value));
+                visit(new StringField(_o.File, _o.Inner, _o.Info.PathId, _name, cls, path, owner == "MonoBehaviour" ? own : owner, field, value, _o.Instance));
 
             // an object with no text is not an asset of the inventory
             if (primitives is not null && _prims is not null && _pending.Any(p => p.Value.Any(char.IsLetter)))
@@ -276,7 +283,7 @@ public static class MonoBehaviourFields
                     last[path] = value;
                 }
                 primitives(new AssetPrimitives(_o.File, _o.Inner, _o.Info.PathId, _name, cls,
-                    order.Select(p => new KeyValuePair<string, string>(p, last[p])).ToList()));
+                    order.Select(p => new KeyValuePair<string, string>(p, last[p])).ToList(), _o.Instance));
             }
             return _pending.Count;
         }

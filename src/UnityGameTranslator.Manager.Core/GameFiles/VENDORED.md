@@ -67,3 +67,12 @@ type tree, dated) holds ONE layout of `Rectf`, `AABB`, `BitField`, `ColorRGBA`, 
 `BoundsInt`, `PropertyName`, and several layouts under one name for `Gradient`, `AnimationCurve` and `Keyframe`.
 So the tables of this file cannot yet be generated, only the nine that agree; generating them is the way to drop this
 file for those types, and the day the dump covers the others, for all.
+
+## Behaviours reproduced from other programs (nothing copied) — 2026-11-14
+
+| what | where | source | held by |
+|---|---|---|---|
+| the path a JSON string is given (`items[3].name`, `['a b']` for a name holding a space, a dot, a bracket or a quote) | `TextTables.JsonTexts` | the form Newtonsoft.Json writes for a token's path, which the prototype's units were named with; the list of characters that force the bracket form is recalled, not read from its source | the prototype's units on 9 games (sources and units identical); the bracket form only by a check built by hand |
+| JSON read with comments and a comma before a closing bracket accepted | `TextTables.JsonTexts` | Newtonsoft's reader is lenient this far; System.Text.Json is asked to be the same. NOT reproduced: single-quoted strings, unquoted names, dates read as dates | same 9 games; no game tested uses them |
+| the order a game's files are met in | `GameFileOrder` | the order Windows gives `Directory.EnumerateFiles` (what the prototype's questions were made from), written down so that it holds on every system | the prototype's sources, in order, on 9 games |
+| which characters can separate the columns of a table | `TextTables.TableRows` | the prototype's rule (RFC 4180 quoting; the separator is what most lines share outside quotes); characters classed by the runtime's Unicode data (15 on .NET 8), the prototype's by the mod's (18) | the prototype's units on 9 games |

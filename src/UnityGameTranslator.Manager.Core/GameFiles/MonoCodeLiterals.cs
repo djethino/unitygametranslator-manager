@@ -67,7 +67,7 @@ public static class MonoCodeLiterals
         bool decrypts = false;
 
         var dlls = Directory.GetFiles(managedFolder, "*.dll");
-        Array.Sort(dlls, StringComparer.Ordinal);
+        Array.Sort(dlls, (a, b) => StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
         foreach (var path in dlls)
         {
             string name = Path.GetFileName(path);

@@ -117,6 +117,10 @@ internal static class Program
         InventoryReadingChecks.CodeLiterals();
         InventoryReadingChecks.LooseFilesAndZips();
         InventoryReadingChecks.Deciphering();
+        UnitsChecks.FileOrder();
+        UnitsChecks.Documents();
+        UnitsChecks.Tables();
+        UnitsChecks.Units();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

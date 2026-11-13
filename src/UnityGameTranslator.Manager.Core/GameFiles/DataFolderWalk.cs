@@ -61,6 +61,14 @@ public static class DataFolderWalk
     /// <param name="progress">Files done, of how many; called from the reading thread.</param>
     public static WalkResult Run(string dataFolder, int classId, string? engineVersion,
                                  Action<WalkedObject> visit, Action<int, int>? progress = null)
+        => Run(dataFolder, new[] { classId }, engineVersion, visit, progress);
+
+    /// <summary>
+    /// The same walk for several classes at once, so a folder is read ONCE when a step needs two (Transform and
+    /// RectTransform). The class of the object met is <c>o.Info.ClassId</c>.
+    /// </summary>
+    public static WalkResult Run(string dataFolder, int[] classIds, string? engineVersion,
+                                 Action<WalkedObject> visit, Action<int, int>? progress = null)
     {
         var files = Directory.GetFiles(dataFolder, "*", SearchOption.AllDirectories);
         Array.Sort(files, StringComparer.Ordinal);
@@ -74,7 +82,7 @@ public static class DataFolderWalk
 
         for (int i = 0; i < files.Length; i++)
         {
-            var counts = ReadFile(files[i], Relative(dataFolder, files[i]), classId, fallback, visit, refused);
+            var counts = ReadFile(files[i], Relative(dataFolder, files[i]), classIds, fallback, visit, refused);
             if (counts.NotUnity) notUnity++;
             serializedRead += counts.Serialized;
             visited += counts.Objects;
@@ -86,7 +94,7 @@ public static class DataFolderWalk
 
     private readonly record struct FileCounts(bool NotUnity, int Serialized, int Objects);
 
-    private static FileCounts ReadFile(string path, string file, int classId, ulong fallback,
+    private static FileCounts ReadFile(string path, string file, int[] classIds, ulong fallback,
                                        Action<WalkedObject> visit, List<WalkRefusal> refused)
     {
         int serialized = 0, objects = 0;
@@ -104,7 +112,7 @@ public static class DataFolderWalk
                     try
                     {
                         using var inner = bundle.Open(entry);
-                        objects += ReadSerialized(inner, key != 0 ? key : fallback, classId, file, entry.Path, visit, refused);
+                        objects += ReadSerialized(inner, key != 0 ? key : fallback, classIds, file, entry.Path, visit, refused);
                         serialized++;
                     }
                     catch (UnityFileFormatException ex)
@@ -118,7 +126,7 @@ public static class DataFolderWalk
             var probe = SerializedFile.Probe(stream, out var disagreement);
             if (probe == SerializedProbe.Serialized)
             {
-                objects += ReadSerialized(stream, fallback, classId, file, null, visit, refused);
+                objects += ReadSerialized(stream, fallback, classIds, file, null, visit, refused);
                 return new FileCounts(false, 1, objects);
             }
 
@@ -147,7 +155,7 @@ public static class DataFolderWalk
         return new FileCounts(false, serialized, objects);
     }
 
-    private static int ReadSerialized(Stream stream, ulong bundleOrFallback, int classId, string file, string? inner,
+    private static int ReadSerialized(Stream stream, ulong bundleOrFallback, int[] classIds, string file, string? inner,
                                       Action<WalkedObject> visit, List<WalkRefusal> refused)
     {
         var serialized = SerializedFile.Open(stream);
@@ -157,7 +165,7 @@ public static class DataFolderWalk
         int objects = 0;
         foreach (var info in serialized.Objects)
         {
-            if (info.ClassId != classId) continue;
+            if (Array.IndexOf(classIds, info.ClassId) < 0) continue;
             objects++;
             try { visit(new WalkedObject(file, inner, serialized, info, stream, key)); }
             catch (UnityFileFormatException ex) { Refuse(refused, new WalkRefusal(file, inner, info.PathId, ex.Message)); }

@@ -113,6 +113,7 @@ internal static class Program
         BenchKeyChecks.EveryBenchRequestCarriesTheKey();
         LineEndingChecks.OneFingerprintWhateverTheLineEndings();
         MonoBehaviourScriptsChecks.TheClassOfAMonoBehaviour();
+        SceneTreeChecks.TheParentOfAnObject();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

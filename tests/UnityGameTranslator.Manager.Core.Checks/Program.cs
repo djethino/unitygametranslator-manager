@@ -112,6 +112,7 @@ internal static class Program
         BenchChecks.APerfectAnswerPassesEveryCase();
         BenchKeyChecks.EveryBenchRequestCarriesTheKey();
         LineEndingChecks.OneFingerprintWhateverTheLineEndings();
+        MonoBehaviourScriptsChecks.TheClassOfAMonoBehaviour();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();
         GameTextAssetsChecks.ARefusalIsNamed();

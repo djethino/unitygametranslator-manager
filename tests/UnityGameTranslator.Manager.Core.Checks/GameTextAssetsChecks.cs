@@ -44,11 +44,17 @@ internal static class GameTextAssetsChecks
 
     /// <summary>A serialized file of format 22, no type tree, one object per entry, all of the given class.</summary>
     private static byte[] Serialized(IReadOnlyList<(long PathId, byte[] Data)> objects, string version = "2021.3.27f1",
-                                     int classId = GameTextAssets.ClassId, long sizeOverride = -1)
+                                     int classId = GameTextAssets.ClassId, long sizeOverride = -1) =>
+        Serialized(objects.Select(o => (o.PathId, o.Data, classId)).ToList(), version, sizeOverride, null);
+
+    /// <summary>The same, with a class per object and the files this one points into (a reference's file id N is entry N - 1).</summary>
+    internal static byte[] Serialized(IReadOnlyList<(long PathId, byte[] Data, int ClassId)> objects, string version, long sizeOverride,
+                                      IReadOnlyList<string>? externals)
     {
+        var classes = objects.Select(o => o.ClassId).Distinct().ToList();
         var data = new MemoryStream();
         var starts = new List<long>();
-        foreach (var (_, d) in objects)
+        foreach (var (_, d, _) in objects)
         {
             while (data.Length % 8 != 0) data.WriteByte(0);
             starts.Add(data.Length);
@@ -60,11 +66,15 @@ internal static class GameTextAssetsChecks
         m.Write(Encoding.ASCII.GetBytes(version + "\0"));
         m.Write(19);          // platform
         m.Write((byte)0);     // no type trees
-        m.Write(1);           // one type
-        m.Write(classId);
-        m.Write((byte)0);     // not stripped
-        m.Write((short)-1);   // no script
-        m.Write(new byte[16]);
+        m.Write(classes.Count);
+        foreach (int classId in classes)
+        {
+            m.Write(classId);
+            m.Write((byte)0);     // not stripped
+            m.Write((short)-1);   // no script
+            if (classId == 114) m.Write(new byte[16]);   // the script id of a MonoBehaviour's type
+            m.Write(new byte[16]);
+        }
         m.Write(objects.Count);
         const int headerSize = 48;
         while ((headerSize + meta.Length) % 4 != 0) m.Write((byte)0);
@@ -73,9 +83,18 @@ internal static class GameTextAssetsChecks
             m.Write(objects[i].PathId);
             m.Write(starts[i]);
             m.Write((uint)(sizeOverride >= 0 ? sizeOverride : objects[i].Data.Length));
-            m.Write(0);       // type index
+            m.Write(classes.IndexOf(objects[i].ClassId));   // type index
         }
-        m.Write(0); m.Write(0); m.Write(0); m.Write((byte)0);   // script types, externals, reference types, user information
+        m.Write(0);           // script types
+        m.Write(externals?.Count ?? 0);
+        foreach (var external in externals ?? new List<string>())
+        {
+            m.Write((byte)0);                // its empty string
+            m.Write(new byte[16]);
+            m.Write(0);
+            m.Write(Encoding.ASCII.GetBytes(external + "\0"));
+        }
+        m.Write(0); m.Write((byte)0);   // reference types, user information
         var metaBytes = meta.ToArray();
 
         long dataOffset = (headerSize + metaBytes.Length + 15) / 16 * 16;
@@ -109,7 +128,7 @@ internal static class GameTextAssetsChecks
     }
 
     /// <summary>A UnityFS bundle (format 6) with one serialized file in one block: compression 0 (none) or 2 (LZ4).</summary>
-    private static byte[] Bundle(byte[] serialized, string entryName, int compression, string engine = "2021.3.27f1")
+    internal static byte[] Bundle(byte[] serialized, string entryName, int compression, string engine = "2021.3.27f1")
     {
         byte[] block = compression == 2 ? Lz4Literals(serialized) : serialized;
 

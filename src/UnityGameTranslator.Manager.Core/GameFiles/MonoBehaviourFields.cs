@@ -80,9 +80,21 @@ public static class MonoBehaviourFields
         int objects = 0, read = 0, registriesUnread = 0;
         long strings = 0;
 
+        string? currentFile = null;
+
         var walk = DataFolderWalk.Run(dataFolder, ObjectLayouts.MonoBehaviourClassId, engineVersion, o =>
         {
             objects++;
+
+            // A walker and the tree it walks are worth keeping while a file's objects come (many share a class), not
+            // for the whole game: a game holds tens of thousands of classes and each walker is some KB. The walk hands
+            // a file's objects together, so a new file is the event that ends their use.
+            if (o.Where != currentFile)
+            {
+                currentFile = o.Where;
+                walkers.Clear();
+                trees.Clear();
+            }
             var (layout, whole) = choice.For(o);
             long end = o.Info.Start + o.Info.Size;
 

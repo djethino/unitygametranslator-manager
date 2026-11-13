@@ -251,6 +251,7 @@ public partial class MainWindow : Window
         RescanButton.Click += async (_, _) => await ScanAsync();
         FoldersButton.Click += async (_, _) => await OpenFoldersAsync();
         SettingsButton.Click += async (_, _) => await OpenSettingsAsync();
+        ModelTestButton.Click += async (_, _) => await OpenModelTestAsync();
         ToolSettingsButton.Click += async (_, _) => await OpenToolSettingsAsync();
         AboutButton.Click += async (_, _) => await new AboutWindow().ShowDialog(this);
 
@@ -1148,6 +1149,19 @@ public partial class MainWindow : Window
 
         SyncLanguageBox();
         await RepublishAsync();
+    }
+
+    /// <summary>
+    /// Opens the model test — the only way to start it.
+    ///
+    /// Nothing is read back afterwards: the window sets nothing, so there is nothing to redraw.
+    /// It shares the search for a local AI server with Mod defaults (<see cref="_aiServers"/>), for
+    /// the same reason: servers do not come and go while a dialog is closed.
+    /// </summary>
+    private async Task OpenModelTestAsync()
+    {
+        var window = new ModelTestWindow(_platform, _settings, _aiServers);
+        await window.ShowDialog(this);
     }
 
     /// <summary>
@@ -10780,7 +10794,7 @@ public partial class MainWindow : Window
         // and the model can be checked for exactly that ("Test this model" runs a strict-source
         // case, ModelTestSuite). Amber, because a skipped line stays skipped.
         var caution = Ui.Note(
-            "Experimental: it depends on the AI model. Check it with \"Test this model\" in Mod defaults.",
+            "Experimental: it depends on the AI model. Check it with \"Model test\".",
             Tone.Warning);
         caution.Margin = new Avalonia.Thickness(0, 2, 0, 0);
 

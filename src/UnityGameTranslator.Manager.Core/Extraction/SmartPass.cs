@@ -23,7 +23,8 @@ public static class SmartPassPlan
     /// <summary>What a pass leaves out, in words a person reads: each line is true of the file it makes today.</summary>
     public static readonly IReadOnlyList<string> NotDoneYet = new[]
     {
-        "Words half in one script and half in another are not asked again.",
+        "Names, capital letters and the same text in other cases are checked only when the game's own language is written with capital letters.",
+        "Words that the game translates two ways are looked for only in languages written with spaces between words.",
         "Names a game builds from its lists have no line.",
         "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
     };

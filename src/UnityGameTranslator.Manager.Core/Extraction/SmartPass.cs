@@ -23,7 +23,6 @@ public static class SmartPassPlan
     /// <summary>What a pass leaves out, in words a person reads: each line is true of the file it makes today.</summary>
     public static readonly IReadOnlyList<string> NotDoneYet = new[]
     {
-        "Texts in capitals: kept as the model answered, not asked again in small letters.",
         "The same word given two ways in two texts is not made one.",
         "Words half in one script and half in another, and answers left in the game's own language, are not asked again.",
         "Texts in columns or in paragraphs that the model broke again are kept as it broke them.",

@@ -11,6 +11,20 @@ public static class RecipeJson
 {
     public static string Strings(IEnumerable<string> values) { var sb = new StringBuilder(); Array(sb, values.ToList(), 0); return sb.ToString(); }
 
+    /// <summary>An object of arrays of strings, in the order given: `{ "unit": [ "key", … ] }`.</summary>
+    public static string Map(IEnumerable<KeyValuePair<string, List<string>>> entries)
+    {
+        var list = entries.ToList();
+        if (list.Count == 0) return "{}";
+        var sb = new StringBuilder("{\n");
+        for (int i = 0; i < list.Count; i++)
+        {
+            sb.Append(Indent(1)).Append(Q(list[i].Key)).Append(": "); Array(sb, list[i].Value, 1);
+            sb.Append(i + 1 < list.Count ? ",\n" : "\n");
+        }
+        return sb.Append('}').ToString();
+    }
+
     public static string Templates(IEnumerable<RecipeTemplate> templates)
     {
         var sb = new StringBuilder();

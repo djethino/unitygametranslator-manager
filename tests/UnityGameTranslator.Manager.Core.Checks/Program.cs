@@ -136,6 +136,8 @@ internal static class Program
         GameRecipesChecks.Recipes();
         GameRecipesChecks.Pieces();
         InventoryMemoryChecks.Grows();
+        GameExtractionChecks.Keys();
+        GameExtractionChecks.Writing();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

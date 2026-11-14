@@ -1,0 +1,219 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using UnityGameTranslator.Manager.Core.Model;
+using static UnityGameTranslator.Manager.Gui.Ui;
+
+namespace UnityGameTranslator.Manager.Gui;
+
+/// <summary>
+/// WHICH MODEL, AND HOW HARD IT REASONS, for the Manager's own AI: one row for « All actions » and a folded « Per action » with a row
+/// for each of the eight kinds (<see cref="SmartKinds"/>).
+///
+/// 🔴 **One block, two screens** (2026-11-14): the window of Smart defaults and the Smart tab of a game both hold their choices in this
+/// shape — two blocks that do the same thing are read in the same order. The block keeps nothing on disk: it shows what it is given
+/// and hands back what is on screen (<see cref="WriteTo"/>); the screen decides when anything is written (<c>Apply (N)</c>).
+///
+/// ⚠ A kind whose model is « Same as All actions » holds nothing of its own, and its level is greyed with the reason. A choice of its
+/// own replaces All actions WHOLE — model and level — it does not borrow one half.
+/// </summary>
+public sealed class SmartChoicesBlock : StackPanel
+{
+    /// <summary>The words of the three levels, in the order they are offered.</summary>
+    private static readonly Choice[] Levels =
+    {
+        new("", SmartEfforts.Label(null)),
+        new("low", SmartEfforts.Label("low")),
+        new("none", SmartEfforts.Label("none")),
+    };
+
+    private const string NotSet = "Not set";
+    private const string SameAsAll = "Same as All actions";
+
+    private readonly SearchPicker _allModel = Picker();
+    private readonly SearchPicker _allEffort = Picker();
+    private readonly Dictionary<string, (SearchPicker Model, SearchPicker Effort)> _own = new(StringComparer.Ordinal);
+    private readonly Expander _perAction;
+    private readonly TextBlock _perActionHeader;
+    private IReadOnlyList<string> _models = Array.Empty<string>();
+    private bool _filling;
+
+    /// <summary>Raised when somebody changes a row — never when the block is filled.</summary>
+    public event EventHandler? Changed;
+
+    /// <param name="title">The title of the first row: « All actions ».</param>
+    /// <param name="modelRowExtra">What sits beside the model of All actions and acts on its list (the Refresh that reads the server).</param>
+    public SmartChoicesBlock(string title, Control? modelRowExtra)
+    {
+        Spacing = 10;
+
+        Children.Add(Card(title, null, AllRows(modelRowExtra)));
+
+        var body = new StackPanel { Spacing = 10 };
+        foreach (var kind in SmartKinds.All)
+        {
+            var model = Picker();
+            var effort = Picker();
+            _own[kind.Id] = (model, effort);
+
+            model.SelectionChanged += (_, _) => OnPicked();
+            effort.SelectionChanged += (_, _) => OnPicked();
+
+            body.Children.Add(new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    Row(kind.Label, model, Labelled("Reasoning", effort)),
+                    Note(kind.Does),
+                },
+            });
+        }
+
+        _perActionHeader = new TextBlock { Text = "Per action", FontSize = 12, Foreground = Palette.Of("TextSecondary") };
+        _perAction = new Expander
+        {
+            Header = _perActionHeader,
+            Content = body,
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        Children.Add(_perAction);
+
+        _allModel.SelectionChanged += (_, _) => OnPicked();
+        _allEffort.SelectionChanged += (_, _) => OnPicked();
+
+        FillLevels(_allEffort, null);
+        foreach (var pair in _own.Values) FillLevels(pair.Effort, null);
+        Fill(_allModel, NotSet, null);
+        foreach (var pair in _own.Values) Fill(pair.Model, SameAsAll, null);
+        ShowEnabled();
+    }
+
+    private Control AllRows(Control? modelRowExtra)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(modelRowExtra is null ? Row("Model", _allModel) : Row("Model", _allModel, modelRowExtra));
+        panel.Children.Add(Row("Reasoning", _allEffort));
+        panel.Children.Add(Note("Used by every action that has no choice of its own."));
+        return panel;
+    }
+
+    /// <summary>The models the server holds, offered by every list. What is already chosen stays chosen even when the server no longer lists it.</summary>
+    public void SetModels(IReadOnlyList<string> models)
+    {
+        _models = models;
+        var current = Read();
+        Load(current.All, id => current.OwnChoiceFor(id));
+    }
+
+    /// <summary>Puts a stored choice on screen. Nothing is raised: this is the screen being filled, not somebody choosing.</summary>
+    public void Load(SmartKindChoice? all, Func<string, SmartKindChoice?> own)
+    {
+        _filling = true;
+        try
+        {
+            Fill(_allModel, NotSet, all is { IsSet: true } ? all.Model : null);
+            FillLevels(_allEffort, all is { IsSet: true } ? all.Effort : null);
+
+            foreach (var kind in SmartKinds.All)
+            {
+                var choice = own(kind.Id);
+                var (model, effort) = _own[kind.Id];
+                Fill(model, SameAsAll, choice is { IsSet: true } ? choice.Model : null);
+                FillLevels(effort, choice is { IsSet: true } ? choice.Effort : null);
+            }
+        }
+        finally
+        {
+            _filling = false;
+        }
+
+        ShowEnabled();
+    }
+
+    /// <summary>What is on screen, as the settings hold it.</summary>
+    public SmartSettings Read()
+    {
+        var shown = new SmartSettings();
+        shown.All = ChoiceOf(_allModel, _allEffort);
+        foreach (var kind in SmartKinds.All)
+        {
+            var choice = ChoiceOf(_own[kind.Id].Model, _own[kind.Id].Effort);
+            if (choice.IsSet) shown.Kinds[kind.Id] = choice;
+        }
+        return shown;
+    }
+
+    /// <summary>Puts what is on screen onto <paramref name="target"/>'s choices (never its server).</summary>
+    public void WriteTo(SmartSettings target)
+    {
+        var shown = Read();
+        target.All = shown.All is { IsSet: true } ? shown.All : null;
+        target.Kinds = shown.Kinds;
+    }
+
+    private void OnPicked()
+    {
+        if (_filling) return;
+        ShowEnabled();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>A level is offered only for a model that is chosen; the tooltip says what is missing.</summary>
+    private void ShowEnabled()
+    {
+        SetLevel(_allEffort, _allModel, "Choose a model first.");
+
+        int differ = 0;
+        foreach (var (model, effort) in _own.Values)
+        {
+            SetLevel(effort, model, "This action follows All actions. Choose a model to give it its own level.");
+            if (!string.IsNullOrEmpty(Tag(model))) differ++;
+        }
+
+        _perActionHeader.Text = differ == 0 ? "Per action" : $"Per action ({differ} differ)";
+    }
+
+    private static void SetLevel(SearchPicker level, SearchPicker model, string why)
+    {
+        var chosen = !string.IsNullOrEmpty(Tag(model));
+        level.IsEnabled = chosen;
+        ToolTip.SetTip(level, chosen ? null : why);
+    }
+
+    private static SmartKindChoice ChoiceOf(SearchPicker model, SearchPicker effort) =>
+        new() { Model = Tag(model) ?? "", Effort = string.IsNullOrEmpty(Tag(effort)) ? null : Tag(effort) };
+
+    private static string? Tag(SearchPicker box) => ModSettingControls.Tag(box);
+
+    private static SearchPicker Picker() => new() { Width = 260, TextOf = item => item.ToString() ?? "" };
+
+    /// <summary>The list of a model: its first row says what « nothing » means there, then the models; a chosen model the server does not list stays.</summary>
+    private void Fill(SearchPicker box, string firstLabel, string? chosen)
+    {
+        box.Items.Clear();
+        box.Items.Add(new Choice("", firstLabel));
+        foreach (var model in _models) box.Items.Add(new Choice(model, model));
+        if (!string.IsNullOrEmpty(chosen) && !_models.Contains(chosen, StringComparer.Ordinal)) box.Items.Add(new Choice(chosen, chosen));
+        ModSettingControls.Select(box, chosen ?? "");
+    }
+
+    private static void FillLevels(SearchPicker box, string? chosen)
+    {
+        box.Items.Clear();
+        foreach (var level in Levels) box.Items.Add(level);
+        ModSettingControls.Select(box, chosen ?? "");
+    }
+
+    private static Control Labelled(string label, Control control) => new StackPanel
+    {
+        Spacing = 2,
+        Children =
+        {
+            new TextBlock { Text = label, FontSize = 10, FontWeight = FontWeight.SemiBold, Foreground = Brush("TextMuted") },
+            control,
+        },
+    };
+}

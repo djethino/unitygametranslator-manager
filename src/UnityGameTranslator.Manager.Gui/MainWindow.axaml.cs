@@ -251,6 +251,7 @@ public partial class MainWindow : Window
         RescanButton.Click += async (_, _) => await ScanAsync();
         FoldersButton.Click += async (_, _) => await OpenFoldersAsync();
         SettingsButton.Click += async (_, _) => await OpenSettingsAsync();
+        SmartDefaultsButton.Click += async (_, _) => await OpenSmartDefaultsAsync();
         ModelTestButton.Click += async (_, _) => await OpenModelTestAsync();
         ToolSettingsButton.Click += async (_, _) => await OpenToolSettingsAsync();
         AboutButton.Click += async (_, _) => await new AboutWindow().ShowDialog(this);
@@ -1149,6 +1150,16 @@ public partial class MainWindow : Window
 
         SyncLanguageBox();
         await RepublishAsync();
+    }
+
+    /// <summary>
+    /// Opens Smart defaults: what the Manager asks an AI outside the game. Global, beside Mod defaults, and not the same question.
+    /// Nothing is redrawn afterwards: no card on the main window shows these settings yet.
+    /// </summary>
+    private async Task OpenSmartDefaultsAsync()
+    {
+        var window = new SmartDefaultsWindow(_platform, _settings, _aiServers);
+        await window.ShowDialog(this);
     }
 
     /// <summary>

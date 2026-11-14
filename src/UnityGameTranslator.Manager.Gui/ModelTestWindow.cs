@@ -480,31 +480,12 @@ public sealed partial class ModelTestWindow : Window
             return;
         }
 
-        Ui.Say(_status, $"Asking {url}...");
         _model.Items.Clear();
         UpdateTestButton();
-        _gear.IsVisible = true;
 
-        IReadOnlyList<string>? models;
-        try
-        {
-            models = await _probe.ListModelsAsync(url, _apiKey.Text?.Trim());
-        }
-        finally
-        {
-            _gear.IsVisible = false;
-        }
-
-        if (models is null)
-        {
-            Ui.Say(_status,
-                asked
-                    ? $"No answer from {url}. Check the address, and the key if this is an online "
-                      + "provider: a rejected key looks exactly like a wrong address."
-                    : $"{url} did not answer. It may not be running.",
-                asked ? Tone.Error : Tone.Warning);
-            return;
-        }
+        // The asking and the way a refusal is said are shared with Smart defaults (ModelListing).
+        var models = await new ModelListing(_probe, _status, _gear).ReadAsync(url, _apiKey.Text?.Trim(), asked);
+        if (models is null) return;
 
         ShowModels(models, preferred);
     }

@@ -125,6 +125,10 @@ internal static class Program
         ExtractionQuestionsChecks.Routing();
         ExtractionQuestionsChecks.Objects();
         ExtractionQuestionsChecks.Families();
+        ExtractionStepsChecks.Transforms();
+        ExtractionStepsChecks.Shaping();
+        ExtractionStepsChecks.Holes();
+        ExtractionStepsChecks.Selection();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

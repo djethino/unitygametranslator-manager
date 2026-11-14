@@ -121,6 +121,11 @@ internal static class ExtractionQuestionsChecks
         }
         finally { Directory.Delete(folder, true); }
 
+                // a mark belongs to the script of the letter it follows: Devanagari vowel signs are Devanagari, an accent is Latin
+        string devanagari = "ab " + "\u0915\u0940\u0924\u093F";   // क ी त ि: two consonants, two vowel signs
+        string accented = "e\u0301e\u0301e\u0301 \u4E16";
+        Program.Check(TextScripts.Main(devanagari) == "Deva" && TextScripts.Main("\u0915\u0940") == "Deva" && TextScripts.Main(accented) == "Latn" && TextScripts.Main("\u0301") is null,
+            "a combining mark counts for the script of the letter it follows: a text of consonants and vowel signs is mostly Devanagari, not a tie with two Latin letters", TextScripts.Main(devanagari) ?? "(none)");
         Program.Check(TextScripts.Main("Hello world 世界") == "Latn" && TextScripts.Main("世界你好 ab") == "Hani" && TextScripts.Main("123 !?") is null,
             "the script of a text is the one most of its letters are in; none when it has no letter", "");
     }

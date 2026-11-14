@@ -4,8 +4,10 @@ using UnityGameTranslator.Manager.Core.GameFiles;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
 
-/// <summary>A family of containers a model named, with its answer to the closed question (yes, no, unsure).</summary>
-public sealed record RecordedFamily(string Name, IReadOnlyList<string> Members, string Holds);
+/// <summary>A family of containers a model named, with its answer to the closed question (yes, no, unsure) and the words it gave.</summary>
+/// <param name="Parts">The families a merge joined, each kept whole: a container is described by ITS family, not by the joined words.</param>
+public sealed record RecordedFamily(string Name, IReadOnlyList<string> Members, string Holds, string How = "", string Where = "", string WhatTells = "",
+                                    IReadOnlyList<RecordedFamily>? Parts = null);
 
 /// <summary>The families a model gave, recorded (`hypotheses.json`): read, never changed.</summary>
 public static class RecordedFamilies
@@ -14,10 +16,15 @@ public static class RecordedFamilies
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var doc = JsonDocument.Parse(stream);
-        return doc.RootElement.EnumerateArray().Select(f => new RecordedFamily(
-            f.GetProperty("name").GetString() ?? "",
-            f.GetProperty("members").EnumerateArray().Select(m => m.GetString() ?? "").ToList(),
-            f.GetProperty("holds_source_language_player_text").GetString() ?? "")).ToList();
+        return doc.RootElement.EnumerateArray().Select(One).ToList();
+    }
+
+    private static RecordedFamily One(JsonElement f)
+    {
+        string Text(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        return new RecordedFamily(Text("name"), f.GetProperty("members").EnumerateArray().Select(m => m.GetString() ?? "").ToList(),
+            Text("holds_source_language_player_text"), Text("how_it_stores_texts"), Text("where"), Text("what_tells_it"),
+            f.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array ? parts.EnumerateArray().Select(One).ToList() : null);
     }
 }
 
@@ -49,7 +56,7 @@ public sealed record RoutingReplay(int Units, int DistinctQuestions, IReadOnlyDi
 /// program asks them, looked up in the record, and one that is not there stops the step and is shown whole, with the nearest
 /// recorded one and where the two first differ. Nothing is sent to any model.
 /// </summary>
-public static class ExtractionReplay
+public static partial class ExtractionReplay
 {
     /// <summary>The code assemblies, each asked alone: does it hold text a player reads in the source language?</summary>
     public static CodeReplay Code(HypothesesQuestion.Containers containers, string sourceLanguage, int contextTokens,

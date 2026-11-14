@@ -138,6 +138,9 @@ public static class RecordedAnswers
     /// <summary>Questions whose answer is yes or no (`code-holds.byquestion.json`, `route-language.byquestion.json`).</summary>
     public static RecordedAnswers<bool> ReadFlags(string path) => Read(path, e => e.GetBoolean());
 
+    /// <summary>Questions whose answer is the model's reply, as text (`selection-cache.json`, `shaping-cache.json`, `holes-cache-units.json`).</summary>
+    public static RecordedAnswers<string> ReadReplies(string path) => Read(path, e => e.GetString() ?? "");
+
     /// <summary>Questions asked two or three times, each answer kept (`route-three.byquestion.json`).</summary>
     public static RecordedAnswers<IReadOnlyList<string>> ReadAnswers(string path) =>
         Read<IReadOnlyList<string>>(path, e => e.EnumerateArray().Select(a => a.GetString() ?? "").ToList());

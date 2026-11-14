@@ -170,6 +170,7 @@ internal static class Program
         Run("TextHoldsChecks.Edges", TextHoldsChecks.Edges);
         Run("WordSequenceChecks.SameAsTheRegularExpression", WordSequenceChecks.SameAsTheRegularExpression);
         Run("WordSequenceChecks.WordsAsLetters", WordSequenceChecks.WordsAsLetters);
+        Run("WordSequenceChecks.TagNames", WordSequenceChecks.TagNames);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

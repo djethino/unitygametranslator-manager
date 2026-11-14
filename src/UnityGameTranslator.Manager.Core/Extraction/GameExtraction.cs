@@ -15,7 +15,6 @@ public sealed class GameKeys
 {
     private const char FormatMark = HolesQuestion.FormatMark;   // a private-use mark BEFORE a format's hole, taken out when the numbers are lifted
 
-    private static readonly Regex TagName = new(@"^</?([A-Za-z][\w-]*)(?=[>=\s])", RegexOptions.Compiled);
     private static readonly Regex FormatHole = new(@"\{[0-9]+(?:[:,][^}]*)?\}", RegexOptions.Compiled);
 
     private readonly List<string> _tokens;
@@ -62,15 +61,15 @@ public sealed class GameKeys
     {
         if (_markup.Count == 0) return text;
         var skip = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in _markup.Select(p => TagName.Match(p.From)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct())
+        foreach (var name in _markup.Select(p => TextChars.TagNameOf(p.From)).Where(n => n is not null).Select(n => n!).Distinct())
         {
             string t = text;
             foreach (var (from, to) in _markup)
-                if (TagName.Match(from) is { Success: true } m && m.Groups[1].Value == name) t = t.Replace(from, to);
-            if (Regex.IsMatch(t, "</?" + Regex.Escape(name) + @"(?=[>=\s])")) skip.Add(name);
+                if (TextChars.TagNameOf(from) == name) t = t.Replace(from, to);
+            if (TextChars.HoldsTag(t, name)) skip.Add(name);
         }
         foreach (var (from, to) in _markup)
-            if (!(TagName.Match(from) is { Success: true } m && skip.Contains(m.Groups[1].Value))) text = text.Replace(from, to);
+            if (!(TextChars.TagNameOf(from) is { } n && skip.Contains(n))) text = text.Replace(from, to);
         return text;
     }
 

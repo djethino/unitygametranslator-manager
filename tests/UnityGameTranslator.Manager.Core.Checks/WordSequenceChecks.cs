@@ -97,4 +97,25 @@ internal static class WordSequenceChecks
         Program.Check(TextChars.Words("a 𠀀𠀁 b", 2).Count == 1 && TextChars.Words("éx ́y", 2).Select(w => w.Value).SequenceEqual(new[] { "éx" }),
             "a letter outside the first plane is a letter, a mark with no letter before it begins no word", "");
     }
+
+    public static void TagNames()
+    {
+        Program.Section("Tag names: the answer of the regular expressions they replace, on random texts");
+        var r = new Random(20261116);
+        string[] pieces = { "<", "</", "<", ">", "=", " ", "\t", "　", "a", "B", "color", "size", "é", "炎", "_", "-", "3", "‿", "̀", "\n" };
+        var tag = new Regex(@"^</?([A-Za-z][\w-]*)(?=[>=\s])");
+        int differences = 0;
+        string first = "";
+        for (int n = 0; n < 8000; n++)
+        {
+            string text = string.Concat(Enumerable.Range(0, r.Next(1, 9)).Select(_ => pieces[r.Next(pieces.Length)]));
+            var m = tag.Match(text);
+            if ((m.Success ? m.Groups[1].Value : null) != TextChars.TagNameOf(text)) { differences++; if (first == "") first = "name of «" + text + "»"; }
+            foreach (var name in new[] { "color", "a", "size" })
+                if (Regex.IsMatch(text, "</?" + name + @"(?=[>=\s])") != TextChars.HoldsTag(text, name)) { differences++; if (first == "") first = name + " in «" + text + "»"; }
+        }
+
+        Program.Check(differences == 0, "8000 random texts, the name of a tag and whether a text holds one: no difference", differences == 0 ? "" : first);
+        Program.Check(TextChars.TagNameOf("<a\u0903b>") == "a\u0903b", "a spacing mark is part of a name (the regular expression's class stopped at it)", "");
+    }
 }

@@ -71,6 +71,33 @@ public static class TextChars
         return found;
     }
 
+    /// <summary>
+    /// The name of the tag a text IS the start of: `<` or `</`, an ASCII letter, then letters, marks, decimal digits, joining punctuation or a hyphen (the project's Unicode), followed by `>`, `=`
+    /// or a space; null for anything else.
+    /// </summary>
+    public static string? TagNameOf(string text)
+    {
+        int at = text.StartsWith("</", StringComparison.Ordinal) ? 2 : text.StartsWith("<", StringComparison.Ordinal) ? 1 : -1;
+        if (at < 0 || at >= text.Length || !(text[at] is >= 'A' and <= 'Z' or >= 'a' and <= 'z')) return null;
+        int end = at + 1;
+        while (end < text.Length && (text[end] == '-' || WordSequence.WordAt(text, end) > 0)) end += text[end] == '-' ? 1 : WordSequence.WordAt(text, end);
+        return end < text.Length && (text[end] is '>' or '=' || KeyChars.IsSpace(text[end])) ? text.Substring(at, end - at) : null;
+    }
+
+    /// <summary>Whether a text holds a tag of this name, opening or closing: `<name` or `</name`, then `>`, `=` or a space.</summary>
+    public static bool HoldsTag(string text, string name)
+    {
+        for (int at = text.IndexOf('<'); at >= 0; at = text.IndexOf('<', at + 1))
+        {
+            int from = at + 1 < text.Length && text[at + 1] == '/' ? at + 2 : at + 1;
+            if (string.CompareOrdinal(text, from, name, 0, name.Length) != 0 || from + name.Length > text.Length) continue;
+            int end = from + name.Length;
+            if (end < text.Length && (text[end] is '>' or '=' || KeyChars.IsSpace(text[end]))) return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Whether a text is nothing but white space and control characters (Cc), tags aside: a layout, no text.</summary>
     public static bool IsLayout(string text)
     {

@@ -150,6 +150,7 @@ public sealed record VariableReading(IReadOnlyList<string> PlayerFilledFields, I
 /// </summary>
 public static class GameVariables
 {
+
     private static readonly Regex InputText = new(@"(UnityEngine\.UI\.InputField|TMPro\.TMP_InputField)(\.m_Text|::get_text)", RegexOptions.Compiled);
 
     /// <summary>The fields the player fills, each with the method that writes it and how.</summary>
@@ -166,7 +167,7 @@ public static class GameVariables
                 string value = at < 0 ? origin : origin.Substring(0, at), method = at < 0 ? "?" : origin.Substring(at + 8);
                 if (InputText.IsMatch(value)) { filled[field] = $"{value} in {method}"; break; }
                 // a text operation of the same method on a field's text: one of its text arguments, in that method, is one
-                var op = Regex.Match(value, @"^return of (System\.String::\w+)");
+                var op = CodeNamePatterns.ReturnOfStringOp.Match(value);
                 if (!op.Success) continue;
                 foreach (var (argument, by) in facts.PassedFrom)
                 {
@@ -188,23 +189,23 @@ public static class GameVariables
     public static (string Root, List<string> Path, string? Field)? PathOf(CodeFacts facts, string origin)
     {
         origin = origin.TrimSpaces();
-        var st = Regex.Match(origin, @"^static ([\w.`/+]+)\.(\w+)$");
+        var st = CodeNamePatterns.StaticField.Match(origin);
         if (st.Success) return (st.Groups[1].Value, new List<string> { st.Groups[2].Value }, $"{st.Groups[1].Value}.{st.Groups[2].Value}");
-        var field = Regex.Match(origin, @"^([\w.`/+]+)\.(\w+) of \((.*)\)$");
+        var field = CodeNamePatterns.FieldOf.Match(origin);
         if (field.Success)
         {
             if (PathOf(facts, field.Groups[3].Value) is not { } inner) return null;
             inner.Path.Add(field.Groups[2].Value);
             return (inner.Root, inner.Path, $"{field.Groups[1].Value}.{field.Groups[2].Value}");
         }
-        var call = Regex.Match(origin, @"^return of ([\w.`/+]+)::(\w+)\(\) of \((.*)\)$");
+        var call = CodeNamePatterns.CallOf.Match(origin);
         if (call.Success)
         {
             if (PathOf(facts, call.Groups[3].Value) is not { } inner) return null;
             // what the method gives back: a field of the object it is called on — that field, named
             string method = $"{call.Groups[1].Value}::{call.Groups[2].Value}";
             if (facts.Returns.TryGetValue(method, out var gives) && gives.Count == 1
-                && Regex.Match(gives.Keys.First(), $@"^([\w.`/+]+)\.(\w+) of \(this {Regex.Escape(call.Groups[1].Value)}\)$") is { Success: true } own)
+                && CodeNamePatterns.FieldOfThis.Match(gives.Keys.First()) is { Success: true } own && own.Groups[3].Value == call.Groups[1].Value)
             {
                 inner.Path.Add(own.Groups[2].Value);
                 return (inner.Root, inner.Path, $"{own.Groups[1].Value}.{own.Groups[2].Value}");
@@ -244,7 +245,7 @@ public static class GameVariables
         // The same fact through the other ways a game puts a value into a text it shows: an argument of a text component's setter, of
         // String.Format / Concat, or the new text of a Replace — never an input field's own setter (the player's typing shown back to them).
         lines.Add("other ways into a shown text:");
-        var into = new Regex(@"^argument ""(\w+)"" of (TMPro\.TMP_Text::set_text|UnityEngine\.UI\.Text::set_text|System\.String::Format|System\.String::Concat|System\.String::Replace)$");
+        var into = CodeNamePatterns.ArgumentInto;
         foreach (var (argument, by) in facts.PassedFrom)
         {
             if (!into.IsMatch(argument)) continue;

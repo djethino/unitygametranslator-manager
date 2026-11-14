@@ -6,8 +6,10 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 
 /// <summary>A family of containers a model named, with its answer to the closed question (yes, no, unsure) and the words it gave.</summary>
 /// <param name="Parts">The families a merge joined, each kept whole: a container is described by ITS family, not by the joined words.</param>
+/// <param name="Confirm">What would confirm the description if one looked closer (`what_would_confirm`).</param>
+/// <param name="MergedFrom">How many families a merge joined into this one; zero for a family no merge touched.</param>
 public sealed record RecordedFamily(string Name, IReadOnlyList<string> Members, string Holds, string How = "", string Where = "", string WhatTells = "",
-                                    IReadOnlyList<RecordedFamily>? Parts = null);
+                                    IReadOnlyList<RecordedFamily>? Parts = null, string Confirm = "", int MergedFrom = 0);
 
 /// <summary>The families a model gave, recorded (`hypotheses.json`): read, never changed.</summary>
 public static class RecordedFamilies
@@ -24,7 +26,8 @@ public static class RecordedFamilies
         string Text(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         return new RecordedFamily(Text("name"), f.GetProperty("members").EnumerateArray().Select(m => m.GetString() ?? "").ToList(),
             Text("holds_source_language_player_text"), Text("how_it_stores_texts"), Text("where"), Text("what_tells_it"),
-            f.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array ? parts.EnumerateArray().Select(One).ToList() : null);
+            f.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array ? parts.EnumerateArray().Select(One).ToList() : null,
+            Text("what_would_confirm"), f.TryGetProperty("merged_from", out var from) && from.ValueKind == JsonValueKind.Number ? from.GetInt32() : 0);
     }
 }
 

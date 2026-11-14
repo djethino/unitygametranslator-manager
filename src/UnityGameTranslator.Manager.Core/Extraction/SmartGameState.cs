@@ -49,7 +49,7 @@ public sealed class SmartGameState
     public bool Started => Answers > 0 || LastReading is not null;
 
     /// <summary>The steps that ask a model, as the ledger names them: the ids of <see cref="SmartKinds"/> the chain uses today.</summary>
-    public static readonly IReadOnlyList<string> AskedSteps = new[] { "routing", "selection", "shaping", "holes", "translation", "glossary" };
+    public static readonly IReadOnlyList<string> AskedSteps = new[] { "hypotheses", "routing", "selection", "shaping", "holes", "translation", "glossary" };
 
     /// <summary>The folder a game's answers and last reading are kept in: the Manager's data folder, a name the game's folder gives and a hash that tells two apart.</summary>
     public static string Folder(IPlatform platform, string gamePath)

@@ -146,6 +146,8 @@ internal static class Program
         PassAskerChecks.Resuming();
         ColdChainAnswersChecks.Asking();
         ColdChainAnswersChecks.State();
+        FamiliesChecks.Reading();
+        FamiliesChecks.Step();
         SmartActionCasesChecks.Cases();
         StructuredAskChecks.Asking();
         SmartActionRunnerChecks.Running();

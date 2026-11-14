@@ -10,6 +10,25 @@ public sealed class AskedAnswers : IAnswers<string>
     public string Get(string question) => _asker.Ask(question);
 }
 
+/// <summary>A yes/no question asked through the same door: the model's reply is read, and a reply that is neither is no answer (never taken for a no).</summary>
+public sealed class AskedFlags : IAnswers<bool>
+{
+    private readonly PassAsker _asker;
+
+    public AskedFlags(PassAsker asker) { _asker = asker; }
+
+    public bool Get(string question)
+    {
+        string reply = _asker.Ask(question);
+        return YesNo.Of(reply) switch
+        {
+            ShapingAnswer.Yes => true,
+            ShapingAnswer.No => false,
+            _ => throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply),
+        };
+    }
+}
+
 /// <summary>
 /// The routing question's several draws, asked through the same door. The ledger holds ONE answer per question text, so each draw is a
 /// question of its own — the text, a mark, the number of the draw. Two draws are asked; a third only when the first two differ (what
@@ -113,6 +132,11 @@ public sealed class ColdChainAnswers
     private readonly Dictionary<string, PassAsker> _askers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _unanswered = new(StringComparer.Ordinal);
 
+    /// <summary>The windows' answers, the merge's and the code assemblies' — null when the families are read from a record's file instead.</summary>
+    public IAnswers<string>? Windows { get; private init; }
+    public IAnswers<string>? WindowMerge { get; private init; }
+    public IAnswers<bool>? CodeHolds { get; private init; }
+
     public IAnswers<IReadOnlyList<string>> Routing { get; private init; } = null!;
     public IAnswers<string> Selection { get; private init; } = null!;
     public IAnswers<string> Shaping { get; private init; } = null!;
@@ -155,8 +179,9 @@ public sealed class ColdChainAnswers
     /// The chain as a pass runs it: every question goes through the <see cref="PassAsker"/> of its step (the ledger first, then the guard, then
     /// the model).
     /// </summary>
-    /// <param name="asker">Gives the asker of a step — "routing", "selection", "shaping", "holes", "translation", "glossary" — once; the pass keeps it.</param>
-    public static ColdChainAnswers Asked(Func<string, PassAsker> asker)
+    /// <param name="asker">Gives the asker of a step — "hypotheses", "routing", "selection", "shaping", "holes", "translation", "glossary" — once; the pass keeps it.</param>
+    /// <param name="askFamilies">Whether the families are asked too; false reads them from the record's file (a bench that has no model for them).</param>
+    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true)
     {
         var self = new ColdChainAnswers();
         PassAsker Of(string step)
@@ -173,6 +198,9 @@ public sealed class ColdChainAnswers
 
         return new ColdChainAnswers(self)
         {
+            Windows = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
+            WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
+            CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses")) : null,
             Routing = new AskedRoutes(Of("routing")),
             Selection = new AskedAnswers(Of("selection")),
             Shaping = new AskedAnswers(Of("shaping")),

@@ -64,7 +64,7 @@ public static class ColdChain
         var record = input.Record;
         // ⚠ Answers from a record by default; given, they come from where the caller says (the one door a pass asks through) and only the families are read from files.
         var answered = input.Answers ?? ColdChainAnswers.Recorded(record);
-        if ((input.Answers is null ? record.Missing() : record.MissingFamilies()) is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
+        if ((input.Answers is null ? record.Missing() : input.Answers.Windows is null ? record.MissingFamilies() : Array.Empty<string>()) is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
         string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
             ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
 
@@ -74,8 +74,19 @@ public static class ColdChain
         steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");
 
         guard?.Check("the families");
-        var families = RecordedFamilies.Read(record.Families).ToList();
-        if (File.Exists(record.FamiliesAdded)) families.AddRange(RecordedFamilies.Read(record.FamiliesAdded));
+        List<RecordedFamily> families;
+        if (answered.Windows is null)
+        {
+            families = RecordedFamilies.Read(record.Families).ToList();
+            if (File.Exists(record.FamiliesAdded)) families.AddRange(RecordedFamilies.Read(record.FamiliesAdded));
+        }
+        else
+        {
+            var found = Families.Of(units, input.SourceLanguage, input.ContextTokens, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!);
+            families = found.Families.ToList();
+            steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
+            foreach (var note in found.Notes) steps.Add("families: " + note);
+        }
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);

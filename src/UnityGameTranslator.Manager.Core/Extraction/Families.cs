@@ -1,0 +1,143 @@
+using System.Text.Json;
+using UnityGameTranslator.Manager.Core.Extraction.Questions;
+using UnityGameTranslator.Manager.Core.GameFiles;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>What one window's answer gave: the families it named, the ids it wrote that no container has, and why it could not be read.</summary>
+public sealed record WindowReading(IReadOnlyList<RecordedFamily> Families, IReadOnlyList<string> UnknownIds, string? Unreadable);
+
+/// <summary>What the families step found, and what it could not.</summary>
+/// <param name="Families">The families, merged where the windows cut one apart, then the code assemblies each as a family of its own.</param>
+/// <param name="Notes">What went wrong without stopping the step: ids no container has, an answer that could not be read, a merge left undone — each named.</param>
+/// <param name="Missing">Questions nobody could answer; the step does not go past a window it could not read.</param>
+public sealed record FamiliesReading(IReadOnlyList<RecordedFamily> Families, IReadOnlyList<string> Notes, IReadOnlyList<QuestionNotRecorded> Missing, int Windows, int CodeAsked);
+
+/// <summary>
+/// THE FAMILIES OF A GAME'S CONTAINERS, from the model's answers: the code assemblies each asked alone, the others in windows that fit the
+/// prompt room, then the windows' families joined where they store their texts the same way. Port of the prototype's `Hypotheses.Run`.
+///
+/// 🔴 What the model writes is READ, never trusted: an id no container has is named (and the member left out), an answer that is not JSON
+/// of the schema's shape is named and its window gives no family — nothing stands in for it.
+/// </summary>
+public static class Families
+{
+    /// <summary>One window's answer, read: the families it gave, their members mapped from the short ids (`C1`) to the containers' names.</summary>
+    /// <param name="nameOf">The short id of each container of the window, as the model was shown it.</param>
+    public static WindowReading ReadWindow(string answer, IReadOnlyDictionary<string, string> nameOf)
+    {
+        var families = new List<RecordedFamily>();
+        var unknown = new List<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(answer);
+            foreach (var f in doc.RootElement.GetProperty("families").EnumerateArray())
+            {
+                string Text(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var ids = f.GetProperty("members").EnumerateArray().Select(m => (m.GetString() ?? "").Trim()).ToList();
+                unknown.AddRange(ids.Where(id => !nameOf.ContainsKey(id)).Select(id => $"{id} (in {Text("name")})"));
+                families.Add(new RecordedFamily(Text("name"), ids.Where(nameOf.ContainsKey).Select(id => nameOf[id]).ToList(), Text("holds_source_language_player_text"),
+                    Text("how_it_stores_texts"), Text("where"), Text("what_tells_it"), null, Text("what_would_confirm")));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            // the window gives no family: the answer is named whole, the way the prototype's log kept it
+            return new WindowReading(Array.Empty<RecordedFamily>(), unknown, ex.GetType().Name + ": " + ex.Message);
+        }
+
+        return new WindowReading(families, unknown, null);
+    }
+
+    /// <summary>What the merge is shown: each family under an id (`F1`), its name and how it stores its texts, cut to 220 characters.</summary>
+    public static string MergeUser(IReadOnlyList<RecordedFamily> families) =>
+        string.Join("\n", families.Select((f, i) => $"F{i + 1} | {f.Name} | {GameUnits.Clip(f.How.Replace("\n", " "), 220)}"));
+
+    /// <summary>
+    /// The families joined as the merge's groups say: a group is ONE family holding each of its parts whole; a family the merge forgot stays as
+    /// it was, after the groups. A family listed in two groups stays in the first; an id no family has is left out.
+    /// </summary>
+    public static IReadOnlyList<RecordedFamily> Merge(IReadOnlyList<RecordedFamily> families, string answer, out string? unreadable)
+    {
+        unreadable = null;
+        var byId = families.Select((f, i) => ("F" + (i + 1), f)).ToDictionary(p => p.Item1, p => p.f, StringComparer.Ordinal);
+        var result = new List<RecordedFamily>();
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var doc = JsonDocument.Parse(answer);
+            foreach (var g in doc.RootElement.GetProperty("groups").EnumerateArray())
+            {
+                var parts = g.GetProperty("ids").EnumerateArray().Select(x => x.GetString() ?? "").Where(id => byId.ContainsKey(id) && used.Add(id)).Select(id => byId[id]).ToList();
+                if (parts.Count == 0) continue;
+                string holds = parts.Any(p => p.Holds == "yes") ? "yes" : parts.Any(p => p.Holds == "unsure") ? "unsure" : "no";
+                string Joined(Func<RecordedFamily, string> of, bool skipEmpty) =>
+                    string.Join(" / ", parts.Select(of).Where(w => !skipEmpty || w.Length > 0).Distinct());
+                result.Add(new RecordedFamily(g.GetProperty("name").GetString() ?? "", parts.SelectMany(p => p.Members).Distinct().ToList(), holds,
+                    Joined(p => p.How, false), Joined(p => p.Where, true), Joined(p => p.WhatTells, true), parts, Joined(p => p.Confirm, false), parts.Count));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            unreadable = ex.GetType().Name + ": " + ex.Message;
+            return families;   // families kept as found
+        }
+
+        foreach (var (id, f) in byId) if (!used.Contains(id)) result.Add(f);
+        return result;
+    }
+
+    /// <summary>A code assembly's answer, as a family of one member.</summary>
+    public static RecordedFamily OfCode(string assembly, bool holds) =>
+        new(assembly, new[] { assembly }, holds ? "yes" : "no", "string literals of the code, by what uses them", "the uses whose texts a player reads", "what uses each text");
+
+    /// <summary>
+    /// The whole step. Code assemblies first, each alone (<paramref name="code"/>); then the other containers in windows
+    /// (<paramref name="windows"/> holds each window's answer), merged (<paramref name="merge"/>) when the windows cut some apart.
+    /// </summary>
+    public static FamiliesReading Of(IEnumerable<GameUnit> units, string sourceLanguage, int contextTokens, SceneObjects? world,
+                                     IAnswers<string> windows, IAnswers<string> merge, IAnswers<bool> code)
+    {
+        var containers = HypothesesQuestion.Of(units);
+        var notes = new List<string>();
+        var missing = new List<QuestionNotRecorded>();
+
+        // each code assembly is asked alone: grouped, they made ONE family answered yes and the whole code went to the routing
+        int room = HypothesesQuestion.Room(contextTokens);
+        var codeFamilies = new List<RecordedFamily>();
+        foreach (var (name, us) in containers.CodeByUse)
+        {
+            string question = HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts(name, us, room, null), sourceLanguage);
+            try { codeFamilies.Add(OfCode(name, code.Get(question))); }
+            catch (QuestionNotRecorded ex) { missing.Add(ex); codeFamilies.Add(OfCode(name, false)); notes.Add($"{name}: its question was not answered, it is counted as holding no text"); }
+        }
+
+        var nameOf = containers.Others.Select((g, i) => ("C" + (i + 1), g.Name)).ToDictionary(p => p.Item1, p => p.Name, StringComparer.Ordinal);
+        var shown = HypothesesQuestion.Windows(containers.Others, contextTokens, world);
+        var families = new List<RecordedFamily>();
+        foreach (var window in shown)
+        {
+            string answer;
+            try { answer = windows.Get(HypothesesQuestion.User(window)); }
+            catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add($"a window of {window.Count} containers was not answered: its containers are in no family"); continue; }
+            var read = ReadWindow(answer, nameOf);
+            if (read.UnknownIds.Count > 0) notes.Add("ids no container has: " + string.Join(", ", read.UnknownIds));
+            if (read.Unreadable is { } why) notes.Add("a window's answer could not be read: " + why);
+            families.AddRange(read.Families);
+        }
+
+        // the windows cut a family that spans them: the model says which families store their texts the same way
+        IReadOnlyList<RecordedFamily> merged = families;
+        if (shown.Count > 1 && families.Count > 1)
+        {
+            try
+            {
+                merged = Merge(families, merge.Get(MergeUser(families)), out string? unreadable);
+                if (unreadable is not null) notes.Add("the merge could not be read, the families are kept as found: " + unreadable);
+            }
+            catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add("the merge was not answered: the families are kept as found"); }
+        }
+
+        return new FamiliesReading(merged.Concat(codeFamilies).ToList(), notes, missing, shown.Count, containers.CodeByUse.Count);
+    }
+}

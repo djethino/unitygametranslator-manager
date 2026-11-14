@@ -34,6 +34,12 @@ A container may stay alone in a family of its own.
     public const string MergeInstruction =
         "You are given families of data containers found in a video game, each with how it stores its texts. Group the families that store their texts the SAME way (the same structure), even when their subjects differ. Every id belongs to exactly one group; a family can stay alone.";
 
+    /// <summary>The shape of a window's answer: the families, each with the closed question answered. As the prototype sent it.</summary>
+    public const string Schema = """{"type":"object","properties":{"families":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"members":{"type":"array","items":{"type":"string"}},"how_it_stores_texts":{"type":"string"},"holds_source_language_player_text":{"type":"string","enum":["yes","no","unsure"]},"where":{"type":"string"},"what_tells_it":{"type":"string"},"what_would_confirm":{"type":"string"}},"required":["name","members","how_it_stores_texts","holds_source_language_player_text","where","what_tells_it","what_would_confirm"]}}},"required":["families"]}""";
+
+    /// <summary>The shape of the merge's answer: groups of family ids.</summary>
+    public const string MergeSchema = """{"type":"object","properties":{"groups":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"ids":{"type":"array","items":{"type":"string"}}},"required":["name","ids"]}}},"required":["groups"]}""";
+
     /// <summary>What follows the facts of a code assembly: the one closed question it is asked alone.</summary>
     public static string CodeQuestion(string facts, string sourceLanguage) =>
         $"{facts}\n\nDoes this code hold text written in {sourceLanguage} that a player of the game reads?";

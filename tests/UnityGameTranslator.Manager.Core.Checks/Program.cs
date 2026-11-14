@@ -148,6 +148,7 @@ internal static class Program
         ColdChainAnswersChecks.State();
         FamiliesChecks.Reading();
         FamiliesChecks.Step();
+        PassModelChecks.Asking();
         SmartActionCasesChecks.Cases();
         StructuredAskChecks.Asking();
         SmartActionRunnerChecks.Running();

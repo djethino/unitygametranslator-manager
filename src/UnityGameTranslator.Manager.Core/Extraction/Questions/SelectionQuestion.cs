@@ -54,6 +54,9 @@ Use what the facts show (a list of languages next to an array, a field whose val
 texts themselves). If you give a reason, a few words.
 """;
 
+    /// <summary>The shape of the answer: for each unit the one selector chosen from the closed list. As the prototype sent it.</summary>
+    public const string Schema = """{"type":"object","properties":{"selections":{"type":"array","items":{"type":"object","properties":{"unit":{"type":"string"},"keep":{"type":"string","enum":["all","none","index","field","component"]},"component":{"type":"string"},"present":{"type":"boolean"},"array":{"type":"string"},"positions":{"type":"array","items":{"type":"integer"}},"field":{"type":"string"},"value":{"type":"string"},"why":{"type":"string"}},"required":["unit","keep"]}}},"required":["selections"]}""";
+
     /// <summary>The arrays of a path, each named by the path up to it with the earlier positions generalized.</summary>
     public static IEnumerable<(string Array, int Position)> Arrays(string path)
     {

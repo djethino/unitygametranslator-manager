@@ -94,7 +94,7 @@ public static class ColdChain
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         guard?.Check("the shown form");
-        var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping);
+        var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
         guard?.Check("the game's code");

@@ -108,7 +108,8 @@ public sealed class PrototypeModel
                 if (draw - 1 < recorded.Count) return recorded[draw - 1];
                 throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {recorded.Count} answers, draw {draw} was asked");
             case "selection": return _selection.Get(question);
-            case "shaping": return _shaping.Get(question);
+            case "shaping":
+            case "shaping-transforms": return _shaping.Get(question);
             case "holes": return _holes.Get(question);
             case "translation": return Keyed(_lines, question, "translations-cold.json");
             case "glossary": return Keyed(_glossary, question, "the glossary kept beside it");
@@ -140,6 +141,9 @@ public sealed class ColdChainAnswers
     public IAnswers<IReadOnlyList<string>> Routing { get; private init; } = null!;
     public IAnswers<string> Selection { get; private init; } = null!;
     public IAnswers<string> Shaping { get; private init; } = null!;
+
+    /// <summary>The answers to the transformations question; null when the same source answers it (a record keeps both together).</summary>
+    public IAnswers<string>? ShapingTransforms { get; private init; }
     public IAnswers<string> Holes { get; private init; } = null!;
 
     /// <summary>The translation of a text (its key), or null when there is none yet.</summary>
@@ -179,7 +183,7 @@ public sealed class ColdChainAnswers
     /// The chain as a pass runs it: every question goes through the <see cref="PassAsker"/> of its step (the ledger first, then the guard, then
     /// the model).
     /// </summary>
-    /// <param name="asker">Gives the asker of a step — "hypotheses", "routing", "selection", "shaping", "holes", "translation", "glossary" — once; the pass keeps it.</param>
+    /// <param name="asker">Gives the asker of a step (<see cref="PassSteps.All"/>) once; the pass keeps it.</param>
     /// <param name="askFamilies">Whether the families are asked too; false reads them from the record's file (a bench that has no model for them).</param>
     public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true)
     {
@@ -199,11 +203,12 @@ public sealed class ColdChainAnswers
         return new ColdChainAnswers(self)
         {
             Windows = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
-            WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
-            CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses")) : null,
+            WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses-merge")) : null,
+            CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses-code")) : null,
             Routing = new AskedRoutes(Of("routing")),
             Selection = new AskedAnswers(Of("selection")),
             Shaping = new AskedAnswers(Of("shaping")),
+            ShapingTransforms = new AskedAnswers(Of("shaping-transforms")),
             Holes = new AskedAnswers(Of("holes")),
             Translation = key => Word("translation", key),
             Glossary = id => Word("glossary", id),

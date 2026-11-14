@@ -1,0 +1,112 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.Extraction.Questions;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+/// <summary>The door of a real pass: which instruction, schema, model and level each step is asked with, what is refused before any request, and what the ledger spares. A local stand-in server, no model.</summary>
+internal static class PassModelChecks
+{
+    private sealed class Stub : HttpMessageHandler
+    {
+        public List<string> Bodies { get; } = new();
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public string Reply { get; set; } = "{\"answer\":\"all\"}";
+        public string Error { get; set; } = "";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Reply } } } }) : Error;
+            return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private static AiServerProbe ProbeOver(Stub stub) => new(new HttpClient(stub, false), _ => new HttpClient(stub, false));
+
+    private static readonly PassContext Context = new("A Game", "English", "French");
+
+    private static Func<string, SmartChoice> Chosen(SmartSettings smart) => kind => SmartResolver.For(kind, smart, null, null);
+
+    private static T Throw<T>(Func<object?> act) where T : Exception
+    {
+        try { act(); }
+        catch (T ex) { return ex; }
+        throw new InvalidOperationException("nothing was thrown");
+    }
+
+    public static void Asking()
+    {
+        Program.Section("Pass model: each step asked with its own words, model and level");
+
+        var smart = new SmartSettings
+        {
+            All = new SmartKindChoice { Model = "all-model", Effort = "low" },
+            Kinds = { ["routing"] = new SmartKindChoice { Model = "route-model", Effort = "none" } },
+        };
+        var server = new SmartServer("http://127.0.0.1:1", "the-key", SmartServerSource.Own);
+        var stub = new Stub();
+        var model = new PassModel(ProbeOver(stub), server, Chosen(smart), Context);
+
+        Program.Check(PassModel.WhyNotNow(PassSteps.All.Where(s => s.IsAskable).Select(s => s.Id), server, Chosen(smart)) is null, "a pass over the steps whose question is written, with a model chosen for each kind and a server, may start", "");
+        string? why = PassModel.WhyNotNow(new[] { "routing", "translation", "glossary" }, new SmartServer(null, null, SmartServerSource.NotSet), Chosen(new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Model = "m" } } }));
+        Program.Check(why is not null && why.Contains("No AI server", StringComparison.Ordinal) && why.Contains("Translation", StringComparison.Ordinal) && why.Contains("Glossary", StringComparison.Ordinal),
+            "what stops a pass is said before it starts, by the names a person reads: no server, the questions not written, the kinds with no model", why ?? "");
+        string? unset = PassModel.WhyNotNow(new[] { "routing", "holes" }, server, Chosen(new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Model = "m" } } }));
+        Program.Check(unset is not null && unset.Contains("Placeholders", StringComparison.Ordinal) && !unset.Contains("Language detection", StringComparison.Ordinal), "a kind with no model is named, one that has its own is not", unset ?? "");
+
+        // routing: its instruction, its schema, ITS model and level, the key of the server
+        var answer = model.Ask("routing", "How many of these texts are written in English?");
+        using var sent = JsonDocument.Parse(stub.Bodies[0]);
+        var root = sent.RootElement;
+        Program.Check(answer == "{\"answer\":\"all\"}" && root.GetProperty("model").GetString() == "route-model" && root.GetProperty("reasoning_effort").GetString() == "none"
+                      && root.GetProperty("messages")[0].GetProperty("content").GetString() == RoutingInstruction.Of("A Game", "English", "French")
+                      && root.GetProperty("messages")[1].GetProperty("content").GetString() == "How many of these texts are written in English?",
+            "a step is asked with its own instruction and the model and level chosen for ITS kind", root.GetProperty("model").GetString() ?? "");
+        Program.Check(root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties").GetProperty("answer").GetProperty("enum").GetArrayLength() == 3,
+            "and the schema of that step's answer", "");
+
+        // every other kind takes All actions, and the two shaping questions have two schemas under one instruction
+        model.Ask("shaping-transforms", "q");
+        using var second = JsonDocument.Parse(stub.Bodies[1]);
+        Program.Check(second.RootElement.GetProperty("model").GetString() == "all-model" && second.RootElement.GetProperty("reasoning_effort").GetString() == "low"
+                      && second.RootElement.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties").TryGetProperty("transforms", out _),
+            "a kind with no choice of its own takes All actions; the transformations are asked under their own schema", "");
+        Program.Check(PassSteps.RuleOf(PassSteps.Of("shaping")!, Context) != PassSteps.RuleOf(PassSteps.Of("shaping-transforms")!, Context)
+                      && PassSteps.RuleOf(PassSteps.Of("routing")!, Context) != PassSteps.RuleOf(PassSteps.Of("routing")!, Context with { SourceLanguage = "Korean" }),
+            "a step's fingerprint changes with its schema and with the words of its instruction, so another question never reads an old answer", "");
+
+        // before any request: a kind with no model, a step whose question is not written
+        var noModel = new Stub();
+        var bare = new PassModel(ProbeOver(noModel), server, Chosen(new SmartSettings()), Context);
+        var refused = Throw<PassRefused>(() => bare.Ask("holes", "q"));
+        var unwritten = Throw<PassRefused>(() => model.Ask("translation", "Hello"));
+        Program.Check(noModel.Bodies.Count == 0 && refused.Reason.Contains("Placeholders", StringComparison.Ordinal) && stub.Bodies.Count == 2 && unwritten.Reason.Contains("not written", StringComparison.Ordinal),
+            "a kind with no model, or a step whose question is not written, refuses BEFORE any request", refused.Reason);
+
+        // a server that does not take the schema ends the pass, named; nothing is recorded; the ledger spares the questions it holds
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-passmodel-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var ledger = new QuestionLedger(folder);
+            var ok = new Stub { Reply = "{\"answer\":\"some\"}" };
+            var door = new PassModel(ProbeOver(ok), server, Chosen(smart), Context);
+            var asker = door.Askers(ledger, 1, null)("routing");
+            Program.Check(asker.Ask("q1") == "{\"answer\":\"some\"}" && asker.Ask("q1") == "{\"answer\":\"some\"}" && ok.Bodies.Count == 1 && asker.Asked == 1 && asker.Reused == 1,
+                "through the ledger, a question is asked once; the second time it is read", $"requests {ok.Bodies.Count}");
+            var stored = ledger.Read("routing", out _).Single();
+            Program.Check(stored.Model == "route-model" && stored.Effort == "none" && stored.Rule == door.RuleOf("routing"), "the ledger names the model, the level and the fingerprint the answer came from", $"{stored.Model} {stored.Effort}");
+
+            var strict = new Stub { Status = HttpStatusCode.BadRequest, Error = "{\"error\":{\"message\":\"Unsupported parameter: response_format\"}}" };
+            var refusing = new PassModel(ProbeOver(strict), server, Chosen(smart), Context).Askers(ledger, 2, null)("holes");
+            var said = Throw<PassRefused>(() => refusing.Ask("a holes question"));
+            Program.Check(said.Reason.Contains("response_format", StringComparison.Ordinal) && strict.Bodies.Count == 1 && ledger.Read("holes", out _).Count == 0,
+                "a server that does not take the schema ends the pass with its own words after ONE request, and nothing is recorded for it", said.Reason);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+}

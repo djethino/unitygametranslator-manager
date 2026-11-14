@@ -10,7 +10,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Step">The step's name in the ledger — the id of its <see cref="SmartKind"/>.</param>
 /// <param name="Answers">The answers kept, every model and every pass counted: what « delete » would remove.</param>
 /// <param name="Unreadable">Lines of the step's file that could not be read, each named — never dropped.</param>
-public sealed record SmartStepState(string Step, string Label, int Answers, int Questions, long Bytes, int LastPass, IReadOnlyList<string> Unreadable, string? Found);
+public sealed record SmartStepState(string Step, string Kind, string Label, int Answers, int Questions, long Bytes, int LastPass, IReadOnlyList<string> Unreadable, string? Found);
 
 /// <summary>The last time the game's files were read: when, and what each step of the chain said (<see cref="ColdChainResult.Steps"/>).</summary>
 public sealed record SmartReading(DateTimeOffset At, IReadOnlyList<string> Lines);
@@ -49,7 +49,7 @@ public sealed class SmartGameState
     public bool Started => Answers > 0 || LastReading is not null;
 
     /// <summary>The steps that ask a model, as the ledger names them: the ids of <see cref="SmartKinds"/> the chain uses today.</summary>
-    public static readonly IReadOnlyList<string> AskedSteps = new[] { "hypotheses", "routing", "selection", "shaping", "holes", "translation", "glossary" };
+    public static readonly IReadOnlyList<string> AskedSteps = PassSteps.All.Select(s => s.Id).ToList();
 
     /// <summary>The folder a game's answers and last reading are kept in: the Manager's data folder, a name the game's folder gives and a hash that tells two apart.</summary>
     public static string Folder(IPlatform platform, string gamePath)
@@ -71,8 +71,11 @@ public sealed class SmartGameState
             var entries = ledger.Read(step, out var unreadable);
             string path = ledger.PathOf(step);
             long bytes = File.Exists(path) ? new FileInfo(path).Length : 0;
-            string? found = reading?.Lines.FirstOrDefault(l => l.StartsWith(step + ":", StringComparison.Ordinal));
-            steps.Add(new SmartStepState(step, SmartKinds.Of(step)?.Label ?? step, entries.Count, entries.Select(e => e.Question).Distinct(StringComparer.Ordinal).Count(), bytes,
+            string kind = PassSteps.Of(step)?.Kind ?? step;
+            // the chain's lines are named by what they found: the families' line is « families », the others by their kind
+            string lineName = kind == "hypotheses" ? "families" : kind;
+            string? found = reading?.Lines.FirstOrDefault(l => l.StartsWith(lineName + ":", StringComparison.Ordinal));
+            steps.Add(new SmartStepState(step, kind, SmartKinds.Of(kind)?.Label ?? step, entries.Count, entries.Select(e => e.Question).Distinct(StringComparer.Ordinal).Count(), bytes,
                 entries.Select(e => e.Pass).DefaultIfEmpty(0).Max(), unreadable, found));
         }
 

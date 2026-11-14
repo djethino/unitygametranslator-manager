@@ -106,14 +106,16 @@ public static partial class ExtractionReplay
     /// Every kept unit as the player sees it: the stored form stays, and a shown form is ADDED beside it when the model's recorded
     /// transforms run and write nothing the game does not store. A text whose escapes are written out is also kept decoded.
     /// </summary>
-    public static ShapingReplay Shape(IReadOnlyList<GameUnit> kept, IAnswers<string> record)
+    /// <param name="hiddenAnswers">Answers the closed question « anything the player would not see? ».</param>
+    /// <param name="transformAnswers">Answers the question that asks for the transformations (another instruction, another schema); the same source as <paramref name="hiddenAnswers"/> when none is given — a record keeps both.</param>
+    public static ShapingReplay Shape(IReadOnlyList<GameUnit> kept, IAnswers<string> hiddenAnswers, IAnswers<string>? transformAnswers = null)
     {
         var result = new List<GameUnit>();
         var missing = new List<QuestionNotRecorded>();
         var log = new StringBuilder();
         int asked = 0, hidden = 0, retried = 0, accepted = 0, inventedRefused = 0;
 
-        string? Reply(string question)
+        string? Reply(IAnswers<string> record, string question)
         {
             try { return record.Get(question); }
             catch (QuestionNotRecorded ex) { missing.Add(ex); return null; }
@@ -128,7 +130,7 @@ public static partial class ExtractionReplay
         {
             string facts = ShapingQuestion.Facts(u);
             asked++;
-            bool hasHidden = Yes(Reply(ShapingQuestion.HiddenPartsQuestion(facts)));
+            bool hasHidden = Yes(Reply(hiddenAnswers, ShapingQuestion.HiddenPartsQuestion(facts)));
             log.Append($"=== {u.Id}\n{facts}hidden parts: {(hasHidden ? "yes" : "no")}\n");
             // The stored form stays, whatever follows: the shown form is ADDED beside it, never in its place.
             result.Add(u);
@@ -139,7 +141,7 @@ public static partial class ExtractionReplay
             // A second attempt only when the first cannot run (unreadable, or a pattern that fails) or writes text the game does not store.
             for (int attempt = 1; attempt <= 2 && ts == null; attempt++)
             {
-                string? reply = Reply(ask);
+                string? reply = Reply(transformAnswers ?? hiddenAnswers, ask);
                 if (reply is null) break;
                 var cand = TextTransforms.Read(reply, out string? problem);
                 if (cand == null) { log.Append($"attempt {attempt}: unreadable transforms ({problem})\n"); continue; }

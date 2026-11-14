@@ -40,6 +40,9 @@ A container may stay alone in a family of its own.
     /// <summary>The shape of the merge's answer: groups of family ids.</summary>
     public const string MergeSchema = """{"type":"object","properties":{"groups":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"ids":{"type":"array","items":{"type":"string"}}},"required":["name","ids"]}}},"required":["groups"]}""";
 
+    /// <summary>What the model is told before a code assembly's closed question (yes or no).</summary>
+    public const string CodeInstruction = "You are shown samples of texts taken from the files of a video game. Answer only yes or no.";
+
     /// <summary>What follows the facts of a code assembly: the one closed question it is asked alone.</summary>
     public static string CodeQuestion(string facts, string sourceLanguage) =>
         $"{facts}\n\nDoes this code hold text written in {sourceLanguage} that a player of the game reads?";

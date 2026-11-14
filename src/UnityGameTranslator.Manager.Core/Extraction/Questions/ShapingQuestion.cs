@@ -18,6 +18,9 @@ namespace UnityGameTranslator.Manager.Core.Extraction.Questions;
 public static class ShapingQuestion
 {
     /// <summary>The shape the answer to the first question must take, asked of the server as a schema: yes or no.</summary>
+    /// <summary>The shape of the transformations' answer: a list of steps from a closed vocabulary. As the prototype sent it.</summary>
+    public const string TransformsSchema = """{"type":"object","properties":{"transforms":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["regex_replace","drop_if_matches","split","trim","unescape"]},"pattern":{"type":"string"},"with":{"type":"string"}},"required":["op"]}}},"required":["transforms"]}""";
+
     public const string YesNoSchema = """{"type":"object","properties":{"answer":{"type":"string","enum":["yes","no"]}},"required":["answer"]}""";
 
     /// <summary>What the model is told before either question.</summary>

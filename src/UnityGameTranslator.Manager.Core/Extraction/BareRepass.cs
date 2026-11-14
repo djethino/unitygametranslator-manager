@@ -27,7 +27,7 @@ public static class BareRepass
     public static string? Answer(BareTerms bare, string key, string? entryNote, string? given, string? previous, string targetLanguage, Func<string, string, string?> ask, out bool asked)
     {
         asked = false;
-        if (given is null || given.Trim() == key.Trim()) return given;
+        if (given is null || given.TrimSpaces() == key.TrimSpaces()) return given;
         var missing = bare.Missing(key, given);
         if (missing.Count == 0) return given;
         string note = (entryNote is null ? "" : entryNote + "\n") + bare.Note(missing, targetLanguage);
@@ -62,7 +62,7 @@ public static class BareRepass
         foreach (var key in keys)
         {
             if (isDerived(key) || !lines.TryGetValue(key, out var given)) continue;
-            if (given.Trim() == key.Trim() || bare.Missing(key, given).Count == 0) continue;
+            if (given.TrimSpaces() == key.TrimSpaces() || bare.Missing(key, given).Count == 0) continue;
             found++;
             string? answer = Answer(bare, key, noteOf(key), given, previous(key), targetLanguage, ask, out bool asked);
             if (asked) askedCount++;

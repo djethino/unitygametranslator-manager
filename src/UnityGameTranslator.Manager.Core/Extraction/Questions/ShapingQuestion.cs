@@ -88,7 +88,7 @@ public static class ShapingQuestion
         });
         if (tags.Count == 0) return TextTransforms.Apply(ts, text);
         var back = new Regex($"{Open}(\\d+){Close}");
-        return TextTransforms.Apply(ts, lifted).Select(t => back.Replace(t, m => tags[int.Parse(m.Groups[1].Value)]));
+        return TextTransforms.Apply(ts, lifted).Select(t => back.Replace(t, m => tags[int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)]));
     }
 
     /// <summary>The texts of a unit as shown, under its transforms; null when a pattern takes too long on them (said by the caller).</summary>

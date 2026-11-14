@@ -124,7 +124,7 @@ public sealed class PassModel
     public static string? WhyNotNow(IEnumerable<string> steps, SmartServer server, Func<string, SmartChoice> choiceOf)
     {
         var parts = new List<string>();
-        if (server.Source == SmartServerSource.NotSet || string.IsNullOrWhiteSpace(server.Url)) parts.Add("No AI server is set.");
+        if (server.Source == SmartServerSource.NotSet || Spaces.IsBlank(server.Url)) parts.Add("No AI server is set.");
 
         var unwritten = steps.Select(PassSteps.Of).Where(s => s is { IsAskable: false }).Select(s => s!.Kind).Distinct().ToList();
         if (unwritten.Count > 0) parts.Add($"The question of {string.Join(", ", unwritten.Select(k => SmartKinds.Of(k)?.Label ?? k))} is not written yet.");
@@ -167,7 +167,7 @@ public sealed class PassModel
         var spec = Known(step);
         if (!spec.IsAskable) throw new PassRefused(step, "its question is not written yet");
         var choice = Choice(step);
-        if (string.IsNullOrWhiteSpace(_server.Url)) throw new PassRefused(step, "no AI server is set");
+        if (Spaces.IsBlank(_server.Url)) throw new PassRefused(step, "no AI server is set");
 
         // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
         if (spec.Free)

@@ -1,63 +1,28 @@
 # Runtime Unicode calls still in the Manager's extraction: one line per file and kind — file TAB kind TAB count.
 # A RATCHET (tests/Shared/RuntimeUnicode.cs): the count may only go down, and this file follows it. Regenerate: dotnet run -- unicode-list runtime-unicode.baseline
-BareRepass.cs	Trim()	4
-BareTerms.cs	Trim()	4
 BareTerms.cs	regex class (d s w b)	1
 CapitalsRepass.cs	RegexOptions.IgnoreCase	1
-CapitalsRepass.cs	Trim()	4
 CapitalsRepass.cs	regex class (d s w b)	5
-CaseVariantsRepass.cs	Trim()	1
-ColdChainAnswers.cs	parse without a culture	1
-DerivedLines.cs	Trim()	2
-ExtractionReplay.Steps.cs	Trim()	1
-Families.cs	Trim()	1
-FinalMark.cs	Trim()	1
 GameExtraction.cs	regex class (d s w b)	3
-GameRecipes.cs	Trim()	2
-GameRecipes.cs	parse without a culture	4
 GameRecipes.cs	regex class (d s w b)	18
-GameTokens.cs	Trim()	2
 GameTokens.cs	regex class (d s w b)	9
 GlossaryQuestions.cs	OrdinalIgnoreCase	1
-GlossaryQuestions.cs	Trim()	2
 GlossaryQuestions.cs	regex class (d s w b)	1
 LexiconRepass.cs	OrdinalIgnoreCase	1
-LexiconRepass.cs	Trim()	1
 LexiconRepass.cs	regex class (d s w b)	1
 LexiconSplits.cs	regex class (d s w b)	1
-LineQuestion.cs	Trim()	1
-LineQuestion.cs	parse without a culture	1
 LineQuestion.cs	regex class (d s w b)	1
 MainPass.cs	OrdinalIgnoreCase	1
-MainPass.cs	Trim()	2
 MixedWordsRepass.cs	OrdinalIgnoreCase	1
-MixedWordsRepass.cs	Trim()	1
-MixedWordsRepass.cs	parse without a culture	1
 MixedWordsRepass.cs	regex class (d s w b)	1
-NameRealign.cs	Trim()	4
 PassGuard.cs	Normalize	2
-PassModel.cs	IsNullOrWhiteSpace	2
 QuestionLedger.cs	Normalize	3
-QuestionLedger.cs	parse without a culture	1
 Questions/HolesQuestion.cs	regex class (d s w b)	1
-Questions/HypothesesQuestion.cs	parse without a culture	1
-Questions/RoutingQuestion.cs	Trim()	1
 Questions/RoutingQuestion.cs	regex class (d s w b)	2
-Questions/SelectionQuestion.cs	IsNullOrWhiteSpace	1
 Questions/SelectionQuestion.cs	OrdinalIgnoreCase	3
-Questions/SelectionQuestion.cs	Trim()	1
-Questions/SelectionQuestion.cs	parse without a culture	1
 Questions/SelectionQuestion.cs	regex class (d s w b)	1
 Questions/ShapingQuestion.cs	OrdinalIgnoreCase	1
-Questions/ShapingQuestion.cs	parse without a culture	1
-RefusedLine.cs	Trim()	3
-RefusedLine.cs	parse without a culture	1
 RefusedLine.cs	regex class (d s w b)	1
-SceneObjects.cs	parse without a culture	1
-SmartPass.cs	IsNullOrWhiteSpace	3
 SmartPass.cs	OrdinalIgnoreCase	1
 SourceLeftRepass.cs	regex class (d s w b)	2
 TextHolds.cs	regex class (d s w b)	2
-TextTransforms.cs	IsNullOrWhiteSpace	1
-TextTransforms.cs	Trim()	1
-TextTransforms.cs	parse without a culture	1

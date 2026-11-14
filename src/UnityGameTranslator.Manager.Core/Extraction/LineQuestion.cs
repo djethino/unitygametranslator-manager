@@ -59,7 +59,7 @@ public static class LineQuestion
     /// <param name="tokens">Longest first (<see cref="Ordered"/>).</param>
     public static string Protect(string text, IReadOnlyList<string> tokens, out List<string?> map)
     {
-        int first = Slot.Matches(text).Select(m => int.Parse(m.Groups[1].Value) + 1).DefaultIfEmpty(0).Max();
+        int first = Slot.Matches(text).Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) + 1).DefaultIfEmpty(0).Max();
         map = Enumerable.Repeat<string?>(null, first).ToList();
         foreach (var t in tokens)
             if (text.Contains(t, StringComparison.Ordinal)) { text = text.Replace(t, $"[!STR*{map.Count}]"); map.Add(t); }
@@ -114,7 +114,7 @@ public static class LineAsker
     {
         var asking = note is null ? job : new ModelJob
         {
-            Instructions = (markers, type) => job.Instructions(markers, type).TrimEnd() + "\n" + note,
+            Instructions = (markers, type) => job.Instructions(markers, type).TrimSpacesEnd() + "\n" + note,
             Temperature = job.Temperature, Seed = job.Seed, RepairTemperature = job.RepairTemperature, RepairSeed = job.RepairSeed, Attempts = job.Attempts,
             OnAttempt = job.OnAttempt,
         };

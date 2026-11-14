@@ -61,14 +61,14 @@ public static class CaseVariantsRepass
                                                       && !(v.Answer is not null && CapitalsRepass.Fold(v.Answer) == CapitalsRepass.Fold(v.Key) && keptAsWritten > 0 && keptAsWritten >= heldBy[winner.Key])).ToList())
             {
                 string note = "The game also writes this text in other cases, translated so: "
-                    + string.Join("; ", winner.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => $"{JsonText.Quote(v.Key)} → {JsonText.Quote(v.Answer!.Trim())}"))
+                    + string.Join("; ", winner.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => $"{JsonText.Quote(v.Key)} → {JsonText.Quote(v.Answer!.TrimSpaces())}"))
                     + ". Where this text names the same thing, translate it the same way, written in the case this text is written in, as " + targetLanguage + " writes it.";
                 asked++;
                 string? now = ask(key, note);
                 // …and written in its own text's case: shown only variants in capitals, the model copied them
                 if (now is not null && CapitalsRepass.Fold(now) == winner.Key && CapitalsRepass.AllCapitals(now) == CapitalsRepass.AllCapitals(key))
                 {
-                    lines[key] = now.Trim();
+                    lines[key] = now.TrimSpaces();
                     kept++;
                 }
             }

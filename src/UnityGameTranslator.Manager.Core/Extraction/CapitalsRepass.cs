@@ -58,7 +58,7 @@ public static class CapitalsRepass
         return sb.Append(upper ? Names.Fold(rest) : Casing.Lower(rest)).ToString();
     }
 
-    internal static string Fold(string s) => Names.Fold(s.Trim().Replace('’', '\'').Replace('ʼ', '\''));
+    internal static string Fold(string s) => Names.Fold(s.TrimSpaces().Replace('’', '\'').Replace('ʼ', '\''));
 
     /// <summary>Each punctuation or symbol of a text, in order, markup aside (the hyphen and the apostrophes are no mark here).</summary>
     private static string Marks(string s) =>
@@ -112,7 +112,7 @@ public static class CapitalsRepass
         if (Fold(fromSmall) == Fold(before)) return null;
 
         // when one translation holds the other (`HORLOGE`, « TOUR DE L'HORLOGE »), a sentence writing the longer counts for the longer only
-        string b2 = before.Trim().Replace('’', '\''), n2 = fromSmall.Trim().Replace('’', '\'');
+        string b2 = before.TrimSpaces().Replace('’', '\''), n2 = fromSmall.TrimSpaces().Replace('’', '\'');
         var rBefore = WholeWords(b2);
         var rNew = WholeWords(n2);
         bool newHoldsBefore = rBefore.IsMatch(n2), beforeHoldsNew = rNew.IsMatch(b2);
@@ -125,7 +125,7 @@ public static class CapitalsRepass
     /// <summary>The answers of the other texts of the game that hold this text as whole words, in any case.</summary>
     public static IReadOnlyList<string> Citing(string key, IReadOnlyList<string> keys, Func<string, string?> line, TermSyntax? syntax = null)
     {
-        var citing = WholeWords(key.Trim(), syntax);
+        var citing = WholeWords(key.TrimSpaces(), syntax);
         return keys.Where(k => Fold(k) != Fold(key) && citing.IsMatch(k)).Select(line).Where(t => t is not null).Select(t => t!.Replace('’', '\'')).ToList();
     }
 

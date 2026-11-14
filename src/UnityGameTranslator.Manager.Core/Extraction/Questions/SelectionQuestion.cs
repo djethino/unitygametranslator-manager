@@ -61,7 +61,7 @@ texts themselves). If you give a reason, a few words.
     public static IEnumerable<(string Array, int Position)> Arrays(string path)
     {
         foreach (Match m in ArrayStep.Matches(path))
-            yield return (ArrayStep.Replace(path.Substring(0, m.Index), "[*]"), int.Parse(m.Groups[1].Value));
+            yield return (ArrayStep.Replace(path.Substring(0, m.Index), "[*]"), int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static string Clip(string t, int n) => GameUnits.Clip(t.Replace("\r", "").Replace("\n", "⏎"), n);
@@ -137,8 +137,8 @@ texts themselves). If you give a reason, a few words.
     /// </summary>
     public static bool NamesLanguage(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return false;
-        string v = value.Trim().Replace('_', '-');
+        if (Spaces.IsBlank(value)) return false;
+        string v = value.TrimSpaces().Replace('_', '-');
         string first = v.Split('-')[0];
         foreach (string name in Languages.Names())
         {

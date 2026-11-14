@@ -27,7 +27,7 @@ public static class MixedWordsRepass
     {
         attempt = 0;
         if (repass == Name) return true;
-        return repass.StartsWith(Name + ":", StringComparison.Ordinal) && int.TryParse(repass.AsSpan(Name.Length + 1), out attempt) && attempt > 0 && attempt < Attempts;
+        return repass.StartsWith(Name + ":", StringComparison.Ordinal) && int.TryParse(repass.AsSpan(Name.Length + 1), System.Globalization.CultureInfo.InvariantCulture, out attempt) && attempt > 0 && attempt < Attempts;
     }
 
     /// <summary>How an attempt is asked: the first as the job says, the next ones at the repair temperature, each with a seed of its own.</summary>
@@ -121,7 +121,7 @@ public static class MixedWordsRepass
                 if (Settled(key, given, targetScripts)) break;
             }
 
-            if (Settled(key, now, targetScripts)) { lines[key] = now!.Trim(); kept++; }
+            if (Settled(key, now, targetScripts)) { lines[key] = now!.TrimSpaces(); kept++; }
         }
 
         return new Counts(found, asked, kept, withNote);

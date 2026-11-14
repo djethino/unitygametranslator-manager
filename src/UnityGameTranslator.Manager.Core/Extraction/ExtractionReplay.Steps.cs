@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text;
 using System.Text.Json;
 using UnityGameTranslator.Manager.Core.Extraction.Questions;
@@ -63,7 +64,7 @@ public static partial class ExtractionReplay
                     using var doc = JsonDocument.Parse(answer);
                     foreach (var s in doc.RootElement.GetProperty("selections").EnumerateArray())
                     {
-                        string unit = (s.TryGetProperty("unit", out var un) && un.ValueKind == JsonValueKind.String ? un.GetString() : null)?.Trim() ?? "";
+                        string unit = (s.TryGetProperty("unit", out var un) && un.ValueKind == JsonValueKind.String ? un.GetString() : null)?.TrimSpaces() ?? "";
                         if (sid.TryGetValue(unit, out var u) && cut.Contains(u.Id) && SelectionQuestion.Apply(u, s, assets, world) is { } part && part.Texts.Count < u.Texts.Count)
                             parts.Add(part);
                     }

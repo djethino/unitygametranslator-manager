@@ -35,7 +35,7 @@ public static class RefusedLine
     {
         var labels = Placeholders.LabelsOf(sent);
         if (labels.Count == 0) return null;
-        int firstSlot = StrSlot.Matches(sent).Select(m => int.Parse(m.Groups[1].Value) + 1).DefaultIfEmpty(0).Max();
+        int firstSlot = StrSlot.Matches(sent).Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) + 1).DefaultIfEmpty(0).Max();
         var sb = new StringBuilder();
         int at = 0;
         for (int i = 0; i < labels.Count; i++)
@@ -90,7 +90,7 @@ public static class RefusedLine
         for (int i = 0; i < slot.Names.Count && filled is not null; i++)
         {
             string name = slot.Names[i];
-            string? nameAnswer = answered(name) ?? (answered(slot.Brackets[i].Open + name + slot.Brackets[i].Close) is { } bracketed ? bracketed.Trim().TrimStart(slot.Brackets[i].Open).TrimEnd(slot.Brackets[i].Close) : null);
+            string? nameAnswer = answered(name) ?? (answered(slot.Brackets[i].Open + name + slot.Brackets[i].Close) is { } bracketed ? bracketed.TrimSpaces().TrimStart(slot.Brackets[i].Open).TrimEnd(slot.Brackets[i].Close) : null);
             if (nameAnswer is null)
             {
                 var asked = LineTranslation.AskModel(name, job, send);
@@ -98,7 +98,7 @@ public static class RefusedLine
                 nameAnswer = asked.Outcome == LineOutcome.Translated ? asked.Text : asked.Outcome == LineOutcome.Declined ? name : null;
             }
 
-            filled = nameAnswer is null ? null : filled.Replace($"[!STR*{slot.FirstSlot + i}]", slot.Brackets[i].Open + nameAnswer.Trim() + slot.Brackets[i].Close);
+            filled = nameAnswer is null ? null : filled.Replace($"[!STR*{slot.FirstSlot + i}]", slot.Brackets[i].Open + nameAnswer.TrimSpaces() + slot.Brackets[i].Close);
         }
 
         return (filled, requests);
@@ -129,7 +129,7 @@ public static class RefusedLine
         {
             int end = i < seps.Count ? seps[i].Index : sent.Length;
             string part = sent.Substring(at, end - at);
-            if (part.Trim().Length > 0)
+            if (part.TrimSpaces().Length > 0)
             {
                 var a = LineTranslation.AskModel(part, job, send);
                 requests += a.Requests;

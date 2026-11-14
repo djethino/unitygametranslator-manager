@@ -131,7 +131,7 @@ public static class MainPass
 
                 var citing = CapitalsRepass.Citing(key, keys, k => lines.TryGetValue(k, out var t) ? t : null, syntax);
                 string now = CapitalsRepass.WhyNot(key, before, fromSmall, citing, out _) is null ? fromSmall! : before;
-                if (!CapitalsRepass.SameAnswer(now, before)) decided[key] = now.Trim();
+                if (!CapitalsRepass.SameAnswer(now, before)) decided[key] = now.TrimSpaces();
             }
 
             foreach (var (key, now) in decided) lines[key] = now;
@@ -164,7 +164,7 @@ public static class MainPass
                 }
 
                 string? best = Translated(side, key, now) ? now : Translated(side, key, third) ? third : null;
-                if (best is not null) lines[key] = best.Trim();
+                if (best is not null) lines[key] = best.TrimSpaces();
                 else { lines.Remove(key); noLine.Add(key); }
             }
         }

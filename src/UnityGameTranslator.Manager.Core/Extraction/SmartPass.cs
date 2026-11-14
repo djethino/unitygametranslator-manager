@@ -53,11 +53,11 @@ public static class SmartPassPlan
 
         if (new PassGuard(() => i.RunningGames, i.Estimate, i.FreeMemory, () => 0).WhyNotNow() is { } machine) refusals.Add(new SmartRefusal(machine, SmartWayOut.None));
 
-        if (string.IsNullOrWhiteSpace(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
-        else if (string.IsNullOrWhiteSpace(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
+        if (Spaces.IsBlank(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
+        else if (Spaces.IsBlank(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
         else if (string.Equals(i.From, i.Into, StringComparison.OrdinalIgnoreCase)) refusals.Add(new SmartRefusal("The game's language and the translation's are the same.", SmartWayOut.None));
 
-        if (i.Server.Source == SmartServerSource.NotSet || string.IsNullOrWhiteSpace(i.Server.Url))
+        if (i.Server.Source == SmartServerSource.NotSet || Spaces.IsBlank(i.Server.Url))
             refusals.Add(new SmartRefusal(i.Server.Source == SmartServerSource.NotSet ? "No AI server is set. Mod defaults has none yet." : "No AI server is set.", SmartWayOut.OpenModDefaults));
 
         var unset = PassSteps.All.Select(s => s.Kind).Distinct().Where(k => i.ChoiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();

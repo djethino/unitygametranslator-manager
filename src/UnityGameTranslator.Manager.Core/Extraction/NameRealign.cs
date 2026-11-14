@@ -70,9 +70,9 @@ public sealed class NameRealign
         var odd = new List<string>();
         foreach (var name in wholeNames.OrderBy(n => n, StringComparer.Ordinal))
         {
-            if (!_answers.TryGetValue(name, out var was) || was.Trim() == name) continue;
+            if (!_answers.TryGetValue(name, out var was) || was.TrimSpaces() == name) continue;
             var citing = Citing(name);
-            if (citing.Count >= 2 && Holding(citing, was.Trim()) * 2 <= citing.Count) odd.Add(name);
+            if (citing.Count >= 2 && Holding(citing, was.TrimSpaces()) * 2 <= citing.Count) odd.Add(name);
         }
 
         return odd;
@@ -101,10 +101,10 @@ public sealed class NameRealign
         var rows = new List<Row>();
         foreach (var name in odd)
         {
-            string was = _answers[name].Trim();
+            string was = _answers[name].TrimSpaces();
             var citing = Citing(name);
             var shown = Shown(citing, isDerived);
-            string? now = ask(name, Note(shown, targetLanguage))?.Trim();
+            string? now = ask(name, Note(shown, targetLanguage))?.TrimSpaces();
             int before = Holding(citing, was), after = now is null ? 0 : Holding(citing, now);
             bool take = now is not null && now != was && after > before;
             if (take) kept[name] = now!;

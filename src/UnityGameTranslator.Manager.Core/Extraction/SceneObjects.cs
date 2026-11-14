@@ -68,7 +68,7 @@ public sealed class SceneObjects
                 members.Add(v.Asset);
 
                 // its place in its file's tree, and every object above it holds it in its subtree
-                if (fileId == "0" && long.TryParse(pid, out long objectId))
+                if (fileId == "0" && long.TryParse(pid, System.Globalization.CultureInfo.InvariantCulture, out long objectId))
                 {
                     _placeOf[v.Asset] = (file, objectId);
                     var up = _parents.TryGetValue(file, out var u) ? u : null;

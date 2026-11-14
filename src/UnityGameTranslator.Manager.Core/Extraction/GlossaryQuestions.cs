@@ -103,7 +103,7 @@ public static class GlossaryQuestions
     public static string? WordOf(string? given)
     {
         if (given is null) return null;
-        string word = Asked.TermsOf(given).FirstOrDefault() ?? given.Trim().Trim(Asked.Open, Asked.Close).Trim();
+        string word = Asked.TermsOf(given).FirstOrDefault() ?? given.TrimSpaces().Trim(Asked.Open, Asked.Close).TrimSpaces();
         return word.Length > 0 ? word : null;
     }
 }

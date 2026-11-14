@@ -119,7 +119,7 @@ public static class LexiconRepass
                     if (!wasWords.Contains(s.T2) || wasWords.Contains(s.T1)) continue;
                     asked++;
                     string? now = ask(key, note);
-                    if (now is not null && Kept(was, now, s)) { lines[key] = now.Trim(); kept++; }
+                    if (now is not null && Kept(was, now, s)) { lines[key] = now.TrimSpaces(); kept++; }
                 }
             }
         }

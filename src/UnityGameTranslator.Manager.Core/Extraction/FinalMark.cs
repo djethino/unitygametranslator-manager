@@ -52,5 +52,5 @@ public static class FinalMark
         keys.Where(k => !isDerived(k) && EndsMarked(k) && line(k) is { } l && l != k && !EndsMarked(l) && !wasAskedWithANote(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
 
     /// <summary>The answer kept: the new one when it ends with a mark (trimmed), else none.</summary>
-    public static string? Kept(string? now) => now is not null && EndsMarked(now) ? now.Trim() : null;
+    public static string? Kept(string? now) => now is not null && EndsMarked(now) ? now.TrimSpaces() : null;
 }

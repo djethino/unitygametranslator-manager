@@ -41,7 +41,7 @@ public sealed class DerivedLines
     public bool IsDerived(string key) => Raw.ContainsKey(key) || Braced.ContainsKey(key) || Stored.ContainsKey(key) || Decorated.ContainsKey(key);
 
     /// <summary>What a line is when its escapes are written out: line ends as LF, the ends trimmed.</summary>
-    public static string Decoded(string key) => LineEndings.ToLf(TextTransforms.Unescape(key)).Trim();
+    public static string Decoded(string key) => LineEndings.ToLf(TextTransforms.Unescape(key)).TrimSpaces();
 
     private static string Escaped(string decoded) => decoded.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
 
@@ -71,7 +71,7 @@ public sealed class DerivedLines
             else if (Line(bare) is { } b && Line(braced) is null && KeyShape.Rebrace(b, braced) is { } r) made[braced] = r;
         }
         foreach (var (decorated, (baseKey, signs)) in Decorated.OrderBy(p => p.Key.Length))
-            if (Line(baseKey) is { } t) made[decorated] = t.TrimEnd() + signs;
+            if (Line(baseKey) is { } t) made[decorated] = t.TrimSpacesEnd() + signs;
         return made;
     }
 

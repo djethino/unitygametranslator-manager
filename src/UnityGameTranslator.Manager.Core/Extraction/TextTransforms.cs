@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -35,14 +36,14 @@ public static class TextTransforms
                 {
                     case "regex_replace": next.Add(Regex.Replace(s, t.Pattern!, t.With ?? "", RegexOptions.None, MatchBound)); break;
                     case "unescape": next.Add(Unescape(s)); break;
-                    case "trim": next.Add(s.Trim()); break;
+                    case "trim": next.Add(s.TrimSpaces()); break;
                     case "drop_if_matches": if (!Regex.IsMatch(s, t.Pattern!, RegexOptions.None, MatchBound)) next.Add(s); break;
                     case "split": next.AddRange(Regex.Split(s, t.Pattern!, RegexOptions.None, MatchBound)); break;
                 }
             }
             items = next;
         }
-        return items.Where(s => !string.IsNullOrWhiteSpace(s));
+        return items.Where(s => !Spaces.IsBlank(s));
     }
 
     /// <summary>C-style escapes written in full: \n \r \t \" \' \\ \uXXXX.</summary>
@@ -63,7 +64,7 @@ public static class TextTransforms
                 case '"': sb.Append('"'); break;
                 case '\'': sb.Append('\''); break;
                 case '\\': sb.Append('\\'); break;
-                case 'u' when i + 4 < s.Length && int.TryParse(s.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out int cp):
+                case 'u' when i + 4 < s.Length && int.TryParse(s.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int cp):
                     sb.Append((char)cp); i += 4; break;
                 default: sb.Append('\\').Append(e); break;
             }

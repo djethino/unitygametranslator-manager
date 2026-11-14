@@ -61,9 +61,9 @@ public sealed class BareTerms
         // a name's translation is established when more than half of the lines citing it hold it
         foreach (var name in wholeNames)
         {
-            if (NameAnswer(name) is not { } answer || answer.Trim() == name) continue;
+            if (NameAnswer(name) is not { } answer || answer.TrimSpaces() == name) continue;
             var citing = realign.Citing(name);
-            if (realign.Holding(citing, answer.Trim()) * 2 > citing.Count) _establishedNames.Add(name);
+            if (realign.Holding(citing, answer.TrimSpaces()) * 2 > citing.Count) _establishedNames.Add(name);
         }
 
         // the LAST word of a name, in the sentences citing the names that end with it, by the same rule
@@ -95,7 +95,7 @@ public sealed class BareTerms
 
     /// <summary>The word the glossary gives a spelling: a whole name's translation (when it differs from the name), else the term's word; null when there is none.</summary>
     public string? TermWord(string s) => _wholeNameSet.Contains(s)
-        ? (NameAnswer(s) is { } t && t.Trim() != s ? t.Trim() : null)
+        ? (NameAnswer(s) is { } t && t.TrimSpaces() != s ? t.TrimSpaces() : null)
         : _terms.TryGetValue(Casing.Lower(s)!, out var w) ? w : null;
 
     /// <summary>The pair of signs the game writes its terms between (none for a game with none).</summary>

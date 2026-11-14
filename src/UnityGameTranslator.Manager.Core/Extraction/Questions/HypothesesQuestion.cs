@@ -82,7 +82,7 @@ A container may stay alone in a family of its own.
         bool table = units.All(u => u.Id.Contains("|col", StringComparison.Ordinal));
         if (table)
             return $"{container} — table, {units.Count} columns, {texts} cells; columns with their first cells: "
-                + string.Join(", ", units.OrderBy(u => int.TryParse(u.Id.AsSpan(u.Id.LastIndexOf("|col", StringComparison.Ordinal) + 4), out int c) ? c : 0)
+                + string.Join(", ", units.OrderBy(u => int.TryParse(u.Id.AsSpan(u.Id.LastIndexOf("|col", StringComparison.Ordinal) + 4), System.Globalization.CultureInfo.InvariantCulture, out int c) ? c : 0)
                     .Select(u => $"{Name(u)} [{string.Join(" | ", u.Texts.Take(2).Select(Cell))}]"));
 
         string first = string.Join(" ⏐ ", largest.Texts.Distinct().Take(3).Select(t => GameUnits.Clip(t.Replace("\r", "").Replace("\n", "⏎"), 60)));

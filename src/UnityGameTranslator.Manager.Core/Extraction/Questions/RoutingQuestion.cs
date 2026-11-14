@@ -73,7 +73,7 @@ public static class RoutingQuestion
             sb.Append($"For comparison only: the game stores the same records in {p.Versions.Count} other file(s), in another script. They are NOT texts of this place.\n");
             foreach (int i in picked) if (OtherCopies(i) is { Length: > 0 } r) sb.Append($"- {Clip(p.Texts[i], 40)}: {r}\n");
         }
-        return sb.ToString().TrimEnd();
+        return sb.ToString().TrimSpacesEnd();
     }
 
     // ─── what a question needs from the game ────────────────────────────────────────────────────────

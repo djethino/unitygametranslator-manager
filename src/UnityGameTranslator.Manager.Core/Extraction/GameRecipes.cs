@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.RegularExpressions;
 using UnityGameTranslator.Manager.Core.GameFiles;
 
@@ -170,7 +171,7 @@ public sealed class GameRecipes
             var varying = Enumerable.Range(1, args.Count - 1)
                 .Where(p => siblings.Select(k => k.Arguments[p]).Where(a => a.StartsWith("int ", StringComparison.Ordinal)).Distinct().Count() > 1).ToList();
             if (varying.Count != 1 || !Regex.IsMatch(args[varying[0]], @"^int \d+$")) continue;
-            int column = int.Parse(args[varying[0]].Substring(4));
+            int column = int.Parse(args[varying[0]].Substring(4), System.Globalization.CultureInfo.InvariantCulture);
             string file = path.Replace('\\', '/').Split('/').Last();
             if (!columnSeen.Add($"{field}|{file}|{column}")) continue;
             var unit = _units.FirstOrDefault(u => u.Id.EndsWith($"/{file}|col{column}", StringComparison.Ordinal));
@@ -231,7 +232,7 @@ public sealed class GameRecipes
             {
                 var cols = Enumerable.Range(1, read.Count - 1).Where(k => Regex.IsMatch(read[k], @"^int \d+$")).ToList();
                 if (cols.Count != 1) continue;
-                int column = int.Parse(read[cols[0]].Substring(4));
+                int column = int.Parse(read[cols[0]].Substring(4), System.Globalization.CultureInfo.InvariantCulture);
                 unit = _units.FirstOrDefault(u => u.Id.EndsWith($"/{file}|col{column}", StringComparison.Ordinal));
                 at = $"column {column}";
             }
@@ -457,7 +458,7 @@ public sealed class GameRecipes
         // line, the extraction holds it only inside the whole format — made a text of its own, when its words are the game's text
         if (!line.Any(g => g.Text == null))
         {
-            string alone = string.Concat(line.Select(g => g.Text)).Trim();
+            string alone = string.Concat(line.Select(g => g.Text)).TrimSpaces();
             if (_frameLines && TextChars.HasLetter(alone) && line.All(g => _isKeptRaw(g.Unit!)) && !_isText(alone)) { _made.Add(alone); lines.Add($"  line of a frame made a text in {method}: {Str(alone)}"); }
             return;
         }
@@ -712,7 +713,7 @@ public sealed class GameRecipes
         {
             if (m.Index > at) result.Add(new Seg { Text = format.Substring(at, m.Index - at), Unit = format });
             at = m.Index + m.Length;
-            int i = int.Parse(m.Groups[1].Value);
+            int i = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
             if (i >= holes.Count) result.Add(new Seg { Arg = "?" });
             else
             {
@@ -754,7 +755,7 @@ public sealed class GameRecipes
         if (from < 0) return false;
         var (callee, _, args, _) = _facts.Calls[from];
         if (!callee.EndsWith("::ToString", StringComparison.Ordinal)) return false;
-        return args.Select(Literal).FirstOrDefault(l => l != null) is string format && format.Split(';')[0].TrimStart().StartsWith("+", StringComparison.Ordinal);
+        return args.Select(Literal).FirstOrDefault(l => l != null) is string format && format.Split(';')[0].TrimSpacesStart().StartsWith("+", StringComparison.Ordinal);
     }
 
     /// <summary>A number the code passes (`new System.Int32`, `int 5`, a float) or writes as text (`Int32::ToString()`).</summary>
@@ -928,7 +929,7 @@ public sealed class GameRecipes
         {
             var cut = f.Calls[from];
             // a constant too large for a string's index (a register the walk read as a number) is no bound
-            int? Bound(int k) => k < cut.Arguments.Count && Regex.Match(cut.Arguments[k], @"^int (\d+)$") is { Success: true } b && int.TryParse(b.Groups[1].Value, out int n) ? n : null;
+            int? Bound(int k) => k < cut.Arguments.Count && Regex.Match(cut.Arguments[k], @"^int (\d+)$") is { Success: true } b && int.TryParse(b.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : null;
             if (cut.Arguments.Count >= 2 && Bound(1) is int start && (cut.Arguments.Count == 2 || Bound(2) is int))
             {
                 int? length = cut.Arguments.Count > 2 ? Bound(2) : null;

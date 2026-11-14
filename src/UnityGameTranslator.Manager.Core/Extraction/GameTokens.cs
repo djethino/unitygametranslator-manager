@@ -32,7 +32,7 @@ public static class GameTokens
     /// </summary>
     public static bool StandsInSentence(string text, string token)
     {
-        string rest = text.Replace(token, "").Trim();
+        string rest = text.Replace(token, "").TrimSpaces();
         if (rest.Contains(' ')) return true;
         for (int i = 0; i < rest.Length; i += TextChars.Width(rest, i))
         {
@@ -187,7 +187,7 @@ public static class GameVariables
     /// </summary>
     public static (string Root, List<string> Path, string? Field)? PathOf(CodeFacts facts, string origin)
     {
-        origin = origin.Trim();
+        origin = origin.TrimSpaces();
         var st = Regex.Match(origin, @"^static ([\w.`/+]+)\.(\w+)$");
         if (st.Success) return (st.Groups[1].Value, new List<string> { st.Groups[2].Value }, $"{st.Groups[1].Value}.{st.Groups[2].Value}");
         var field = Regex.Match(origin, @"^([\w.`/+]+)\.(\w+) of \((.*)\)$");

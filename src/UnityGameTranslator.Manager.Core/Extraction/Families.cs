@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.Json;
 using UnityGameTranslator.Manager.Core.Extraction.Questions;
 using UnityGameTranslator.Manager.Core.GameFiles;
@@ -34,7 +35,7 @@ public static class Families
             foreach (var f in doc.RootElement.GetProperty("families").EnumerateArray())
             {
                 string Text(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                var ids = f.GetProperty("members").EnumerateArray().Select(m => (m.GetString() ?? "").Trim()).ToList();
+                var ids = f.GetProperty("members").EnumerateArray().Select(m => (m.GetString() ?? "").TrimSpaces()).ToList();
                 unknown.AddRange(ids.Where(id => !nameOf.ContainsKey(id)).Select(id => $"{id} (in {Text("name")})"));
                 families.Add(new RecordedFamily(Text("name"), ids.Where(nameOf.ContainsKey).Select(id => nameOf[id]).ToList(), Text("holds_source_language_player_text"),
                     Text("how_it_stores_texts"), Text("where"), Text("what_tells_it"), null, Text("what_would_confirm")));

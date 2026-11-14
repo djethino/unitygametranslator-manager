@@ -51,7 +51,7 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
         int at = asked.LastIndexOf(DrawMark, StringComparison.Ordinal);
         question = asked;
         number = 0;
-        if (at < 0 || !int.TryParse(asked.AsSpan(at + DrawMark.Length), out number)) return false;
+        if (at < 0 || !int.TryParse(asked.AsSpan(at + DrawMark.Length), System.Globalization.CultureInfo.InvariantCulture, out number)) return false;
         question = asked.Substring(0, at);
         return true;
     }

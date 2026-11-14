@@ -93,7 +93,7 @@ public static class GameGlossary
         foreach (var k in keys)
             foreach (string t in TermsOf(k))
             {
-                string id = t.ToLowerInvariant();
+                string id = Casing.Lower(t)!;
                 holders.Add(id);
                 kinds[id] = TermKind.BetweenDelimiters;
                 spellings[t] = spellings.TryGetValue(t, out int n) ? n + 1 : 1;
@@ -102,7 +102,7 @@ public static class GameGlossary
         var nameCount = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var k in keys.Where(IsName))   // a name followed by symbols (`Basic Core+`) is none: a symbol is no word character
         {
-            string head = k.Substring(k.LastIndexOf(' ') + 1), id = head.ToLowerInvariant();
+            string head = k.Substring(k.LastIndexOf(' ') + 1), id = Casing.Lower(head)!;
             if (holders.Contains(id)) continue;   // already a term between its delimiters
             nameCount[id] = nameCount.TryGetValue(id, out int c) ? c + 1 : 1;
             spellings[head] = spellings.TryGetValue(head, out int n) ? n + 1 : 1;
@@ -114,7 +114,7 @@ public static class GameGlossary
         foreach (var id in holders.OrderBy(i => i, StringComparer.Ordinal))
         {
             if (wordOf(id) is not { } word) { notKept.Add(id); continue; }
-            var spelling = spellings.Where(p => p.Key.ToLowerInvariant() == id).OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).First();
+            var spelling = spellings.Where(p => Casing.Lower(p.Key) == id).OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).First();
             terms.Add(new GlossaryTerm(spelling.Key, word, kinds[id], spelling.Value));
         }
         var notWritten = keptIds is null ? new List<string>() : keptIds.Where(id => !holders.Contains(id)).OrderBy(i => i, StringComparer.Ordinal).ToList();

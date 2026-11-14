@@ -33,7 +33,7 @@ public static class MainPass
 {
     private static string? TermNote(string key, string target, IReadOnlyDictionary<string, string> terms)
     {
-        var pairs = GameGlossary.TermsOf(key).Distinct().Where(t => terms.ContainsKey(t.ToLowerInvariant())).Select(t => $"*{t}* is *{terms[t.ToLowerInvariant()]}*").ToList();
+        var pairs = GameGlossary.TermsOf(key).Distinct().Where(t => terms.ContainsKey(Casing.Lower(t)!)).Select(t => $"*{t}* is *{terms[Casing.Lower(t)!]}*").ToList();
         return pairs.Count == 0 ? null
             : "The game names its terms the same way everywhere: " + string.Join(", ", pairs)
               + $". Use these names, between their asterisks; an adjective or a verb among them still agrees with this sentence (gender, number, person, mood), as {target} grammar requires.";
@@ -64,7 +64,7 @@ public static class MainPass
         foreach (var key in keys)
         {
             // a term alone: the glossary's word, between its asterisks
-            if (GameGlossary.TermsOf(key) is { Count: 1 } alone && key == "*" + alone[0] + "*" && terms.TryGetValue(alone[0].ToLowerInvariant(), out var termWord))
+            if (GameGlossary.TermsOf(key) is { Count: 1 } alone && key == "*" + alone[0] + "*" && terms.TryGetValue(Casing.Lower(alone[0])!, out var termWord))
             {
                 lines[key] = "*" + termWord + "*";
                 termAlone++;
@@ -83,7 +83,7 @@ public static class MainPass
         }
 
         // THE GAME'S NAMES (a text of two words or more, its last word in a capital, that the glossary does not hold as a term): whole, with the answers the main pass gave
-        var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(k.ToLowerInvariant())).ToList();
+        var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(Casing.Lower(k)!)).ToList();
 
         // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what the main pass answered, before any repass
         var mainAnswers = new Dictionary<string, string>(lines, StringComparer.Ordinal);

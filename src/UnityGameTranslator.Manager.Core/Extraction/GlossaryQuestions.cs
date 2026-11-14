@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.RegularExpressions;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -32,7 +33,7 @@ public static class GlossaryQuestions
         foreach (var k in keys)
             foreach (string t in GameGlossary.TermsOf(k))
             {
-                string id = t.ToLowerInvariant();
+                string id = Casing.Lower(t)!;
                 if (!textsOf.TryGetValue(id, out var l)) textsOf[id] = l = new List<string>();
                 l.Add(k);
                 kinds[id] = TermKind.BetweenDelimiters;
@@ -43,7 +44,7 @@ public static class GlossaryQuestions
         var names = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var k in keys.Where(GameGlossary.IsNameText))
         {
-            string head = k.Substring(k.LastIndexOf(' ') + 1), id = head.ToLowerInvariant();
+            string head = k.Substring(k.LastIndexOf(' ') + 1), id = Casing.Lower(head)!;
             if (textsOf.ContainsKey(id)) continue;   // already a term between its delimiters
             if (!names.TryGetValue(id, out var l)) names[id] = l = new List<string>();
             l.Add(k);
@@ -54,8 +55,8 @@ public static class GlossaryQuestions
 
         return textsOf.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p =>
         {
-            string term = spellings.Where(s => s.Key.ToLowerInvariant() == p.Key).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).First().Key;
-            return new GlossaryHolder(p.Key, term, kinds[p.Key], p.Value, spellings.Keys.Where(s => s.ToLowerInvariant() == p.Key).ToList());
+            string term = spellings.Where(s => Casing.Lower(s.Key) == p.Key).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).First().Key;
+            return new GlossaryHolder(p.Key, term, kinds[p.Key], p.Value, spellings.Keys.Where(s => Casing.Lower(s) == p.Key).ToList());
         }).ToList();
     }
 

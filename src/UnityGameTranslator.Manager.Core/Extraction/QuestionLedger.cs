@@ -91,7 +91,7 @@ public sealed class QuestionLedger
     /// in every line it records; an instruction that changes by one letter is another one, and its old answers are not read as its own.
     /// </summary>
     public static string RuleOf(string instruction) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(RecordedAnswers<string>.Normalize(instruction)))).Substring(0, 16).ToLowerInvariant();
+        UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(RecordedAnswers<string>.Normalize(instruction)))).Substring(0, 16));
 
     // ── a line, exactly ──────────────────────────────────────────────────────────────────────────
 

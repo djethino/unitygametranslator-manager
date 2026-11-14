@@ -21,7 +21,7 @@ public sealed class SourceSideWords
 
     private static string Clean(string s) => Markup.Replace(s, " ");
 
-    public static List<string> Words(string s) => Word.Matches(Clean(s)).Select(m => m.Value.ToLowerInvariant()).ToList();
+    public static List<string> Words(string s) => Word.Matches(Clean(s)).Select(m => Casing.Lower(m.Value)!).ToList();
 
     public SourceSideWords(IEnumerable<(string Key, string Line)> lines)
     {
@@ -72,9 +72,9 @@ public sealed class SourceSideWords
     {
         var shown = Word.Matches(Clean(answer)).Select(m => m.Value).ToList();
         var inKey = Words(key).ToHashSet(StringComparer.Ordinal);
-        bool translatedSome = shown.Any(w => !inKey.Contains(w.ToLowerInvariant()));
+        bool translatedSome = shown.Any(w => !inKey.Contains(Casing.Lower(w)!));
         var names = translatedSome ? NameWords(key) : new HashSet<string>();
-        var ws = shown.Where(w => !names.Contains(w)).Select(w => w.ToLowerInvariant()).ToList();
+        var ws = shown.Where(w => !names.Contains(w)).Select(w => Casing.Lower(w)!).ToList();
         if (ws.Count < 2) return false;
         int src = ws.Count(SourceWord);
         return src * 2 > ws.Count && src > 3 * ws.Count(TargetWord);

@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.RegularExpressions;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -19,7 +20,7 @@ public static class LexiconSplits
 
     /// <summary>The words (four letters or more, case aside) of a text, its tags, slots and line breaks aside.</summary>
     public static HashSet<string> Words(string s) =>
-        Word.Matches(Markup.Replace(s, " ")).Select(m => m.Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        Word.Matches(Markup.Replace(s, " ")).Select(m => Casing.Lower(m.Value)!).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Two forms of one word: the same start, the last two letters of a long word aside.</summary>
     public static bool SameWord(string a, string b)

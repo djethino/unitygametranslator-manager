@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.RegularExpressions;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -36,7 +37,7 @@ public sealed class NameRealign
 
     private static string EitherCase(string w)
     {
-        string small = w.Substring(0, 1).ToLowerInvariant(), big = w.Substring(0, 1).ToUpperInvariant();
+        string small = Casing.Lower(w.Substring(0, 1))!, big = Names.Fold(w.Substring(0, 1));
         if (small == big || small.Length != 1 || big.Length != 1) return WordForms(w);
         return "(?:" + Regex.Escape(small) + "|" + Regex.Escape(big) + ")" + Regex.Escape(w.Substring(1)) + "[" + TextHolds.WordClass + "]{0," + w.Length / 2 + "}";
     }

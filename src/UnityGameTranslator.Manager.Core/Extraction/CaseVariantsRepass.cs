@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text.RegularExpressions;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -17,7 +18,8 @@ public static class CaseVariantsRepass
     /// <summary>Asked, and kept among those asked.</summary>
     public sealed record Counts(int Asked, int Kept);
 
-    private static bool HasCase(string k) => k.Any(c => char.ToLowerInvariant(c) != char.ToUpperInvariant(c));
+    /// <summary>A text has case when its small form or its capital form is another text: a script without case has none, so no variants.</summary>
+    private static bool HasCase(string k) => Casing.Lower(k) != k || Names.Fold(k) != k;
 
     /// <param name="lines">The translations; the ones kept are written into it as the groups go, so a later group reads what an earlier one changed.</param>
     /// <param name="ask">A text and its note to the answer, or null.</param>

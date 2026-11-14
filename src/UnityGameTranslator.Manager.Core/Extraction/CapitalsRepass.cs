@@ -50,15 +50,15 @@ public static class CapitalsRepass
         foreach (Match m in NoLetters.Matches(text))
         {
             string part = text.Substring(at, m.Index - at);
-            sb.Append(upper ? part.ToUpperInvariant() : part.ToLowerInvariant()).Append(m.Value);
+            sb.Append(upper ? Names.Fold(part) : Casing.Lower(part)).Append(m.Value);
             at = m.Index + m.Length;
         }
 
         string rest = text.Substring(at);
-        return sb.Append(upper ? rest.ToUpperInvariant() : rest.ToLowerInvariant()).ToString();
+        return sb.Append(upper ? Names.Fold(rest) : Casing.Lower(rest)).ToString();
     }
 
-    internal static string Fold(string s) => s.Trim().ToLowerInvariant().Replace('’', '\'').Replace('ʼ', '\'');
+    internal static string Fold(string s) => Names.Fold(s.Trim().Replace('’', '\'').Replace('ʼ', '\''));
 
     /// <summary>Each punctuation or symbol of a text, in order, markup aside (the hyphen and the apostrophes are no mark here).</summary>
     private static string Marks(string s) =>
@@ -76,7 +76,7 @@ public static class CapitalsRepass
         var words = new HashSet<string>(StringComparer.Ordinal);
         foreach (var k in keys)
             foreach (Match w in Regex.Matches(NoLetters.Replace(k, " "), @"(?:\p{L}\p{M}*){1,}"))
-                if (w.Value.Any(c => Category(c) == "Ll")) words.Add(w.Value.ToLowerInvariant());
+                if (w.Value.Any(c => Category(c) == "Ll")) words.Add(Casing.Lower(w.Value)!);
         return words;
     }
 
@@ -84,7 +84,7 @@ public static class CapitalsRepass
     public static bool NoSmallUse(string key, HashSet<string> smallWords)
     {
         var words = Regex.Matches(NoLetters.Replace(key, " "), @"(?:\p{L}\p{M}*){1,}");
-        return words.Count == 1 && !smallWords.Contains(words[0].Value.ToLowerInvariant());
+        return words.Count == 1 && !smallWords.Contains(Casing.Lower(words[0].Value)!);
     }
 
     /// <summary>The texts in capitals that have an answer and are not derived, in the order of the extraction.</summary>

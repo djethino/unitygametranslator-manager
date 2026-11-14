@@ -1,16 +1,12 @@
 # Runtime Unicode calls still in the Manager's extraction: one line per file and kind — file TAB kind TAB count.
 # A RATCHET (tests/Shared/RuntimeUnicode.cs): the count may only go down, and this file follows it. Regenerate: dotnet run -- unicode-list runtime-unicode.baseline
 BareRepass.cs	Trim()	4
-BareTerms.cs	ToUpper/ToLower	5
 BareTerms.cs	Trim()	4
 BareTerms.cs	regex class (d s w b)	1
 CapitalsRepass.cs	RegexOptions.IgnoreCase	1
-CapitalsRepass.cs	ToUpper/ToLower	7
 CapitalsRepass.cs	Trim()	4
 CapitalsRepass.cs	regex class (d s w b)	5
-CaseVariantsRepass.cs	ToUpper/ToLower	2
 CaseVariantsRepass.cs	Trim()	1
-CaseVariantsRepass.cs	char.To*	2
 ColdChainAnswers.cs	parse without a culture	1
 DerivedLines.cs	Trim()	2
 ExtractionReplay.Steps.cs	Trim()	1
@@ -18,7 +14,6 @@ Families.cs	Trim()	1
 FinalMark.cs	Trim()	1
 FinalMark.cs	char.Is*	2
 GameExtraction.cs	regex class (d s w b)	3
-GameGlossary.cs	ToUpper/ToLower	3
 GameGlossary.cs	Trim()	1
 GameRecipes.cs	Trim()	2
 GameRecipes.cs	parse without a culture	4
@@ -27,32 +22,27 @@ GameTokens.cs	Trim()	2
 GameTokens.cs	char.Is*	3
 GameTokens.cs	regex class (d s w b)	9
 GlossaryQuestions.cs	OrdinalIgnoreCase	1
-GlossaryQuestions.cs	ToUpper/ToLower	4
 GlossaryQuestions.cs	Trim()	2
 GlossaryQuestions.cs	regex class (d s w b)	1
 LexiconRepass.cs	OrdinalIgnoreCase	1
 LexiconRepass.cs	Trim()	1
 LexiconRepass.cs	char.Is*	2
 LexiconRepass.cs	regex class (d s w b)	1
-LexiconSplits.cs	ToUpper/ToLower	1
 LexiconSplits.cs	regex class (d s w b)	1
 LineQuestion.cs	Trim()	1
 LineQuestion.cs	parse without a culture	1
 LineQuestion.cs	regex class (d s w b)	1
 MainPass.cs	OrdinalIgnoreCase	1
-MainPass.cs	ToUpper/ToLower	3
 MainPass.cs	Trim()	2
 MixedWordsRepass.cs	OrdinalIgnoreCase	1
 MixedWordsRepass.cs	Trim()	1
 MixedWordsRepass.cs	char.Is*	1
 MixedWordsRepass.cs	parse without a culture	1
 MixedWordsRepass.cs	regex class (d s w b)	1
-NameRealign.cs	ToUpper/ToLower	2
 NameRealign.cs	Trim()	4
 PassGuard.cs	Normalize	2
 PassModel.cs	IsNullOrWhiteSpace	2
 QuestionLedger.cs	Normalize	3
-QuestionLedger.cs	ToUpper/ToLower	1
 QuestionLedger.cs	char.Is*	1
 QuestionLedger.cs	parse without a culture	1
 Questions/HolesQuestion.cs	regex class (d s w b)	1
@@ -71,11 +61,9 @@ RefusedLine.cs	Trim()	3
 RefusedLine.cs	parse without a culture	1
 RefusedLine.cs	regex class (d s w b)	2
 SceneObjects.cs	parse without a culture	1
-SmartGameState.cs	ToUpper/ToLower	2
 SmartGameState.cs	char.Is*	1
 SmartPass.cs	IsNullOrWhiteSpace	3
 SmartPass.cs	OrdinalIgnoreCase	1
-SourceLeftRepass.cs	ToUpper/ToLower	3
 SourceLeftRepass.cs	regex class (d s w b)	2
 TextHolds.cs	regex class (d s w b)	2
 TextTransforms.cs	IsNullOrWhiteSpace	1

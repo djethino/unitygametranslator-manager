@@ -69,7 +69,7 @@ public sealed class BareTerms
         foreach (var head in nameWords)
         {
             if (!terms.TryGetValue(head, out var headWord)) continue;
-            var ending = wholeNames.Where(n => n.Substring(n.LastIndexOf(' ') + 1).ToLowerInvariant() == head).ToList();
+            var ending = wholeNames.Where(n => Casing.Lower(n.Substring(n.LastIndexOf(' ') + 1)) == head).ToList();
             int citing = 0, holding = 0;
             foreach (var k in keys)
                 if (!GameGlossary.IsNameText(k) && mainAnswers.TryGetValue(k, out var v) && ending.Any(n => realign.Cites(k, n)))
@@ -81,7 +81,7 @@ public sealed class BareTerms
             if (holding * 2 > citing) _establishedHeads.Add(head);
         }
 
-        _spellings = spellings.Where(s => terms.ContainsKey(s.ToLowerInvariant()) && s.Any(Upper)).Concat(wholeNames).Distinct(StringComparer.Ordinal)
+        _spellings = spellings.Where(s => terms.ContainsKey(Casing.Lower(s)!) && s.Any(Upper)).Concat(wholeNames).Distinct(StringComparer.Ordinal)
             .OrderByDescending(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).ToList();
     }
 
@@ -95,7 +95,7 @@ public sealed class BareTerms
     /// <summary>The word the glossary gives a spelling: a whole name's translation (when it differs from the name), else the term's word; null when there is none.</summary>
     public string? TermWord(string s) => _wholeNameSet.Contains(s)
         ? (NameAnswer(s) is { } t && t.Trim() != s ? t.Trim() : null)
-        : _terms.TryGetValue(s.ToLowerInvariant(), out var w) ? w : null;
+        : _terms.TryGetValue(Casing.Lower(s)!, out var w) ? w : null;
 
     public bool IsEstablished(string name) => _establishedNames.Contains(name);
     public bool IsEstablishedHead(string head) => _establishedHeads.Contains(head);
@@ -125,7 +125,7 @@ public sealed class BareTerms
         foreach (string s in _spellings)
         {
             // a word of names is read in names only, where it stands in them: last
-            bool nameWord = _nameWords.Contains(s.ToLowerInvariant());
+            bool nameWord = _nameWords.Contains(Casing.Lower(s)!);
             if (nameWord && (!isName || !k.EndsWith(" " + s, StringComparison.Ordinal))) continue;
             string report = s;
             if (_wholeNameSet.Contains(s))
@@ -134,7 +134,7 @@ public sealed class BareTerms
                 if (!_establishedNames.Contains(s))
                 {
                     string head = s.Substring(s.LastIndexOf(' ') + 1);
-                    if (!(_establishedHeads.Contains(head.ToLowerInvariant()) && TermWord(head) is { } headWord && TextHolds.Holds(TermWord(s)!, headWord))) continue;
+                    if (!(_establishedHeads.Contains(Casing.Lower(head)!) && TermWord(head) is { } headWord && TextHolds.Holds(TermWord(s)!, headWord))) continue;
                     report = head;
                 }
             }

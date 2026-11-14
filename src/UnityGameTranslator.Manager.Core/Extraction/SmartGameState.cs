@@ -54,8 +54,8 @@ public sealed class SmartGameState
     /// <summary>The folder a game's answers and last reading are kept in: the Manager's data folder, a name the game's folder gives and a hash that tells two apart.</summary>
     public static string Folder(IPlatform platform, string gamePath)
     {
-        string full = Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), key = full.ToLowerInvariant();
-        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))).Substring(0, 12).ToLowerInvariant();
+        string full = Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), key = Casing.Lower(full)!;
+        string hash = UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))).Substring(0, 12));
         string name = new string(Path.GetFileName(full)
             .Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         return Path.Combine(platform.UserDataDirectory, "smart", (name.Length == 0 ? "game" : name) + "-" + hash);

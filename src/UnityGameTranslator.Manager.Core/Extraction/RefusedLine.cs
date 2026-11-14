@@ -23,19 +23,29 @@ public sealed record LineRepairs(Func<string, string?> Answered, Func<string, bo
 /// </summary>
 public static class RefusedLine
 {
-    private static readonly Regex Bracketed = new(@"\[(?!!)([^\[\]<>\n]*\p{L}[^\[\]<>\n]*)\]", RegexOptions.CultureInvariant);
     private static readonly Regex StrSlot = new(@"\[!STR\*(\d+)\]", RegexOptions.CultureInvariant);
     private static readonly Regex LineBreaks = new(@"(?:\[!nl\])+", RegexOptions.CultureInvariant);
     private static readonly Regex ParagraphBreak = new(@"(\n[ \t]*){2,}", RegexOptions.CultureInvariant);
 
-    /// <summary>The line with each bracketed name as a slot the game fills, numbered after the slots it already holds, and the names in order; null when it holds none.</summary>
-    public static (string Slotted, IReadOnlyList<string> Names, int FirstSlot)? Slot(string sent)
+    /// <summary>
+    /// The line with each label of the game (<see cref="Placeholders.LabelsOf"/>: `[…]` or `{…}` holding a letter, not a placeholder — the socle's own list, no copy of its pattern here) as a slot
+    /// the game fills, numbered after the slots it already holds, and the names in order with the brackets each stood in; null when it holds none.
+    /// </summary>
+    public static (string Slotted, IReadOnlyList<string> Names, int FirstSlot, IReadOnlyList<(char Open, char Close)> Brackets)? Slot(string sent)
     {
-        if (!Bracketed.IsMatch(sent)) return null;
-        var names = new List<string>();
+        var labels = Placeholders.LabelsOf(sent);
+        if (labels.Count == 0) return null;
         int firstSlot = StrSlot.Matches(sent).Select(m => int.Parse(m.Groups[1].Value) + 1).DefaultIfEmpty(0).Max();
-        string slotted = Bracketed.Replace(sent, m => { names.Add(m.Groups[1].Value); return $"[!STR*{firstSlot + names.Count - 1}]"; });
-        return (slotted, names, firstSlot);
+        var sb = new StringBuilder();
+        int at = 0;
+        for (int i = 0; i < labels.Count; i++)
+        {
+            sb.Append(sent, at, labels[i].Start - at).Append($"[!STR*{firstSlot + i}]");
+            at = labels[i].Start + labels[i].Length;
+        }
+
+        sb.Append(sent, at, sent.Length - at);
+        return (sb.ToString(), labels.Select(l => l.Inside).ToList(), firstSlot, labels.Select(l => (l.Text[0], l.Text[^1])).ToList());
     }
 
     /// <summary>The paragraph breaks of a prepared text, as the number of line breaks each holds (two or more).</summary>
@@ -80,7 +90,7 @@ public static class RefusedLine
         for (int i = 0; i < slot.Names.Count && filled is not null; i++)
         {
             string name = slot.Names[i];
-            string? nameAnswer = answered(name) ?? (answered("[" + name + "]") is { } bracketed ? bracketed.Trim().TrimStart('[').TrimEnd(']') : null);
+            string? nameAnswer = answered(name) ?? (answered(slot.Brackets[i].Open + name + slot.Brackets[i].Close) is { } bracketed ? bracketed.Trim().TrimStart(slot.Brackets[i].Open).TrimEnd(slot.Brackets[i].Close) : null);
             if (nameAnswer is null)
             {
                 var asked = LineTranslation.AskModel(name, job, send);
@@ -88,7 +98,7 @@ public static class RefusedLine
                 nameAnswer = asked.Outcome == LineOutcome.Translated ? asked.Text : asked.Outcome == LineOutcome.Declined ? name : null;
             }
 
-            filled = nameAnswer is null ? null : filled.Replace($"[!STR*{slot.FirstSlot + i}]", "[" + nameAnswer.Trim() + "]");
+            filled = nameAnswer is null ? null : filled.Replace($"[!STR*{slot.FirstSlot + i}]", slot.Brackets[i].Open + nameAnswer.Trim() + slot.Brackets[i].Close);
         }
 
         return (filled, requests);

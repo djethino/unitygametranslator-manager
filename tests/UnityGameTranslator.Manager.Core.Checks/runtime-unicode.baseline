@@ -59,7 +59,7 @@ Questions/ShapingQuestion.cs	char.Is*	1
 Questions/ShapingQuestion.cs	parse without a culture	1
 RefusedLine.cs	Trim()	3
 RefusedLine.cs	parse without a culture	1
-RefusedLine.cs	regex class (d s w b)	2
+RefusedLine.cs	regex class (d s w b)	1
 SceneObjects.cs	parse without a culture	1
 SmartGameState.cs	char.Is*	1
 SmartPass.cs	IsNullOrWhiteSpace	3

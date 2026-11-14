@@ -49,6 +49,10 @@ internal static class RefusedLineChecks
         Program.Check(slotted is { } s && s.Slotted == "[!STR*0] and [!STR*1] and [!v*1] and [12]" && s.Names.SequenceEqual(new[] { "Hello World" }) && s.FirstSlot == 1 && RefusedLine.Slot("[!v*0] only") is null,
             "a bracketed name with a letter becomes the next slot; a slot, a number's brackets or a bracket with no letter is none", slotted?.Slotted ?? "(none)");
 
+        var braced = RefusedLine.Slot("Pick {Hard} and [E] now");
+        Program.Check(braced is { } b && b.Slotted == "Pick [!STR*0] and [!STR*1] now" && b.Names.SequenceEqual(new[] { "Hard", "E" }) && b.Brackets[0] == ('{', '}') && b.Brackets[1] == ('[', ']'),
+            "the labels are the socle's (Placeholders.LabelsOf): braces too, each put back in its own brackets", braced?.Slotted ?? "(none)");
+
         // — a text in a column: the model breaks it elsewhere, its own count of breaks
         const string column = "Dear friend,\nthis letter is long\nand it goes on";
         string? Column(IReadOnlyList<ChatMessage> m, double t, int max, int? seed) => m[1].Content.Contains("Dear friend") ? "Cher ami,\nette lettre est longue et\nelle continue\nencore" : null;

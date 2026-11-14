@@ -770,10 +770,10 @@ public sealed class AiServerProbe
 
                 var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 LastRefusal = error.Length > 300 ? error.Substring(0, 300) : error;
-                // ⚠ A refusal of the SCHEMA is not one the negotiation may concede (it would walk down the reasoning ladder over a question that
-                // is about the shape of the answer): the caller says the server does not take it.
-                if (schema is not null && (error.Contains("response_format", StringComparison.OrdinalIgnoreCase) || error.Contains("json_schema", StringComparison.OrdinalIgnoreCase))) return null;
-                if (!_negotiation.Concede(error, out _)) return null;
+                // ⚠ A refusal of the SHAPE of the answer is the socle's to name (Negotiation.Concede): nothing is given up and nothing is
+                // remembered, so the caller says the server does not take the schema (LastRefusal) and the next question asks again.
+                var concession = _negotiation.Concede(error, schema is not null, out _);
+                if (concession != Concession.Made) return null;
             }
             // 🔴 An abandoned request is not a server that went quiet, and this catch used to
             // swallow both. Reported as "no answer", a cancellation let the suite carry calmly on

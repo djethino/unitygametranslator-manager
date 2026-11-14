@@ -153,6 +153,9 @@ internal static class Program
         Run("LineQuestionChecks.Asking", LineQuestionChecks.Asking);
         Run("GlossaryQuestionsChecks.Asking", GlossaryQuestionsChecks.Asking);
         Run("MainPassChecks.Running", MainPassChecks.Running);
+        Run("SmartPassChecks.Planning", SmartPassChecks.Planning);
+        Run("SmartPassChecks.Running", SmartPassChecks.Running);
+        Run("SmartPassChecks.NoRealServer", SmartPassChecks.NoRealServer);
         Run("SmartActionCasesChecks.Cases", SmartActionCasesChecks.Cases);
         Run("StructuredAskChecks.Asking", StructuredAskChecks.Asking);
         Run("SmartActionRunnerChecks.Running", SmartActionRunnerChecks.Running);

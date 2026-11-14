@@ -37,13 +37,19 @@ public sealed class PassGuard
     private readonly Func<IReadOnlyCollection<string>> _runningGames;
     private readonly long _freeMemory;
     private readonly Func<long> _held;
+    private readonly CancellationToken _stop;
+    private readonly Action<string>? _seen;
 
     /// <param name="runningGames">The folders of the games running right now.</param>
     /// <param name="estimate">What the pass announces it will take (<see cref="PassEstimate.Peak"/>).</param>
     /// <param name="freeMemory">What the machine has free now (<see cref="GameFiles.GameInventory.MemoryLeft"/>).</param>
     /// <param name="held">What the pass holds now; the process's working set when none is given.</param>
-    public PassGuard(Func<IReadOnlyCollection<string>> runningGames, long estimate, long freeMemory, Func<long>? held = null)
+    /// <param name="stop">The person's stop: a pass is stopped at its next question, never in the middle of one.</param>
+    /// <param name="seen">Told the stage each time the guard looks (before each question and each step): how a screen shows where the pass is.</param>
+    public PassGuard(Func<IReadOnlyCollection<string>> runningGames, long estimate, long freeMemory, Func<long>? held = null, CancellationToken stop = default, Action<string>? seen = null)
     {
+        _stop = stop;
+        _seen = seen;
         _runningGames = runningGames;
         Estimate = estimate;
         _freeMemory = freeMemory;
@@ -73,6 +79,8 @@ public sealed class PassGuard
     /// <exception cref="PassStopped">The reason is in the exception.</exception>
     public void Check(string stage)
     {
+        _stop.ThrowIfCancellationRequested();
+        _seen?.Invoke(stage);
         var running = _runningGames();
         if (running.Count > 0)
             throw new PassStopped(stage, $"a game started ({string.Join(", ", running.Select(Path.GetFileName))}). What was answered is kept: a new pass takes up where this one stopped.");

@@ -1,0 +1,154 @@
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.GameFiles;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>What a person can do about a refusal to start: the window that holds the answer.</summary>
+public enum SmartWayOut { None, OpenSmartDefaults, OpenModDefaults }
+
+/// <summary>One reason a pass cannot start now, said in a sentence, and where to go about it.</summary>
+public sealed record SmartRefusal(string Text, SmartWayOut WayOut);
+
+/// <summary>What a pass is about to be asked to do: the game, what the machine has, what is chosen.</summary>
+public sealed record SmartPassInputs(UnityRuntime Runtime, string GamePath, IReadOnlyCollection<string> RunningGames, long Estimate, long FreeMemory,
+                                     SmartServer Server, Func<string, SmartChoice> ChoiceOf, string? From, string? Into);
+
+/// <summary>
+/// WHAT A PASS NEEDS BEFORE IT STARTS, and what it does not do: said before the click, where the control is greyed — never found out by clicking.
+/// </summary>
+public static class SmartPassPlan
+{
+    /// <summary>What a pass leaves out, in words a person reads: each line is true of the file it makes today.</summary>
+    public static readonly IReadOnlyList<string> NotDoneYet = new[]
+    {
+        "Final punctuation: a text the model ends without its closing mark stays as it answered.",
+        "Texts in capitals: kept as the model answered, not asked again in small letters.",
+        "The same word given two ways in two texts is not made one.",
+        "Words half in one script and half in another, and answers left in the game's own language, are not asked again.",
+        "Texts in columns or in paragraphs that the model broke again are kept as it broke them.",
+        "Names a game builds from its lists have no line.",
+        "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
+    };
+
+    /// <summary>The `*_Data` folder of a Unity game that holds its files, or null.</summary>
+    public static string? DataFolder(string gamePath) =>
+        Directory.Exists(gamePath) ? Directory.GetDirectories(gamePath, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers"))) : null;
+
+    /// <summary>Why this game's texts cannot be read at all, or null: UGT Manager reads the games built with Mono, from their data folder.</summary>
+    public static string? WhyUnreadable(UnityRuntime runtime, string gamePath)
+    {
+        if (runtime == UnityRuntime.Il2Cpp) return "UGT Manager cannot read the texts of IL2CPP games yet.";
+        if (runtime == UnityRuntime.Unknown) return "UGT Manager does not know how this game is built, so it cannot read its texts.";
+        return DataFolder(gamePath) is null ? "UGT Manager cannot find the data folder of this game." : null;
+    }
+
+    /// <summary>The memory a pass announces, and what the machine has.</summary>
+    public static string MemoryLine(long estimate, long free) => $"About {estimate / 1048576:N0} MB of memory, {free / 1048576:N0} MB free.";
+
+    /// <summary>Every reason the pass cannot start now, in the order a person fixes them; empty when it may.</summary>
+    public static IReadOnlyList<SmartRefusal> Refusals(SmartPassInputs i)
+    {
+        var refusals = new List<SmartRefusal>();
+        if (WhyUnreadable(i.Runtime, i.GamePath) is { } unreadable) return new[] { new SmartRefusal(unreadable, SmartWayOut.None) };
+
+        if (new PassGuard(() => i.RunningGames, i.Estimate, i.FreeMemory, () => 0).WhyNotNow() is { } machine) refusals.Add(new SmartRefusal(machine, SmartWayOut.None));
+
+        if (string.IsNullOrWhiteSpace(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
+        else if (string.IsNullOrWhiteSpace(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
+        else if (string.Equals(i.From, i.Into, StringComparison.OrdinalIgnoreCase)) refusals.Add(new SmartRefusal("The game's language and the translation's are the same.", SmartWayOut.None));
+
+        if (i.Server.Source == SmartServerSource.NotSet || string.IsNullOrWhiteSpace(i.Server.Url))
+            refusals.Add(new SmartRefusal(i.Server.Source == SmartServerSource.NotSet ? "No AI server is set. Mod defaults has none yet." : "No AI server is set.", SmartWayOut.OpenModDefaults));
+
+        var unset = PassSteps.All.Select(s => s.Kind).Distinct().Where(k => i.ChoiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();
+        if (unset.Count > 0) refusals.Add(new SmartRefusal($"No model is chosen for {string.Join(", ", unset)}.", SmartWayOut.OpenSmartDefaults));
+        return refusals;
+    }
+}
+
+/// <summary>What a pass is run on.</summary>
+/// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
+/// <param name="RunningGames">The folders of the games running right now, asked again at each question.</param>
+public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
+                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json");
+
+/// <summary>How a pass ended.</summary>
+/// <param name="Result">What the chain made, when it went to the end.</param>
+/// <param name="Said">Why it did not (a game started, the server refused, the person stopped it, a failure), or null.</param>
+/// <param name="Asked">The questions each step put to the model and read from the ledger.</param>
+public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten);
+
+/// <summary>
+/// RUNS A PASS: the cold chain over a game's files, every question through the one door (the ledger, the guard, the model), at low priority, with what was
+/// answered kept so that a pass stopped anywhere is taken up again where it stopped.
+///
+/// 🔴 It asks a REAL model: it is called by the screen alone. Nothing under `tests/` or the benches may build an <see cref="AiServerProbe"/> without a handler
+/// of its own (<c>PassModelChecks</c> and the source scan of the checks refuse it).
+/// </summary>
+public static class SmartPassRunner
+{
+    /// <param name="progress">Told where the pass is (the stage and the questions asked so far); called from the pass's own thread.</param>
+    public static SmartPassOutcome Run(SmartPassRequest request, Action<string>? progress, CancellationToken stop)
+    {
+        var none = Array.Empty<(string, int, int, int)>();
+        string? dataFolder = SmartPassPlan.DataFolder(request.GamePath);
+        if (dataFolder is null) return new SmartPassOutcome(null, "UGT Manager cannot find the data folder of this game.", false, none, null);
+
+        var ledger = new QuestionLedger(request.Folder);
+        var state = SmartGameState.Read(request.Folder);
+        // a pass finished before leaves its number behind; one that was stopped is taken up again under its own
+        int last = state.Steps.Select(s => s.LastPass).DefaultIfEmpty(0).Max();
+        int pass = state.LastReading is not null ? last + 1 : Math.Max(1, last);
+
+        var context = new PassContext(request.GameName, request.Source, request.Target);
+        var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop);
+
+        ColdChainAnswers? answers = null;
+        var guard = new PassGuard(request.RunningGames, PassEstimate.Peak(dataFolder), GameInventory.MemoryLeft(), stop: stop,
+            seen: stage => progress?.Invoke(StageLine(stage, answers)));
+        if (guard.WhyNotNow() is { } why) return new SmartPassOutcome(null, why, false, none, null);
+
+        answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens);
+        using var lowered = PassGuard.Lowered(out _);
+
+        try
+        {
+            var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers);
+            var result = ColdChain.Run(input);
+            Directory.CreateDirectory(request.Folder);
+            string written = Path.Combine(request.Folder, request.TranslationFile);
+            File.WriteAllText(written, result.File.Json);
+            SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);
+            return new SmartPassOutcome(result, null, false, answers.Counts(), written);
+        }
+        catch (PassStopped ex)
+        {
+            return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
+        }
+        catch (PassRefused ex)
+        {
+            return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return new SmartPassOutcome(null, "You stopped the pass. What was answered is kept: a new pass takes up where this one stopped.", true, answers.Counts(), null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DirectoryNotFoundException or FileNotFoundException)
+        {
+            // the boundary of a pass run off the screen's thread: what failed is said to the person and kept in the journal, and the answers already given stay
+            Faults.Say("SmartPassRunner.Run", ex, Path.GetFileName(request.GamePath));
+            return new SmartPassOutcome(null, ex.Message, false, answers.Counts(), null);
+        }
+    }
+
+    private static string StageLine(string stage, ColdChainAnswers? answers)
+    {
+        if (answers is null) return stage;
+        int asked = 0, reused = 0;
+        foreach (var (_, a, r, _) in answers.Counts()) { asked += a; reused += r; }
+        return $"{stage}: {asked} asked, {reused} already answered";
+    }
+}

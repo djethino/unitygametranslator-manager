@@ -8,14 +8,15 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
-                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0);
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0,
+                                    int LexiconSplits = 0, int LexiconOneThing = 0, int LexiconUnanswered = 0, int LexiconAsked = 0, int LexiconKept = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
 /// one for the terms), in what order (the terms first), and what is made of the answers (the derived texts follow their source).
 ///
 /// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms. What it does NOT port, and a pass over a game says so: the
-/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is, capitals, the lexicon, the final mark,
+/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is, capitals, the final mark,
 /// words half in one script), the notes of the lists' entries (they come with the templates' induction), and the lines of the templates.
 ///
 /// The model is not here: <paramref name="askLine"/> and <paramref name="askTerm"/> are the one door a pass asks through (the ledger, the guard, then a model),
@@ -37,7 +38,8 @@ public static class MainPass
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
-                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null)
+                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
+                                     Func<string, bool?>? oneThing = null)
     {
         var derived = DerivedLines.Of(keys);
 
@@ -130,6 +132,14 @@ public static class MainPass
             }
         }
 
+        // ONE THING OF THE GAME, TWO WORDS: a word the lines split between two translations, that the model says names one thing, is made one: the lines writing the rarer are asked again
+        var lexicon = new LexiconRepass.Counts(0, 0, 0, 0, 0);
+        if (askAgain is not null && oneThing is not null)
+        {
+            var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(k.ToLowerInvariant())).ToList();
+            lexicon = LexiconRepass.Run(keys, derived.IsDerived, wholeNames, lines, string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage, targetLanguage, oneThing, askLine);
+        }
+
         // THE SAME TEXT IN ANOTHER CASE: the variants of a text by case alone are made one translation when most of them agree
         var caseCounts = new CaseVariantsRepass.Counts(0, 0);
         if (askAgain is not null) caseCounts = CaseVariantsRepass.Run(keys, derived.IsDerived, lines, targetLanguage, askLine);
@@ -158,6 +168,7 @@ public static class MainPass
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
-        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept);
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
+            lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept);
     }
 }

@@ -17,6 +17,9 @@ namespace UnityGameTranslator.Manager.Core.Extraction.Questions;
 /// </summary>
 public static class ShapingQuestion
 {
+    /// <summary>The shape the answer to the first question must take, asked of the server as a schema: yes or no.</summary>
+    public const string YesNoSchema = """{"type":"object","properties":{"answer":{"type":"string","enum":["yes","no"]}},"required":["answer"]}""";
+
     /// <summary>What the model is told before either question.</summary>
     public const string Instruction = "You look at texts a video game stores in its files. The game may not show them exactly as stored. Answer only with what is asked.";
 

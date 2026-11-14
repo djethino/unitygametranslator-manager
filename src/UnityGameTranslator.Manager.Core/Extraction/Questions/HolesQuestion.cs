@@ -30,6 +30,9 @@ public static class HolesQuestion
     /// <summary>What the model is told.</summary>
     public const string Instruction = "You look at texts a video game stores in its files. Answer only with what is asked.";
 
+    /// <summary>The shape the answer must take, asked of the server as a schema: the pieces copied, as a list.</summary>
+    public const string Schema = """{"type":"object","properties":{"pieces":{"type":"array","items":{"type":"string"}}},"required":["pieces"]}""";
+
     /// <summary>A private mark put before the number: a hole beside another (`{3}{0}`) stays a number of its own.</summary>
     public const char FormatMark = '\uE0FF';
 

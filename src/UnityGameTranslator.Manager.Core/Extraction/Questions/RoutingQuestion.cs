@@ -33,6 +33,9 @@ public sealed class Place
 /// </summary>
 public static class RoutingQuestion
 {
+    /// <summary>The shape the answer must take, asked of the server as a schema: one word, one of three.</summary>
+    public const string AnswerSchema = """{"type":"object","properties":{"answer":{"type":"string","enum":["all","some","none"]}},"required":["answer"]}""";
+
     /// <summary>The question put to the model about one place.</summary>
     public static string Of(string sourceLanguage, Place place) =>
         $"How many of these texts are written in {sourceLanguage}?\n\n" + Body(place);

@@ -14,9 +14,6 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// </summary>
 public static class TextHolds
 {
-    /// <summary>The inside of a character class: a letter, a mark, a digit, a joining punctuation (`\w` with every mark).</summary>
-    public const string WordClass = @"\p{L}\p{M}\p{Nd}\p{Pc}";
-
     private static bool IsWord(char c) => UnicodeCategories.Of(c.ToString(), 0) is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Mn" or "Mc" or "Co";
 
     private static readonly Regex Markup = new(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.CultureInvariant);
@@ -29,7 +26,7 @@ public static class TextHolds
     private static string Plain(string s) => Names.Fold(Markup.Replace(s, " ").Replace('’', '\'').Replace('ʼ', '\''));
 
     private static string Start(string w) =>
-        Regex.Escape(w.Length >= 6 && IsWord(w[^1]) && IsWord(w[^2]) ? w.Substring(0, w.Length - 2) : w);
+        w.Length >= 6 && IsWord(w[^1]) && IsWord(w[^2]) ? w.Substring(0, w.Length - 2) : w;
 
     public static bool Holds(string text, string word)
     {
@@ -37,9 +34,9 @@ public static class TextHolds
         text = Plain(text);
         var words = Plain(word).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) return false;
-        var pattern = new Regex(string.Join(@"\s+", words.Select(w => Start(w) + "[" + WordClass + "]*")), RegexOptions.CultureInvariant);
-        for (var m = pattern.Match(text); m.Success; m = pattern.Match(text, m.Index + 1))
-            if (WordGlue.EdgeBefore(text, m.Index)) return true;
+        var pattern = new WordSequence(words.Select(w => new WordSequence.Part(new[] { Start(w) }, -1)).ToList(), anySpace: true, guarded: false);
+        for (int at = 0; at < text.Length; at++)
+            if (pattern.MatchAt(text, at) >= 0 && WordGlue.EdgeBefore(text, at)) return true;
         return false;
     }
 }

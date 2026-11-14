@@ -147,7 +147,7 @@ public sealed class BareTerms
             bool inner = s.Skip(1).Any(Upper);
             // a whole name in any form its words take (`Star Coins`), as it is counted; a term as it is spelled
             var places = _wholeNameSet.Contains(s)
-                ? _realign.Of(s).Matches(now).Select(m => (At: m.Index, Length: m.Length)).ToList()
+                ? _realign.Of(s).Matches(now)
                 : Enumerable.Range(0, Math.Max(0, now.Length - s.Length + 1)).Where(i => string.CompareOrdinal(now, i, s, 0, s.Length) == 0).Select(i => (At: i, Length: s.Length)).ToList();
             foreach (var (at, length) in places)
             {

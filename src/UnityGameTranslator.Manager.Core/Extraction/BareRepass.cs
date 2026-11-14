@@ -41,7 +41,7 @@ public static class BareRepass
 
         var askedFor = new HashSet<string>(missing.SelectMany(s => BareTerms.SourceWords(bare.TermWord(s) ?? "")), StringComparer.Ordinal);
         var sourceWords = BareTerms.SourceWords(key).Where(w => !askedFor.Contains(w)).Distinct(StringComparer.Ordinal).ToList();
-        int Copied(string s) => sourceWords.Count(w => Regex.IsMatch(s, "(?<![" + TextHolds.WordClass + "])" + Regex.Escape(w) + "(?![" + TextHolds.WordClass + "])", RegexOptions.CultureInvariant));
+        int Copied(string s) => sourceWords.Count(w => new WordSequence(new[] { new WordSequence.Part(new[] { w }, 0) }, anySpace: true, guarded: true).IsMatch(s));
         int copiedGiven = Copied(given);
         bool Better(string? again) => HoldsAll(again) && Copied(again!) <= copiedGiven;
 

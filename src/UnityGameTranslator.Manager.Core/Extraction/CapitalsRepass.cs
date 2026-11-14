@@ -69,13 +69,11 @@ public static class CapitalsRepass
     /// <summary>A text's words, in order, as whole words of another text — in any case: both are read as their capitals (<see cref="Names.Fold(string)"/>), the socle's one answer to « the same, case aside ».</summary>
     internal sealed class WholeWordsMatcher
     {
-        private readonly Regex _pattern;
+        private readonly WordSequence _pattern;
 
         public WholeWordsMatcher(string s, TermSyntax? syntax)
         {
-            string signs = (syntax ?? TermSyntax.None).ClassChars;
-            _pattern = new("(?<![" + TextHolds.WordClass + signs + "])" + string.Join(@"\s+", Names.Fold(s).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + signs + "])",
-                RegexOptions.CultureInvariant);
+            _pattern = new(Names.Fold(s).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(w => new WordSequence.Part(new[] { w }, 0)).ToList(), anySpace: true, guarded: true, syntax);
         }
 
         public bool IsMatch(string text) => _pattern.IsMatch(Names.Fold(text));

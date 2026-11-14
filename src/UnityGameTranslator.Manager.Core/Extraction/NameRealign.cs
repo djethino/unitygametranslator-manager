@@ -21,7 +21,7 @@ public sealed class NameRealign
 
     public sealed record Result(IReadOnlyDictionary<string, string> Answers, IReadOnlyList<Row> Rows, int Odd);
 
-    private readonly Dictionary<string, Regex> _regexes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WordSequence> _regexes = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<string> _keys;
     private readonly IReadOnlyDictionary<string, string> _answers;
     private readonly TermSyntax _syntax;
@@ -35,22 +35,22 @@ public sealed class NameRealign
         _answers = answers;
     }
 
-    private static string WordForms(string w) => Regex.Escape(w) + "[" + TextHolds.WordClass + "]{0," + w.Length / 2 + "}";
+    private static WordSequence.Part WordForms(string w) => new(new[] { w }, w.Length / 2);
 
-    private static string EitherCase(string w)
+    private static WordSequence.Part EitherCase(string w)
     {
         string small = Casing.Lower(w.Substring(0, 1))!, big = Names.Fold(w.Substring(0, 1));
         if (small == big || small.Length != 1 || big.Length != 1) return WordForms(w);
-        return "(?:" + Regex.Escape(small) + "|" + Regex.Escape(big) + ")" + Regex.Escape(w.Substring(1)) + "[" + TextHolds.WordClass + "]{0," + w.Length / 2 + "}";
+        return new(new[] { small + w.Substring(1), big + w.Substring(1) }, w.Length / 2);
     }
 
     /// <summary>How a name is written in a text: its words in order, each a word's form, not inside a longer word nor between asterisks.</summary>
-    public Regex Of(string name)
+    public WordSequence Of(string name)
     {
         if (!_regexes.TryGetValue(name, out var r))
         {
             var words = name.Split(' ');
-            _regexes[name] = r = new Regex("(?<![" + TextHolds.WordClass + _syntax.ClassChars + "])" + string.Join(" ", words.Select((w, i) => i == 0 ? EitherCase(w) : WordForms(w))) + "(?![" + TextHolds.WordClass + _syntax.ClassChars + "])", RegexOptions.CultureInvariant);
+            _regexes[name] = r = new WordSequence(words.Select((w, i) => i == 0 ? EitherCase(w) : WordForms(w)).ToList(), anySpace: false, guarded: true, _syntax);
         }
 
         return r;

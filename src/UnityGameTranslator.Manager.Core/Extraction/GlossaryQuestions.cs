@@ -8,7 +8,8 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Id">The term in lower case: a term is one whatever its capitals.</param>
 /// <param name="Term">The spelling the game writes most.</param>
 /// <param name="Texts">For a term between delimiters, the texts holding it; for the word of names, the names that end with it.</param>
-public sealed record GlossaryHolder(string Id, string Term, TermKind Kind, IReadOnlyList<string> Texts);
+/// <param name="Spellings">Each way the game writes the term (its capitals differ): what a text may write bare.</param>
+public sealed record GlossaryHolder(string Id, string Term, TermKind Kind, IReadOnlyList<string> Texts, IReadOnlyList<string>? Spellings = null);
 
 /// <summary>
 /// THE QUESTION OF A TERM: each term the game writes between its own delimiters, and each word that ends several of its names, is asked ONCE — shown the
@@ -55,7 +56,7 @@ public static class GlossaryQuestions
         return textsOf.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p =>
         {
             string term = spellings.Where(s => s.Key.ToLowerInvariant() == p.Key).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).First().Key;
-            return new GlossaryHolder(p.Key, term, kinds[p.Key], p.Value);
+            return new GlossaryHolder(p.Key, term, kinds[p.Key], p.Value, spellings.Keys.Where(s => s.ToLowerInvariant() == p.Key).ToList());
         }).ToList();
     }
 

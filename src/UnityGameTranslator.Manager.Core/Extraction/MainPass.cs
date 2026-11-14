@@ -12,7 +12,9 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
                                     int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0,
                                     int LexiconSplits = 0, int LexiconOneThing = 0, int LexiconUnanswered = 0, int LexiconAsked = 0, int LexiconKept = 0,
                                     int MixedLines = 0, int MixedAsked = 0, int MixedKept = 0, int MixedHadNote = 0,
-                                    int NamesOdd = 0, int NamesKept = 0);
+                                    int NamesOdd = 0, int NamesKept = 0,
+                                    int BareLines = 0, int BareAsked = 0, int BareChanged = 0,
+                                    int GivenBackAsked = 0, int GivenBackChanged = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -42,7 +44,7 @@ public static class MainPass
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
-                                     Func<string, bool?>? oneThing = null)
+                                     Func<string, bool?>? oneThing = null, string? gameName = null)
     {
         var derived = DerivedLines.Of(keys);
 
@@ -56,6 +58,7 @@ public static class MainPass
         var unanswered = new List<string>();
         int asked = 0, termAlone = 0;
         var withNote = new HashSet<string>(StringComparer.Ordinal);
+        var noteOf = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var key in keys)
         {
             // a term alone: the glossary's word, between its asterisks
@@ -72,7 +75,7 @@ public static class MainPass
 
             string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
             asked++;
-            if (note is not null) withNote.Add(key);
+            if (note is not null) { withNote.Add(key); noteOf[key] = note; }
             if (askLine(key, note) is { } said) lines[key] = said;
             else unanswered.Add(key);
         }
@@ -81,10 +84,27 @@ public static class MainPass
         var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(k.ToLowerInvariant())).ToList();
 
         // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what the main pass answered, before any repass
+        var mainAnswers = new Dictionary<string, string>(lines, StringComparer.Ordinal);
+        var realign = new NameRealign(keys, mainAnswers);
+        // A SENTENCE GIVEN BACK AS IT IS (declined): asked once more, saying it is a line the player reads. A name or a title declined again is kept as it is. A sentence is told by its spaces between
+        // letters, no language involved; never the game's own name, however the file capitalises it (asked again, « Back To The Dawn » came back « Retour à l'aube »). A text asked with a note is not
+        // one: its note already said what it is; nor a braced shape that has an unbraced twin (the prototype's later runs derive it from the twin's answer, never ask it)
+        int givenBackAsked = 0, givenBackChanged = 0;
+        if (askAgain is not null)
+        {
+            string read = LineQuestion.ReadNote(targetLanguage);
+            foreach (var key in keys.Where(k => !derived.IsDerived(k) && !derived.Bare.ContainsKey(k) && !noteOf.ContainsKey(k) && lines.TryGetValue(k, out var l) && l == k && GameGlossary.IsSentenceText(k)
+                                                && !string.Equals(k, gameName, StringComparison.OrdinalIgnoreCase)))
+            {
+                givenBackAsked++;
+                if (askLine(key, read) is { } again) { if (again != lines[key]) givenBackChanged++; lines[key] = again; }
+            }
+        }
+
         var realigned = new NameRealign.Result(new Dictionary<string, string>(), Array.Empty<NameRealign.Row>(), 0);
         if (askAgain is not null)
         {
-            realigned = new NameRealign(keys, new Dictionary<string, string>(lines, StringComparer.Ordinal)).Run(wholeNames, derived.IsDerived, targetLanguage, askLine);
+            realigned = realign.Run(wholeNames, derived.IsDerived, targetLanguage, askLine);
             foreach (var (name, answer) in realigned.Answers) lines[name] = answer;
         }
 
@@ -175,12 +195,22 @@ public static class MainPass
         // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
         string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
         int dropped = 0;
+        var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
         {
             if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm) is not { } word) continue;
             int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
             if (holding * 2 <= holder.Texts.Count) dropped++;
-            else terms[holder.Id] = word;
+            else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
+        }
+
+        // A TERM WRITTEN BARE: a text that writes a term, or a name, without asterisks, whose answer lacks its word, is asked again with the glossary. After the words of names (a name's last word is read in
+        // names), before the derived texts follow, as the prototype's per-line repair comes before them
+        var bareCounts = new BareRepass.Counts(0, 0, 0);
+        if (askAgain is not null)
+        {
+            var bare = new BareTerms(keys, wholeNames, terms, nameWordIds, holders.SelectMany(h => h.Spellings ?? Array.Empty<string>()), mainAnswers, realigned.Answers, realign);
+            bareCounts = BareRepass.Run(bare, keys, derived.IsDerived, k => noteOf.GetValueOrDefault(k), earlier, lines, targetLanguage, askLine);
         }
 
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
@@ -188,6 +218,6 @@ public static class MainPass
 
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
             lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote,
-            realigned.Odd, realigned.Answers.Count);
+            realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged);
     }
 }

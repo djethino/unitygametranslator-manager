@@ -16,7 +16,7 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
 /// one for the terms), in what order (the terms first), and what is made of the answers (the derived texts follow their source).
 ///
 /// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms. What it does NOT port, and a pass over a game says so: the
-/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is, capitals, the final mark,
+/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is,
 /// words half in one script), the notes of the lists' entries (they come with the templates' induction), and the lines of the templates.
 ///
 /// The model is not here: <paramref name="askLine"/> and <paramref name="askTerm"/> are the one door a pass asks through (the ledger, the guard, then a model),

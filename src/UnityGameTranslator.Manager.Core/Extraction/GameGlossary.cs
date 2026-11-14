@@ -60,7 +60,7 @@ public static class GameGlossary
     /// A name: no tag, slot, asterisk or line break, no sentence, two words or more, its last word written with a capital. A capital is a
     /// sign only in a text that also writes small letters: written all in capitals, every word has one, and `A PAIR OF` was read as a name.
     /// </summary>
-    internal static bool IsNameText(string k) => IsName(k);
+    public static bool IsNameText(string k) => IsName(k);
 
     private static bool IsName(string k)
     {

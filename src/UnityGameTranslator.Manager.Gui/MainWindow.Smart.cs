@@ -109,7 +109,7 @@ public partial class MainWindow
         if (unreadable is not null)
         {
             yield return Callout(unreadable, Tone.Warning);
-            if (state.Answers > 0) yield return Card(AnswersBlock(report, state, folder, running));
+            if (state.Answers > 0) yield return Card(AnswersBlock(report, state, folder, running, withDelete: true));
             yield break;
         }
 
@@ -322,11 +322,21 @@ public partial class MainWindow
 
         panel.Children.Add(Note("Memory: " + SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory)));
 
-        var start = new Button { Content = state.Started ? "Continue" : "Start", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = !running };
+        // what a pass with the models chosen NOW can take up: « Continue » only when some kept answer is for them, and the line says how many (the others stay kept, unused)
+        SmartReuse? reuse = Spaces.IsBlank(inputs.From) || Spaces.IsBlank(inputs.Into) ? null
+            : SmartGameState.ReuseFor(folder, new PassContext(report.Game.Name, inputs.From!, inputs.Into!), inputs.ChoiceOf);
+        bool continues = reuse is null ? state.Started : reuse.Usable > 0;
+        var start = new Button { Content = continues ? "Continue" : "Start", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = !running };
         start.IsEnabled = refusals.Count == 0;
         ToolTip.SetTip(start, refusals.Count == 0 ? "Reads the game's files and asks the AI. What is answered is kept." : refusals[0].Text);
         start.Click += async (_, _) => await StartSmartAsync(report);
-        panel.Children.Add(start);
+
+        // the way to begin again from nothing, where the choice is made: the same act as the one that deletes the answers (one confirmation, one place that does it)
+        var begin = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { start } };
+        if (state.Answers > 0 && !running) begin.Children.Add(DeleteAnswersButton(report, state, folder));
+        panel.Children.Add(begin);
+        if (!running && reuse is { } now && (now.Usable > 0 || now.Other > 0))
+            panel.Children.Add(Note(now.Line));
 
         // each reason, with the way out: a control that cannot act says why, and where to go
         foreach (var refusal in refusals)
@@ -497,14 +507,23 @@ public partial class MainWindow
 
     // ── What is kept, and the one act that deletes it ────────────────────────────────────────
 
-    private Control AnswersBlock(GameReport report, SmartGameState state, string folder, bool running)
+    private Control AnswersBlock(GameReport report, SmartGameState state, string folder, bool running, bool withDelete = false)
     {
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(Note(state.Answers == 0 ? "No answer is kept for this game." : $"{Composition.Amount(state.Answers, "answer", "answers")} kept ({size}). They stay on this computer and are never sent."));
 
-        var delete = new Button { Content = "Delete recorded answers", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = state.Answers > 0 && !running };
-        ToolTip.SetTip(delete, state.Answers == 0 ? "No answer is kept." : running ? "A pass is running." : "Deletes the answers kept for this game.");
+        // with no Start card (a game this tool cannot read) the act stays with the facts
+        if (withDelete && state.Answers > 0) panel.Children.Add(DeleteAnswersButton(report, state, folder));
+        return panel;
+    }
+
+    /// <summary>The act that deletes every answer kept for a game, with its confirmation: the one place that does it, shown beside the button that starts a pass.</summary>
+    private Button DeleteAnswersButton(GameReport report, SmartGameState state, string folder)
+    {
+        string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
+        var delete = new Button { Content = "Delete recorded answers" };
+        ToolTip.SetTip(delete, "Deletes the answers kept for this game, whichever model gave them. The next pass asks every question again.");
         delete.Click += async (_, _) =>
         {
             var body = $"{Composition.Amount(state.Answers, "answer", "answers")} ({size}) will be deleted. The game and its translation are not touched. The next pass asks every question again.";
@@ -513,7 +532,6 @@ public partial class MainWindow
             _smartRuns.Remove(report.Game.Path);
             RedrawSmart(report);
         };
-        panel.Children.Add(delete);
-        return panel;
+        return delete;
     }
 }

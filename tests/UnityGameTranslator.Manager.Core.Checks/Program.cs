@@ -179,6 +179,7 @@ internal static class Program
         Run("StreamedAnswerChecks.Usage", StreamedAnswerChecks.Usage);
         Run("StreamedAnswerChecks.Models", StreamedAnswerChecks.Models);
         Run("StreamedAnswerChecks.Screens", StreamedAnswerChecks.Screens);
+        Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

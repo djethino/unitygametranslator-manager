@@ -12,6 +12,24 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unreadable">Lines of the step's file that could not be read, each named — never dropped.</param>
 public sealed record SmartStepState(string Step, string Kind, string Label, int Answers, int Questions, long Bytes, int LastPass, IReadOnlyList<string> Unreadable, string? Found);
 
+/// <summary>
+/// What is kept, seen from the models chosen NOW: the answers a pass with them can use (same model, same level, same instruction), and those of other models, kept and not used.
+/// Counted by question, so a question asked twice counts once. « Can use » is as far as the ledger can say: a question that a step puts again is the same only if what came before it is.
+/// </summary>
+public sealed record SmartReuse(int Usable, int Other)
+{
+    /// <summary>What a pass with the models chosen now takes up, in the words of the button: how many kept answers it can use, and that the others stay kept.</summary>
+    public string Line
+    {
+        get
+        {
+            string usable = Composition.Amount(Usable, "answer", "answers"), others = $" Other models: {Other:N0} kept, not used.";
+            if (Usable == 0) return "No kept answer is for these models: every question is asked again." + (Other > 0 ? others : "");
+            return $"{usable} kept for these models can be reused." + (Other > 0 ? others : "");
+        }
+    }
+}
+
 /// <summary>The last time the game's files were read: when, and what each step of the chain said (<see cref="ColdChainResult.Steps"/>).</summary>
 public sealed record SmartReading(DateTimeOffset At, IReadOnlyList<string> Lines);
 
@@ -80,6 +98,31 @@ public sealed class SmartGameState
         }
 
         return new SmartGameState(folder, steps, reading);
+    }
+
+    /// <summary>
+    /// How much of what is kept the models chosen now can use (<see cref="SmartReuse"/>): by step, the answers kept under the model, the level and the fingerprint of the instruction that
+    /// step would ask with now, and the rest. A kind with no model chosen uses nothing.
+    /// </summary>
+    public static SmartReuse ReuseFor(string folder, PassContext context, Func<string, SmartChoice> choiceOf)
+    {
+        var ledger = new QuestionLedger(folder);
+        int usable = 0, other = 0;
+        foreach (var step in AskedSteps)
+        {
+            var spec = PassSteps.Of(step)!;
+            var chosen = choiceOf(spec.Kind).Choice;
+            string effort = chosen?.Effort ?? "recommended", rule = PassSteps.RuleOf(spec, context);
+            var seen = new HashSet<(string, string, string, string)>();
+            foreach (var entry in ledger.Read(step, out _))
+            {
+                if (!seen.Add((entry.Model, entry.Effort, entry.Rule, entry.Question))) continue;
+                if (chosen is not null && entry.Model == chosen.Model && entry.Effort == effort && entry.Rule == rule) usable++;
+                else other++;
+            }
+        }
+
+        return new SmartReuse(usable, other);
     }
 
     /// <summary>Keeps what the last reading of the game's files said, to be shown the next time without reading them again.</summary>

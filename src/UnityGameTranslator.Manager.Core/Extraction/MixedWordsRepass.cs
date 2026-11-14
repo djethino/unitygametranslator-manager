@@ -48,7 +48,7 @@ public static class MixedWordsRepass
         var runs = new List<(string, string)>();
         string? script = null;
         var sb = new StringBuilder();
-        for (int i = 0; i < word.Length; i += char.IsSurrogatePair(word, i) ? 2 : 1)
+        for (int i = 0; i < word.Length; i += TextChars.Width(word, i))
         {
             int cp = char.ConvertToUtf32(word, i);
             string? s = Writing.ScriptOfLetter(cp);

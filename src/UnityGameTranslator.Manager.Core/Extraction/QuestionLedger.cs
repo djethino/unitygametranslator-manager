@@ -137,7 +137,7 @@ public sealed class QuestionLedger
         }
         Expect("{\"pass\":");
         int digits = at;
-        while (at < line.Length && char.IsDigit(line[at])) at++;
+        while (at < line.Length && line[at] is >= '0' and <= '9') at++;
         if (!int.TryParse(line.AsSpan(digits, at - digits), out int pass)) throw new FormatException("no pass number");
         Expect(",\"model\":"); string model = Text();
         Expect(",\"effort\":"); string effort = Text();

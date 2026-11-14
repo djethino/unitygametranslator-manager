@@ -111,7 +111,7 @@ public static class ShapingQuestion
             int j = 0;
             foreach (char c in shown)
             {
-                if (!char.IsLetterOrDigit(c)) continue;
+                if (!UnityGameTranslator.Common.UnicodeCategories.IsLetterOrDigit(c)) continue;
                 while (j < stored.Length && stored[j] != c) j++;
                 if (j == stored.Length) return false;
                 j++;

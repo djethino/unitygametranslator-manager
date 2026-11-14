@@ -371,7 +371,7 @@ public sealed class GameRecipes
         var listsIn = run.Where(p => p != null && p.Dimension != null).Select(p => p.Dimension).Distinct().Count();
         // a WORD: a literal with a letter, a text of the game, and no markup — `<color=red>[敌]</color>` is a styled fragment
         // the markup rung answers, not a word of the name (a word joined from texts of the game is one too)
-        bool WordAt(Piece p) => p.Dimension == null && p.Values[0].Any(char.IsLetter) && (_isText(p.Values[0]) || p.OfTexts) && p.Values[0].IndexOf('<') < 0;
+        bool WordAt(Piece p) => p.Dimension == null && TextChars.HasLetter(p.Values[0]) && (_isText(p.Values[0]) || p.OfTexts) && p.Values[0].IndexOf('<') < 0;
         if (listsIn == 1 && run.Any(WordAt))
         {
             while (run.Count > 0 && run[0].Dimension == null && !WordAt(run[0])) run.RemoveAt(0);
@@ -458,7 +458,7 @@ public sealed class GameRecipes
         if (!line.Any(g => g.Text == null))
         {
             string alone = string.Concat(line.Select(g => g.Text)).Trim();
-            if (_frameLines && alone.Any(char.IsLetter) && line.All(g => _isKeptRaw(g.Unit!)) && !_isText(alone)) { _made.Add(alone); lines.Add($"  line of a frame made a text in {method}: {Str(alone)}"); }
+            if (_frameLines && TextChars.HasLetter(alone) && line.All(g => _isKeptRaw(g.Unit!)) && !_isText(alone)) { _made.Add(alone); lines.Add($"  line of a frame made a text in {method}: {Str(alone)}"); }
             return;
         }
         string shape = string.Concat(line.Select(g => g.Text ?? "{…}"));
@@ -503,11 +503,11 @@ public sealed class GameRecipes
         if (run.Count == 1 || (listPieces.Count == 0 && texts == 0 && !filledHere && !_frameLines && !_sheetLines)) return;
         // a line made of KNOWN PIECES only — every hole a list, every word of the frame a text of the file itself: the
         // composition answers it piece by piece; a template's frame, translated again as one line, only risks another word
-        if (numbers == 0 && texts == 0 && line.Where(g => g.Text != null && g.Text.Any(char.IsLetter)).All(g => _isText(g.Text!)))
+        if (numbers == 0 && texts == 0 && line.Where(g => g.Text != null && TextChars.HasLetter(g.Text)).All(g => _isText(g.Text!)))
         { lines.Add($"  line made of known pieces, left to the composition, in {method}: {Str(shape)}"); return; }
         // a line with no list — text holes, or numbers a literal fills: its frame must hold words, and that frame be the game's
         // text — the literals it is written from kept by the routing
-        var words = line.Where(g => g.Text != null && g.Text.Any(char.IsLetter)).ToList();
+        var words = line.Where(g => g.Text != null && TextChars.HasLetter(g.Text)).ToList();
         if (listPieces.Count == 0 && words.Count == 0) return;
         if (listPieces.Count == 0 && !words.All(g => _isKeptRaw(g.Unit!)))
         { lines.Add($"  line with no list, its frame not kept as text, in {method}: {Str(shape)}"); return; }

@@ -19,6 +19,8 @@ internal static class TextHoldsChecks
         Program.Check(GameTokens.StandsInSentence("Hello #Name# and welcome", "#Name#") && GameTokens.StandsInSentence("你好#Name#欢迎", "#Name#") && GameTokens.StandsInSentence("こんにちは#Name#さん", "#Name#")
                       && !GameTokens.StandsInSentence("#Name#", "#Name#") && !GameTokens.StandsInSentence("Assets/#Name#_icon", "#Name#"),
             "a token stands in a sentence when the text around it holds a space, or a letter of a script that writes none; an identifier holds neither", "");
+        Program.Check(TextChars.HasLetter("42 %") == false && TextChars.HasLetter("42 é") && TextChars.HasLetter("𠀀") && TextChars.HasLetter("😀") == false && TextChars.IsLayout(" \t\n") && !TextChars.IsLayout(" a "),
+            "a letter is the socle's, a letter outside the first plane too, and a layout is nothing but spaces and controls", "");
         Program.Check(TextHolds.Holds("Modules d’échange", "Module d'Échange"), "the typographic apostrophe is the same mark", "");
         // what it does not find, said: a prefix glued to an Arabic word, as the socle's own finding does not find it either
         Program.Check(!TextHolds.Holds("افتح بالمفتاح", "المفتاح"), "an Arabic word with its prefix glued (a preposition) is not found: the socle does not find it either, it asks the file's recorded forms", "");

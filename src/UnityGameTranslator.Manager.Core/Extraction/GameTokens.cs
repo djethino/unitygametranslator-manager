@@ -34,7 +34,7 @@ public static class GameTokens
     {
         string rest = text.Replace(token, "").Trim();
         if (rest.Contains(' ')) return true;
-        for (int i = 0; i < rest.Length; i += char.IsSurrogatePair(rest, i) ? 2 : 1)
+        for (int i = 0; i < rest.Length; i += TextChars.Width(rest, i))
         {
             int cp = char.ConvertToUtf32(rest, i);
             if (UnicodeCategories.Of(cp)[0] == 'L' && !WordGlue.IsGlued(cp)) return true;
@@ -53,7 +53,7 @@ public static class GameTokens
 
         // a token: replaced at least once by a COMPUTED text (a fixed fallback beside it is common), holds a letter, and is
         // written in the extracted texts
-        var tokens = facts.Replaced.Where(p => p.Value.Computed > 0 && p.Key.Any(char.IsLetter) && InTexts(p.Key)).Select(p => p.Key).ToList();
+        var tokens = facts.Replaced.Where(p => p.Value.Computed > 0 && TextChars.HasLetter(p.Key) && InTexts(p.Key)).Select(p => p.Key).ToList();
         var notes = new List<string>();
 
         // …and the tokens the code keeps in a LIST of literals and replaces one by one: a `Replace` whose old text is not a literal
@@ -61,7 +61,7 @@ public static class GameTokens
         // ⚠ The code alone does not tell such a list from a list of IDENTIFIERS: the texts tell — a token stands INSIDE a sentence
         // (a text that holds a space outside it), an identifier's prefix only in identifiers.
         bool InSentence(string r) => texts.Any(t => t.Contains(r, StringComparison.Ordinal) && StandsInSentence(t, r));
-        var listed = ListedTokens(facts).Where(t => t.Any(char.IsLetter) && InSentence(t)).ToList();
+        var listed = ListedTokens(facts).Where(t => TextChars.HasLetter(t) && InSentence(t)).ToList();
         tokens = tokens.Concat(listed).Distinct(StringComparer.Ordinal).OrderBy(r => r, StringComparer.Ordinal).ToList();
         if (listed.Count > 0) notes.Add($"{listed.Count} from lists of literals a type replaces one by one (e.g. {string.Join(", ", listed.Take(3))})");
 
@@ -73,7 +73,7 @@ public static class GameTokens
             var digits = Regex.Match(t, @"\d+");
             if (!digits.Success || Regex.Matches(t, @"\d+").Count != 1) continue;
             string before = t.Substring(0, digits.Index), after = t.Substring(digits.Index + digits.Length);
-            if (!before.Any(char.IsLetter) && !after.Any(char.IsLetter)) continue;   // a bare number is no family
+            if (!TextChars.HasLetter(before) && !TextChars.HasLetter(after)) continue;   // a bare number is no family
             var shape = new Regex(Regex.Escape(before) + @"\d+" + Regex.Escape(after));
             foreach (var text in texts)
                 foreach (Match m in shape.Matches(text))
@@ -105,10 +105,10 @@ public static class GameTokens
             to.Add(Literal(c.Arguments[2]) ? Unquoted(c.Arguments[2]) : "\u0000computed");
         }
         var texts = shown.SelectMany(u => u.Texts).Distinct().ToList();
-        bool Layout(string s) => Regex.Replace(s, "<[^<>]+>", "").All(ch => char.IsWhiteSpace(ch) || char.IsControl(ch));
+        bool Layout(string s) => TextChars.IsLayout(Regex.Replace(s, "<[^<>]+>", ""));
         // a removal (`.png` → "") is no markup either: the new text must hold something
         return into.Where(p => p.Value.Count == 1 && p.Value.First() is string to && to.Length > 0 && to[0] != '\u0000' && to != p.Key && Layout(to)
-                && p.Key.Any(char.IsLetter) && !tokens.Contains(p.Key) && texts.Any(t => t.Contains(p.Key, StringComparison.Ordinal)))
+                && TextChars.HasLetter(p.Key) && !tokens.Contains(p.Key) && texts.Any(t => t.Contains(p.Key, StringComparison.Ordinal)))
             .Select(p => (p.Key, p.Value.First())).OrderByDescending(p => p.Key.Length).ToList();
     }
 

@@ -36,7 +36,7 @@ public static class LexiconRepass
             if (c[0] != 'P' && c[0] != 'S') continue;
             bool inside = i > 0 && i + 1 < s.Length && InWord(UnicodeCategories.Of(s, i - 1)) && InWord(UnicodeCategories.Of(s, i + 1));
             if (inside && c is "Po" or "Pf" or "Pd") continue;
-            marks.Add((i > 0 && char.IsWhiteSpace(s[i - 1]) ? " " : "") + s[i] + (i + 1 < s.Length && char.IsWhiteSpace(s[i + 1]) ? " " : ""));
+            marks.Add((i > 0 && KeyChars.IsSpace(s[i - 1]) ? " " : "") + s[i] + (i + 1 < s.Length && KeyChars.IsSpace(s[i + 1]) ? " " : ""));
         }
 
         return marks;

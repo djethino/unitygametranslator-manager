@@ -57,7 +57,7 @@ public sealed class SmartGameState
         string full = Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), key = Casing.Lower(full)!;
         string hash = UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))).Substring(0, 12));
         string name = new string(Path.GetFileName(full)
-            .Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+            .Select(c => UnityGameTranslator.Common.UnicodeCategories.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         return Path.Combine(platform.UserDataDirectory, "smart", (name.Length == 0 ? "game" : name) + "-" + hash);
     }
 

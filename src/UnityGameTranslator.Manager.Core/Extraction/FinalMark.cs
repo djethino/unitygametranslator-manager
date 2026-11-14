@@ -26,7 +26,7 @@ public static class FinalMark
         while (end > 0)
         {
             char c = s[end - 1];
-            if (char.IsWhiteSpace(c) || c is '"' or '\'' || UnicodeCategories.Of(c.ToString(), 0) is "Pe" or "Pf" or "Pi") { end--; continue; }
+            if (KeyChars.IsSpace(c) || c is '"' or '\'' || UnicodeCategories.Of(c.ToString(), 0) is "Pe" or "Pf" or "Pi") { end--; continue; }
             if (c == '>' && TagStart(s, end) is { } start) { end = start; continue; }
             break;
         }
@@ -42,7 +42,7 @@ public static class FinalMark
         for (int i = open + 1; i < end - 1; i++)
             if (s[i] is '<' or '>') return null;
         int first = open + 1 < end && s[open + 1] == '/' ? open + 2 : open + 1;
-        return first < end - 1 && char.IsAsciiLetter(s[first]) ? open : null;
+        return first < end - 1 && s[first] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') ? open : null;
     }
 
     /// <summary>The texts whose answer lost the source's final mark, in the order they are asked again (by their letters).</summary>

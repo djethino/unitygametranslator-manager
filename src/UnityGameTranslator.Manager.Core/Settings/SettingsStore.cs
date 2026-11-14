@@ -76,7 +76,7 @@ public sealed class SettingsStore
         loaded.AiApiKey = Secrets.Unprotect(loaded.AiApiKeyStored);
         loaded.Smart ??= new SmartSettings();   // a file that says "smart": null is one that chose nothing
         loaded.Smart.AiApiKey = Secrets.Unprotect(loaded.Smart.AiApiKeyStored);
-        loaded.Smart.AiUrl = Endpoints.Canonical(loaded.Smart.AiUrl);
+        loaded.Smart.AiUrl = loaded.Smart.HasOwnServer ? Endpoints.Canonical(loaded.Smart.AiUrl!) : null;   // none, or an empty one: the server of Mod defaults
         loaded.ProxyPassword = Secrets.Unprotect(loaded.ProxyPasswordStored);
         loaded.GoogleApiKey = Secrets.Unprotect(loaded.GoogleApiKeyStored);
         loaded.DeeplApiKey = Secrets.Unprotect(loaded.DeeplApiKeyStored);

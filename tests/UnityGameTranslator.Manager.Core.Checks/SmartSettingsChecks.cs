@@ -85,5 +85,18 @@ internal static class SmartSettingsChecks
         Program.Check(SmartResolver.For("routing", defaults, false, own) is { Source: SmartChoiceSource.Game, Choice.Model: "game-model" }, "a game that says it has its own takes its own", "");
         Program.Check(SmartResolver.For("holes", defaults, false, own) is { Source: SmartChoiceSource.NotSet, Choice: null }, "…and a kind it has no choice for is not set: it does not fall back to Smart defaults behind the person's back", "");
         Program.Check(SmartResolver.For("glossary", defaults, null, null) is { Source: SmartChoiceSource.NotSet }, "a kind nobody set is not set", "");
+
+        // « All actions »: what every kind uses unless it has its own; a kind's own wins, and a game that has its own never borrows it
+        var withAll = new SmartSettings { All = new SmartKindChoice { Model = "all-model", Effort = "none" }, Kinds = { ["holes"] = new SmartKindChoice { Model = "own-holes" } } };
+        Program.Check(SmartResolver.For("glossary", withAll, null, null) is { Source: SmartChoiceSource.AllActions, Choice.Model: "all-model" }, "a kind with no choice of its own follows All actions, and says so", "");
+        Program.Check(SmartResolver.For("holes", withAll, null, null) is { Source: SmartChoiceSource.SmartDefaults, Choice.Model: "own-holes" }, "a kind with its own choice keeps it over All actions", "");
+        Program.Check(SmartResolver.For("glossary", withAll, false, own) is { Source: SmartChoiceSource.NotSet }, "a game with its own choices does not borrow All actions behind the person's back", "");
+        Program.Check(new SmartSettings { All = new SmartKindChoice { Model = " " } }.IsEmpty && !new SmartSettings { All = new SmartKindChoice { Model = "m" } }.IsEmpty,
+            "All actions with no model is nothing chosen; with one it is something", "");
+
+        // the server: Smart's own, else the one of Mod defaults, else none — and the key travels with the server it belongs to
+        Program.Check(SmartServers.For(new SmartSettings(), "http://m", "mk") is { Source: SmartServerSource.ModDefaults, Url: "http://m", Key: "mk" }, "no server of its own: the smart asks the one of Mod defaults, with that one's key", "");
+        Program.Check(SmartServers.For(new SmartSettings { AiUrl = "http://s", AiApiKey = "sk" }, "http://m", "mk") is { Source: SmartServerSource.Own, Url: "http://s", Key: "sk" }, "a server of its own is used with its own key, never the mod's", "");
+        Program.Check(SmartServers.For(new SmartSettings { AiUrl = "  " }, "", null) is { Source: SmartServerSource.NotSet, Url: null }, "an empty address is no server, and Mod defaults not filled in leaves none: the smart says so", "");
     }
 }

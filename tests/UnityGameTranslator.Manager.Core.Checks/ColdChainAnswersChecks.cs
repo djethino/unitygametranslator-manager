@@ -69,6 +69,49 @@ internal static class ColdChainAnswersChecks
         finally { foreach (var f in new[] { folder, record }) if (Directory.Exists(f)) Directory.Delete(f, true); }
     }
 
+    public static void State()
+    {
+        Program.Section("Smart game state: what is kept for a game, read from its folder");
+
+        string data = NewFolder();
+        try
+        {
+            var platform = new SmartSettingsChecks.FolderPlatform(data);
+            string one = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Some Game")), same = SmartGameState.Folder(platform, Path.Combine(data, "GAMES", "Some Game") + Path.DirectorySeparatorChar);
+            string other = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Other Game"));
+            Program.Check(one == same && one != other && one.StartsWith(data, StringComparison.Ordinal) && !one.Contains("Games\\"),
+                "a game's folder is the Manager's own, the same for the same game however its path is spelled, and another for another game", one);
+
+            Program.Check(!SmartGameState.Read(one).Started && SmartGameState.Read(one).Answers == 0 && SmartGameState.Read(one).Steps.Count == SmartGameState.AskedSteps.Count,
+                "a game nothing was kept for has every step at zero and has not started", "");
+
+            var ledger = new QuestionLedger(one);
+            ledger.Append(new LedgerEntry("routing", 1, "m", "none", "r", "q1", "all"));
+            ledger.Append(new LedgerEntry("routing", 1, "m", "none", "r", "q2", "none"));
+            ledger.Append(new LedgerEntry("routing", 2, "m", "none", "r", "q1", "all"));
+            ledger.Append(new LedgerEntry("translation", 1, "m", "none", "r", "Hello", "Bonjour"));
+            File.AppendAllText(ledger.PathOf("holes"), "not a ledger line\n");
+            SmartGameState.WriteReading(one, new[] { "game: 8 sources", "routing: 2 units asked" }, new DateTimeOffset(2026, 11, 14, 9, 0, 0, TimeSpan.Zero));
+
+            var state = SmartGameState.Read(one);
+            var routing = state.Steps.Single(s => s.Step == "routing");
+            Program.Check(state.Started && routing.Answers == 3 && routing.Questions == 2 && routing.LastPass == 2 && routing.Bytes > 0 && routing.Label == "Language detection"
+                          && state.Steps.Single(s => s.Step == "translation").Answers == 1 && state.Answers == 4,
+                "the answers kept are counted per step — every pass, the distinct questions, the last pass — under the step's name on the screens", $"{routing.Answers} {routing.Questions} {routing.LastPass}");
+            Program.Check(state.Steps.Single(s => s.Step == "holes").Unreadable.Count == 1 && state.Steps.Single(s => s.Step == "holes").Answers == 0,
+                "a line that cannot be read is named, never dropped quietly", string.Join(" | ", state.Steps.Single(s => s.Step == "holes").Unreadable));
+            Program.Check(state.LastReading is { } r && r.At.Year == 2026 && r.Lines.Count == 2 && routing.Found == "routing: 2 units asked" && state.Steps.Single(s => s.Step == "shaping").Found is null,
+                "what the last reading found is shown beside the step it belongs to, and a step it said nothing of shows nothing", "");
+
+            long before = state.Bytes;
+            var (answers, bytes) = SmartGameState.DeleteAnswers(one);
+            var after = SmartGameState.Read(one);
+            Program.Check(answers == 4 && bytes == before && after.Answers == 0 && after.LastReading is not null && after.Steps.All(s => s.Unreadable.Count == 0),
+                "deleting the answers says how many and how big, removes all of them and keeps the reading of the files (it is no answer)", $"{answers} {bytes} {before}");
+        }
+        finally { if (Directory.Exists(data)) Directory.Delete(data, true); }
+    }
+
     private static bool Throws<T>(Action act) where T : Exception
     {
         try { act(); return false; }

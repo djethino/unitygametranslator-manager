@@ -33,6 +33,9 @@ public sealed class QuestionLedger
 
     private string FileOf(string step) => Path.Combine(_folder, step + ".ledger.jsonl");
 
+    /// <summary>The file a step's answers are kept in.</summary>
+    public string PathOf(string step) => FileOf(step);
+
     /// <summary>Adds an answer to its step's file: one line, written whole.</summary>
     public void Append(LedgerEntry entry)
     {

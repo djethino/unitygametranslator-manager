@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Checks;
 /// <summary>What the Manager's own AI uses (Smart defaults): kept apart from the mod's, the key encrypted, nothing invented, and the answer to « which model here? ».</summary>
 internal static class SmartSettingsChecks
 {
-    private sealed class FolderPlatform : IPlatform
+    internal sealed class FolderPlatform : IPlatform
     {
         public FolderPlatform(string folder) { UserDataDirectory = folder; RuntimeStateDirectory = folder; }
         public string OsId => "test";

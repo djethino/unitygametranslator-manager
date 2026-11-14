@@ -1,0 +1,121 @@
+using System.Text.Json;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Model;
+using UnityGameTranslator.Manager.Core.Platform;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>What the answers kept for one step say: how many, how big, and the pass they come from.</summary>
+/// <param name="Step">The step's name in the ledger — the id of its <see cref="SmartKind"/>.</param>
+/// <param name="Answers">The answers kept, every model and every pass counted: what « delete » would remove.</param>
+/// <param name="Unreadable">Lines of the step's file that could not be read, each named — never dropped.</param>
+public sealed record SmartStepState(string Step, string Label, int Answers, int Questions, long Bytes, int LastPass, IReadOnlyList<string> Unreadable, string? Found);
+
+/// <summary>The last time the game's files were read: when, and what each step of the chain said (<see cref="ColdChainResult.Steps"/>).</summary>
+public sealed record SmartReading(DateTimeOffset At, IReadOnlyList<string> Lines);
+
+/// <summary>
+/// WHERE A GAME STANDS in the cold chain, read from what is kept for it: the answers of each step and the last reading of its files.
+/// Nothing here is a setting, and nothing is recomputed: the state is what the folder holds.
+///
+/// ⚠ The folder is the Manager's own, per game — never the game's, never beside the published translation: it holds text of the game and
+/// the raw answers of a model (<see cref="Folder"/>).
+/// </summary>
+public sealed class SmartGameState
+{
+    private const string ReadingFile = "reading.json";
+
+    public SmartGameState(string folder, IReadOnlyList<SmartStepState> steps, SmartReading? reading)
+    {
+        FolderPath = folder;
+        Steps = steps;
+        LastReading = reading;
+    }
+
+    public string FolderPath { get; }
+
+    /// <summary>The steps that ask a model, in the order of the chain, with what is kept for each (zero when nothing).</summary>
+    public IReadOnlyList<SmartStepState> Steps { get; }
+
+    /// <summary>The last time the game's files were read, or null when they never were.</summary>
+    public SmartReading? LastReading { get; }
+
+    public int Answers => Steps.Sum(s => s.Answers);
+
+    public long Bytes => Steps.Sum(s => s.Bytes);
+
+    /// <summary>Whether a pass has begun in this game: some answer is kept, or the files were read.</summary>
+    public bool Started => Answers > 0 || LastReading is not null;
+
+    /// <summary>The steps that ask a model, as the ledger names them: the ids of <see cref="SmartKinds"/> the chain uses today.</summary>
+    public static readonly IReadOnlyList<string> AskedSteps = new[] { "routing", "selection", "shaping", "holes", "translation", "glossary" };
+
+    /// <summary>The folder a game's answers and last reading are kept in: the Manager's data folder, a name the game's folder gives and a hash that tells two apart.</summary>
+    public static string Folder(IPlatform platform, string gamePath)
+    {
+        string full = Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), key = full.ToLowerInvariant();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))).Substring(0, 12).ToLowerInvariant();
+        string name = new string(Path.GetFileName(full)
+            .Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        return Path.Combine(platform.UserDataDirectory, "smart", (name.Length == 0 ? "game" : name) + "-" + hash);
+    }
+
+    public static SmartGameState Read(string folder)
+    {
+        var ledger = new QuestionLedger(folder);
+        var reading = ReadingOf(folder);
+        var steps = new List<SmartStepState>();
+        foreach (var step in AskedSteps)
+        {
+            var entries = ledger.Read(step, out var unreadable);
+            string path = ledger.PathOf(step);
+            long bytes = File.Exists(path) ? new FileInfo(path).Length : 0;
+            string? found = reading?.Lines.FirstOrDefault(l => l.StartsWith(step + ":", StringComparison.Ordinal));
+            steps.Add(new SmartStepState(step, SmartKinds.Of(step)?.Label ?? step, entries.Count, entries.Select(e => e.Question).Distinct(StringComparer.Ordinal).Count(), bytes,
+                entries.Select(e => e.Pass).DefaultIfEmpty(0).Max(), unreadable, found));
+        }
+
+        return new SmartGameState(folder, steps, reading);
+    }
+
+    /// <summary>Keeps what the last reading of the game's files said, to be shown the next time without reading them again.</summary>
+    public static void WriteReading(string folder, IReadOnlyList<string> lines, DateTimeOffset at)
+    {
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, ReadingFile), temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(new { at, lines }, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temp, path, overwrite: true);
+    }
+
+    private static SmartReading? ReadingOf(string folder)
+    {
+        string path = Path.Combine(folder, ReadingFile);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            return new SmartReading(doc.RootElement.GetProperty("at").GetDateTimeOffset(),
+                doc.RootElement.GetProperty("lines").EnumerateArray().Select(l => l.GetString() ?? "").ToList());
+        }
+        catch (Exception ex) when (Reading.Failed(ex) || ex is KeyNotFoundException)
+        {
+            // A reading that cannot be read is no reading: the page says the files were not read, and the next reading writes it again.
+            Faults.Say("SmartGameState.ReadingOf", ex, Path.GetFileName(folder));
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Removes every answer kept for the game — the only act that does. What was read of its files stays (it is no answer). Returns how many
+    /// answers and how many bytes went, the figures the confirmation named.
+    /// </summary>
+    public static (int Answers, long Bytes) DeleteAnswers(string folder)
+    {
+        var state = Read(folder);
+        var ledger = new QuestionLedger(folder);
+        foreach (var step in AskedSteps)
+            if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
+        return (state.Answers, state.Bytes);
+    }
+}

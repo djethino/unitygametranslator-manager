@@ -1,3 +1,4 @@
+using UnityGameTranslator.Manager.Core.Model;
 using System.Reflection;
 using System.Text.Json;
 using UnityGameTranslator.Manager.Core.Settings;
@@ -91,6 +92,7 @@ internal static class PreferenceFieldsChecks
             var t when t == typeof(int) => 7,
             var t when t == typeof(int?) => 42,
             var t when t == typeof(GameModOverrides) => new GameModOverrides { TargetLanguage = "French" },
+            var t when t == typeof(Dictionary<string, SmartKindChoice>) => new Dictionary<string, SmartKindChoice> { ["routing"] = new SmartKindChoice { Model = "an answer", Effort = "low" } },
             var t => throw new InvalidOperationException(
                 $"{field.Name} is a {t.Name}: say here what an answer to it looks like"),
         };

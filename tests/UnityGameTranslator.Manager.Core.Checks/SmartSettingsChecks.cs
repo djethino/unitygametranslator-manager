@@ -1,0 +1,89 @@
+using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.Model;
+using UnityGameTranslator.Manager.Core.Platform;
+using UnityGameTranslator.Manager.Core.Settings;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+/// <summary>What the Manager's own AI uses (Smart defaults): kept apart from the mod's, the key encrypted, nothing invented, and the answer to « which model here? ».</summary>
+internal static class SmartSettingsChecks
+{
+    private sealed class FolderPlatform : IPlatform
+    {
+        public FolderPlatform(string folder) { UserDataDirectory = folder; RuntimeStateDirectory = folder; }
+        public string OsId => "test";
+        public GameArchitecture HostArchitecture => default;
+        public IEnumerable<string> SteamRoots() => Array.Empty<string>();
+        public IEnumerable<GameRootHint> ExtraGameRoots() => Array.Empty<GameRootHint>();
+        public string UserDataDirectory { get; }
+        public string RuntimeStateDirectory { get; }
+        public string SelfInstallDirectory => UserDataDirectory;
+        public string ExecutableFileName => "test";
+        public IReadOnlyList<LauncherKind> LauncherKinds => Array.Empty<LauncherKind>();
+        public IReadOnlyList<string> CreateLauncher(LauncherKind kind, string executable) => Array.Empty<string>();
+        public string? RegisterInstalled(ToolInstallation installation) => null;
+        public void UnregisterInstalled(string registration) { }
+        public bool IsRegistered(string registration) => false;
+        public IReadOnlyList<string>? RegisterPackType(ToolInstallation installation) => null;
+        public void UnregisterPackType() { }
+        public PackTypeState PackTypeStateFor(ToolInstallation installation) => default;
+        public bool? HasDotnetDesktopRuntime(string majorVersion) => null;
+        public bool NeedsDllOverride(GameInstall game) => false;
+        public bool IsGameRunning(GameInstall game) => false;
+        public string? SystemLanguage() => "en";
+        public long? VideoMemoryBytes() => null;
+        public IEnumerable<string> FontFolders() => Array.Empty<string>();
+        public IEnumerable<(string Name, string Path)> RegisteredFonts() => Array.Empty<(string, string)>();
+    }
+
+    public static void Keeping()
+    {
+        Program.Section("Smart settings: what the Manager's own AI uses");
+
+        Program.Check(SmartKinds.All.Select(k => k.Id).Distinct().Count() == SmartKinds.All.Count
+                      && SmartActionCases.Build().Select(c => c.Action).Distinct().All(a => SmartKinds.Of(a) is not null),
+            "the kinds of action are one list with one name each, and every action the model test asks is one of them", string.Join(", ", SmartKinds.All.Select(k => k.Id)));
+
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-smart-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var platform = new FolderPlatform(folder);
+            Directory.CreateDirectory(folder);
+            var store = new SettingsStore(platform);
+            Program.Check(store.Current.Smart.IsEmpty && store.Current.Smart.ChoiceFor("routing") is null, "nothing is chosen until a person chooses it", "");
+
+            store.Current.AiUrl = "http://localhost:11434";   // the MOD's server, not the Manager's
+            store.Current.Smart.AiUrl = "http://localhost:8080";
+            store.Current.Smart.AiApiKey = "sk-the-secret-key";
+            store.Current.Smart.Kinds["routing"] = new SmartKindChoice { Model = "model-a", Effort = "none" };
+            store.Current.Smart.Kinds["holes"] = new SmartKindChoice { Model = "model-b" };
+            store.Current.Smart.Kinds["shaping"] = new SmartKindChoice { Model = "", Effort = "low" };   // a level with no model is nothing chosen
+            store.Save(store.Current);
+
+            string onDisk = File.ReadAllText(Path.Combine(folder, InstallerSettings.FileName));
+            Program.Check(!onDisk.Contains("sk-the-secret-key") && onDisk.Contains("\"ai_api_key\""), "the Manager's key is encrypted on disk, as the mod's is", "");
+
+            var again = new SettingsStore(platform).Current;
+            Program.Check(again.Smart.AiApiKey == "sk-the-secret-key" && again.Smart.AiUrl == "http://127.0.0.1:8080" && again.AiUrl == "http://127.0.0.1:11434"
+                          && again.Smart.AiUrl != again.AiUrl,
+                "reopened, the key is back, the address is the machine's one spelling, and the mod's server is not the Manager's", again.Smart.AiUrl);
+            Program.Check(again.Smart.ChoiceFor("routing") is { Model: "model-a", Effort: "none" } && again.Smart.ChoiceFor("holes") is { Model: "model-b", Effort: null }
+                          && again.Smart.ChoiceFor("shaping") is null && again.Smart.ChoiceFor("glossary") is null,
+                "a model and a level per kind come back; a level with no model, or a kind never chosen, is not set", "");
+
+            // a file from before, or one that says null, chose nothing and loses nothing else
+            File.WriteAllText(Path.Combine(folder, InstallerSettings.FileName), "{\"target_language\":\"fr\",\"smart\":null}");
+            var old = new SettingsStore(platform).Current;
+            Program.Check(old.Smart is not null && old.Smart.IsEmpty && old.TargetLanguage == "fr", "a settings file with no Smart, or a null one, chose nothing", "");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+
+        var defaults = new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Model = "default-model", Effort = "low" }, ["holes"] = new SmartKindChoice { Model = "default-holes" } } };
+        var own = new Dictionary<string, SmartKindChoice> { ["routing"] = new SmartKindChoice { Model = "game-model" } };
+        Program.Check(SmartResolver.For("routing", defaults, null, null) is { Source: SmartChoiceSource.SmartDefaults, Choice.Model: "default-model" }, "a game nobody decided for takes Smart defaults", "");
+        Program.Check(SmartResolver.For("routing", defaults, true, own) is { Source: SmartChoiceSource.SmartDefaults, Choice.Model: "default-model" }, "a game that uses Smart defaults ignores what it once held of its own", "");
+        Program.Check(SmartResolver.For("routing", defaults, false, own) is { Source: SmartChoiceSource.Game, Choice.Model: "game-model" }, "a game that says it has its own takes its own", "");
+        Program.Check(SmartResolver.For("holes", defaults, false, own) is { Source: SmartChoiceSource.NotSet, Choice: null }, "…and a kind it has no choice for is not set: it does not fall back to Smart defaults behind the person's back", "");
+        Program.Check(SmartResolver.For("glossary", defaults, null, null) is { Source: SmartChoiceSource.NotSet }, "a kind nobody set is not set", "");
+    }
+}

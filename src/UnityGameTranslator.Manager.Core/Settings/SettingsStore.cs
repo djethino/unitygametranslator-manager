@@ -74,6 +74,9 @@ public sealed class SettingsStore
             loaded.BepInEx6Channel = new InstallerSettings().BepInEx6Channel;
 
         loaded.AiApiKey = Secrets.Unprotect(loaded.AiApiKeyStored);
+        loaded.Smart ??= new SmartSettings();   // a file that says "smart": null is one that chose nothing
+        loaded.Smart.AiApiKey = Secrets.Unprotect(loaded.Smart.AiApiKeyStored);
+        loaded.Smart.AiUrl = Endpoints.Canonical(loaded.Smart.AiUrl);
         loaded.ProxyPassword = Secrets.Unprotect(loaded.ProxyPasswordStored);
         loaded.GoogleApiKey = Secrets.Unprotect(loaded.GoogleApiKeyStored);
         loaded.DeeplApiKey = Secrets.Unprotect(loaded.DeeplApiKeyStored);
@@ -155,6 +158,7 @@ public sealed class SettingsStore
             // back as defaults, silently discarding what the user chose.
             // Encrypted on the way out, every time: the only path from memory to disk.
             settings.AiApiKeyStored = Secrets.Protect(settings.AiApiKey);
+            settings.Smart.AiApiKeyStored = Secrets.Protect(settings.Smart.AiApiKey);
             settings.ProxyPasswordStored = Secrets.Protect(settings.ProxyPassword);
             settings.GoogleApiKeyStored = Secrets.Protect(settings.GoogleApiKey);
             settings.DeeplApiKeyStored = Secrets.Protect(settings.DeeplApiKey);

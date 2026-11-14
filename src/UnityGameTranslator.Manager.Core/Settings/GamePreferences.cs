@@ -91,6 +91,15 @@ public sealed class GamePreference
     [JsonPropertyName("start_translation")] public bool? StartTranslation { get; set; }
 
     /// <summary>
+    /// Whether the Manager's own AI is asked what Smart defaults say in this game, or what this game says (<see cref="SmartOwn"/>). Null:
+    /// nobody decided here, Smart defaults apply (<see cref="SmartResolver"/>).
+    /// </summary>
+    [JsonPropertyName("use_smart_defaults")] public bool? UseSmartDefaults { get; set; }
+
+    /// <summary>The model and level this game asks for a kind of action, by <see cref="SmartKind.Id"/>; read only when <see cref="UseSmartDefaults"/> is false.</summary>
+    [JsonPropertyName("smart_own")] public Dictionary<string, SmartKindChoice>? SmartOwn { get; set; }
+
+    /// <summary>
     /// What this game is about, in the words sent to the AI — the mod's game_context.
     ///
     /// Per game by nature, which is why it is here and not in the defaults: it is the one wizard
@@ -273,6 +282,7 @@ public sealed class GamePreference
     {
         nameof(Schema), nameof(ApplyModDefaults), nameof(HotkeyAtLastWrite), nameof(InstalledTranslationId),
         nameof(InstallTranslation), nameof(AdoptLoader), nameof(ModuleSource), nameof(ClassLibrarySource),
+        nameof(UseSmartDefaults), nameof(SmartOwn),
     };
 
     /// <summary>
@@ -350,6 +360,8 @@ public sealed class GamePreference
         LetWizardAsk = LetWizardAsk,
         ModuleSource = ModuleSource,
         ClassLibrarySource = ClassLibrarySource,
+        UseSmartDefaults = UseSmartDefaults,
+        SmartOwn = SmartOwn?.ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal),
     };
 }
 

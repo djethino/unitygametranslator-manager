@@ -67,6 +67,9 @@ public sealed class InstallerSettings
 
     [JsonPropertyName("ai_model")] public string AiModel { get; set; } = "";
 
+    /// <summary>What the Manager's own AI uses (Smart defaults): not what the mod uses, which is the AI settings above.</summary>
+    [JsonPropertyName("smart")] public SmartSettings Smart { get; set; } = new();
+
     [JsonPropertyName("enable_ai")] public bool EnableAi { get; set; }
 
     /// <summary>

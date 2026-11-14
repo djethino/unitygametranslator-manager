@@ -162,6 +162,7 @@ internal static class Program
         Run("MixedWordsChecks.Asking", MixedWordsChecks.Asking);
         Run("RefusedLineChecks.Repairing", RefusedLineChecks.Repairing);
         Run("NameRealignChecks.Realigning", NameRealignChecks.Realigning);
+        Run("TextHoldsChecks.Edges", TextHoldsChecks.Edges);
         Run("GivenBackChecks.Asking", GivenBackChecks.Asking);
         Run("BareTermsChecks.Reading", BareTermsChecks.Reading);
         Run("BareTermsChecks.HeadOfAName", BareTermsChecks.HeadOfAName);

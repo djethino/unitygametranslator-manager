@@ -22,8 +22,9 @@ public static class TextHolds
     private static readonly Regex Markup = new(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// The text as a reader sees it: no tag and no slot (each is an edge, as in the text SHOWN that the socle looks into: the `&gt;` that closes a tag is glued to the letter after it by the
-    /// line-breaking classes), the apostrophe one mark, every letter as its capital.
+    /// The text as a reader sees it: no tag and no slot (a word written INSIDE one, `red` of `&lt;color=red&gt;`, is not text), the apostrophe one mark, every letter as its capital. A tag is
+    /// not a word edge of its own any more (the socle reads `&lt;`, `&gt;`, `#`, `☆` as edges by Unicode's word data), so this no longer stands in for the edge: it only keeps the markup's
+    /// own letters out.
     /// </summary>
     private static string Plain(string s) => Names.Fold(Markup.Replace(s, " ").Replace('’', '\'').Replace('ʼ', '\''));
 

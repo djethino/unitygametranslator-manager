@@ -150,6 +150,7 @@ internal static class Program
         FamiliesChecks.Step();
         PassModelChecks.Asking();
         DerivedLinesChecks.Deriving();
+        LineQuestionChecks.Asking();
         SmartActionCasesChecks.Cases();
         StructuredAskChecks.Asking();
         SmartActionRunnerChecks.Running();

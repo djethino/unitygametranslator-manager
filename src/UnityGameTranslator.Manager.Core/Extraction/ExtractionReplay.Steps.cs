@@ -249,7 +249,11 @@ public static class JsonText
         return sb.Append(']').ToString();
     }
 
-    private static string Quote(string? s)
+    /// <summary>The text a quoted JSON string stands for.</summary>
+    public static string Unquote(string quoted) => JsonSerializer.Deserialize<string>(quoted)!;
+
+    /// <summary>A string as JSON writes it: quoted, `"` `\` and control characters escaped, nothing beyond ASCII; `null` for none.</summary>
+    public static string Quote(string? s)
     {
         if (s is null) return "null";
         var sb = new StringBuilder("\"");

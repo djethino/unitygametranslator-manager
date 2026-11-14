@@ -56,7 +56,7 @@ public sealed class CodeLiteralsReading
 /// </summary>
 public static class MonoCodeLiterals
 {
-    private static readonly Dictionary<short, OpCode> OpCodes = typeof(System.Reflection.Emit.OpCodes)
+    internal static readonly Dictionary<short, OpCode> OpCodes = typeof(System.Reflection.Emit.OpCodes)
         .GetFields().Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value);
 
     public static CodeLiteralsReading Read(string managedFolder)
@@ -105,7 +105,7 @@ public static class MonoCodeLiterals
         return false;
     }
 
-    private static int OperandSize(OpCode op, byte[] il, int at) => op.OperandType switch
+    internal static int OperandSize(OpCode op, byte[] il, int at) => op.OperandType switch
     {
         OperandType.InlineNone => 0,
         OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
@@ -116,7 +116,7 @@ public static class MonoCodeLiterals
     };
 
     /// <summary>A type as a short readable name — enough to tell a string from anything else.</summary>
-    private sealed class Names : ISignatureTypeProvider<string, object?>
+    internal sealed class Names : ISignatureTypeProvider<string, object?>
     {
         public string GetPrimitiveType(PrimitiveTypeCode t) => t == PrimitiveTypeCode.String ? "string" : t.ToString();
         public string GetTypeFromDefinition(MetadataReader r, TypeDefinitionHandle h, byte k) => FullName(r, h);
@@ -138,7 +138,7 @@ public static class MonoCodeLiterals
         public string GetPinnedType(string e) => e;
     }
 
-    private static string FullName(MetadataReader r, TypeDefinitionHandle h)
+    internal static string FullName(MetadataReader r, TypeDefinitionHandle h)
     {
         var t = r.GetTypeDefinition(h);
         string name = r.GetString(t.Name), ns = r.GetString(t.Namespace);
@@ -146,7 +146,7 @@ public static class MonoCodeLiterals
         return !outer.IsNil ? FullName(r, outer) + "/" + name : ns.Length > 0 ? ns + "." + name : name;
     }
 
-    private static string TypeOf(MetadataReader r, EntityHandle h) => h.Kind switch
+    internal static string TypeOf(MetadataReader r, EntityHandle h) => h.Kind switch
     {
         HandleKind.TypeDefinition => FullName(r, (TypeDefinitionHandle)h),
         HandleKind.TypeReference => new Names().GetTypeFromReference(r, (TypeReferenceHandle)h, 0),

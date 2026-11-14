@@ -129,6 +129,7 @@ internal static class Program
         ExtractionStepsChecks.Shaping();
         ExtractionStepsChecks.Holes();
         ExtractionStepsChecks.Selection();
+        CodeFactsChecks.Reading();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
-                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0);
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -37,7 +37,7 @@ public static class MainPass
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
-                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null)
+                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null)
     {
         var derived = DerivedLines.Of(keys);
 
@@ -99,6 +99,37 @@ public static class MainPass
             capsChanged = decided.Count;
         }
 
+        // AN ANSWER STILL IN THE SOURCE LANGUAGE: a title the model read as a request to it, a line it answered as an assistant, a line rephrased in the source language. The markup and the
+        // slots are right, so the socle sees none. Asked again, told it is a line the player reads; asked a third time, told its answer stayed in the source language, only when that
+        // answer REWORDS the line; an answer still in the source language gives no line (the game shows its own text rather than the model's paraphrase).
+        int sourceAsked = 0;
+        var noLine = new List<string>();
+        if (askAgain is not null)
+        {
+            string from = string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage;
+            string read = LineQuestion.ReadNote(targetLanguage);
+            bool Translated(SourceSideWords side, string key, string? answer) => answer is not null && answer != key && !side.StillSource(answer, key);
+            var flagged = SourceSideWords.Flagged(keys, derived.IsDerived, k => lines.TryGetValue(k, out var t) ? t : null);
+            var sourceLines = keys.Where(k => !derived.IsDerived(k) && lines.TryGetValue(k, out var t) && t != k).Select(k => (Key: k, Line: lines[k])).ToList();
+            var side = new SourceSideWords(sourceLines);
+            foreach (var (key, was) in flagged)
+            {
+                sourceAsked++;
+                string? now = askLine(key, read);
+                string? third = null;
+                string earlierAnswer = now ?? was;
+                if (!Translated(side, key, now) && SourceSideWords.Rewords(key, earlierAnswer))
+                {
+                    sourceAsked++;
+                    third = askLine(key, SourceSideWords.Third(read, earlierAnswer, from, targetLanguage));
+                }
+
+                string? best = Translated(side, key, now) ? now : Translated(side, key, third) ? third : null;
+                if (best is not null) lines[key] = best.Trim();
+                else { lines.Remove(key); noLine.Add(key); }
+            }
+        }
+
         // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
         int markAsked = 0, markKept = 0;
         if (askAgain is not null)
@@ -123,6 +154,6 @@ public static class MainPass
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
-        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged);
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count);
     }
 }

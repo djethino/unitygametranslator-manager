@@ -32,7 +32,7 @@ public static class MainPass
     }
 
     /// <param name="tokens">The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>).</param>
-    /// <param name="earlier">What an earlier pass answered for a text (by the bare text): what the names' words are verified against, and what a text asked alone is shown.</param>
+    /// <param name="earlier">What an earlier pass answered for a text (by the bare text): what a text of this pass falls back on, and what the words of names are shown and checked against when this pass has no answer of its own for a name.</param>
     /// <param name="askLine">A text and its note to its translation, or null.</param>
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
@@ -40,18 +40,11 @@ public static class MainPass
     {
         var derived = DerivedLines.Of(keys);
 
-        // the terms first: each asked once, then the words of names kept only where most of the names already hold them
+        // the terms the game writes between its own delimiters first: a text that holds one is asked with its word
         var holders = GlossaryQuestions.Holders(keys);
         var terms = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var holder in holders)
+        foreach (var holder in holders.Where(h => h.Kind == TermKind.BetweenDelimiters))
             if (GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm) is { } word) terms[holder.Id] = word;
-        int dropped = 0;
-        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
-        {
-            if (!terms.TryGetValue(holder.Id, out var word)) continue;
-            int holding = holder.Texts.Count(n => earlier(n) is { } was && TextHolds.Holds(was, word));
-            if (holding * 2 <= holder.Texts.Count) { terms.Remove(holder.Id); dropped++; }
-        }
 
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
@@ -74,6 +67,18 @@ public static class MainPass
             asked++;
             if (askLine(key, note) is { } said) lines[key] = said;
             else unanswered.Add(key);
+        }
+
+        // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
+        // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
+        string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
+        int dropped = 0;
+        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
+        {
+            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm) is not { } word) continue;
+            int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
+            if (holding * 2 <= holder.Texts.Count) dropped++;
+            else terms[holder.Id] = word;
         }
 
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);

@@ -22,10 +22,15 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        // `dotnet run -- unicode-list [file]`: the calls of the runtime's Unicode still in the extraction.
+        if (args.Length >= 1 && args[0] == "unicode-list")
+            return RuntimeUnicodeChecks.List(args.Length >= 2 ? args[1] : null);
+
         // `dotnet run -- silent-list [file]`: where the silent catches of the Manager are.
         if (args.Length >= 1 && args[0] == "silent-list")
             return SilentCatchChecks.List(args.Length >= 2 ? args[1] : null);
 
+        Run("RuntimeUnicodeChecks.Run", RuntimeUnicodeChecks.Run);
         Run("SituationChecks.SituationsAGameCanBeIn", SituationChecks.SituationsAGameCanBeIn);
         Run("SituationChecks.SomethingHereThatCannotRun", SituationChecks.SomethingHereThatCannotRun);
         Run("SituationChecks.WhatASecondLineSays", SituationChecks.WhatASecondLineSays);

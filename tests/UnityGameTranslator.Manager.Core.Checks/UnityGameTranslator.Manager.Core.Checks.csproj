@@ -25,6 +25,7 @@
   <!-- The silent-catch counter, written once in common and linked by the three check projects. -->
   <ItemGroup>
     <Compile Include="../../common/tests/Shared/SilentCatches.cs" />
+    <Compile Include="../../common/tests/Shared/RuntimeUnicode.cs" />
   </ItemGroup>
 
 </Project>

@@ -91,8 +91,23 @@ internal static class SmartSettingsChecks
         Program.Check(SmartResolver.For("glossary", withAll, null, null) is { Source: SmartChoiceSource.AllActions, Choice.Model: "all-model" }, "a kind with no choice of its own follows All actions, and says so", "");
         Program.Check(SmartResolver.For("holes", withAll, null, null) is { Source: SmartChoiceSource.SmartDefaults, Choice.Model: "own-holes" }, "a kind with its own choice keeps it over All actions", "");
         Program.Check(SmartResolver.For("glossary", withAll, false, own) is { Source: SmartChoiceSource.NotSet }, "a game with its own choices does not borrow All actions behind the person's back", "");
+        Program.Check(SmartResolver.For("glossary", withAll, false, own, new SmartKindChoice { Model = "game-all" }) is { Source: SmartChoiceSource.Game, Choice.Model: "game-all" }
+                      && SmartResolver.For("routing", withAll, false, own, new SmartKindChoice { Model = "game-all" }) is { Choice.Model: "game-model" },
+            "a game's own All actions serves the kinds it has no choice for, and a kind of its own wins", "");
         Program.Check(new SmartSettings { All = new SmartKindChoice { Model = " " } }.IsEmpty && !new SmartSettings { All = new SmartKindChoice { Model = "m" } }.IsEmpty,
             "All actions with no model is nothing chosen; with one it is something", "");
+
+        // what Apply (N) counts: what differs from what is decided, nothing else
+        var decided = new SmartSettings { AiUrl = "http://s", All = new SmartKindChoice { Model = "m" }, Kinds = { ["holes"] = new SmartKindChoice { Model = "h" } } };
+        Program.Check(decided.Copy().ChangesFrom(decided) == 0, "a copy of what is decided has nothing to apply", "");
+        var edited = decided.Copy();
+        edited.All!.Effort = "low"; edited.Kinds["routing"] = new SmartKindChoice { Model = "r" }; edited.Kinds["holes"] = new SmartKindChoice { Model = "" }; edited.AiUrl = null;
+        Program.Check(edited.ChangesFrom(decided) == 4, "the server, All actions and each kind count one each (a kind set back to nothing counts too)", edited.ChangesFrom(decided).ToString());
+        var blankLevel = decided.Copy(); blankLevel.Kinds["glossary"] = new SmartKindChoice { Model = "", Effort = "low" };
+        Program.Check(blankLevel.ChangesFrom(decided) == 0, "a level with no model is nothing chosen, so it is no change", "");
+        var chainWord = new System.Text.RegularExpressions.Regex(@"\bplaces?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Program.Check(SmartKinds.All.All(k => k.Does.EndsWith('.') && !chainWord.IsMatch(k.Does) && !chainWord.IsMatch(k.Label)),
+            "the lines of the kinds are one sentence each and use no word of the chain's own (place)", "");
 
         // the server: Smart's own, else the one of Mod defaults, else none — and the key travels with the server it belongs to
         Program.Check(SmartServers.For(new SmartSettings(), "http://m", "mk") is { Source: SmartServerSource.ModDefaults, Url: "http://m", Key: "mk" }, "no server of its own: the smart asks the one of Mod defaults, with that one's key", "");

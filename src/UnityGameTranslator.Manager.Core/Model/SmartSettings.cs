@@ -2,9 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace UnityGameTranslator.Manager.Core.Model;
 
-/// <summary>One kind of action of the smart's chain: what it is called on the screens, and what it asks of a model.</summary>
+/// <summary>One kind of action of the smart's chain: what it is called on the screens, and the one line that says what it does (read without knowing the chain).</summary>
 /// <param name="Id">The name of the step in the record of answers (<see cref="Extraction.QuestionLedger"/>): one name for the same thing.</param>
-public sealed record SmartKind(string Id, string Label, string Asks);
+public sealed record SmartKind(string Id, string Label, string Does);
 
 /// <summary>
 /// THE KINDS OF ACTION a model is asked, in the order the chain asks them. The one list: the screens, the settings and the record of
@@ -14,14 +14,14 @@ public static class SmartKinds
 {
     public static readonly IReadOnlyList<SmartKind> All = new SmartKind[]
     {
-        new("hypotheses", "Families of files", "which files of a game hold text in the language"),
-        new("routing", "Which texts are in the language", "how many of a place's texts are written in the language"),
-        new("selection", "Cutting a mixed place", "which of a place's texts are the language's"),
-        new("shaping", "What the player sees", "what the game does to a stored text before showing it"),
-        new("holes", "Which numbers a game fills", "the pieces a game replaces with a number"),
-        new("translation", "Translating a line", "the translation of a text"),
-        new("glossary", "The game's terms", "the word a term of the game is given"),
-        new("templates", "Names a game glues", "the names a game makes from its lists"),
+        new("hypotheses", "Text files", "Finds which files of a game hold text in the game's language."),
+        new("routing", "Language detection", "Checks which texts are in the game's language."),
+        new("selection", "Text filter", "In a file with several languages, keeps the texts in the game's language."),
+        new("shaping", "Text formatting", "Finds what the game changes in a text before showing it."),
+        new("holes", "Placeholders", "Finds the numbers and names a game puts into its texts."),
+        new("translation", "Translation", "Translates the texts."),
+        new("glossary", "Glossary", "Chooses the word for each term of the game."),
+        new("templates", "Templates", "Finds the names a game builds from its lists."),
     };
 
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);
@@ -31,6 +31,9 @@ public static class SmartKinds
 public static class SmartEfforts
 {
     public static readonly IReadOnlyList<string> All = new[] { "none", "low" };
+
+    /// <summary>What a level is called on the screens: the words of the ladder (<c>Negotiation</c>), « Default » being no level sent at all.</summary>
+    public static string Label(string? effort) => effort switch { "low" => "Low", "none" => "Off", _ => "Default" };
 }
 
 /// <summary>The model, and how hard it reasons, for one kind of action.</summary>
@@ -45,6 +48,13 @@ public sealed class SmartKindChoice
     [JsonIgnore] public bool IsSet => !string.IsNullOrWhiteSpace(Model);
 
     public SmartKindChoice Copy() => new() { Model = Model, Effort = Effort };
+
+    /// <summary>Whether two choices ask the same thing: nothing chosen is nothing chosen, whatever level it holds.</summary>
+    public static bool Same(SmartKindChoice? a, SmartKindChoice? b)
+    {
+        bool aSet = a is { IsSet: true }, bSet = b is { IsSet: true };
+        return aSet == bSet && (!aSet || (a!.Model == b!.Model && a.Effort == b.Effort));
+    }
 }
 
 /// <summary>
@@ -83,6 +93,24 @@ public sealed class SmartSettings
     /// <summary>What is chosen for a kind: its own, else All actions, else null.</summary>
     public SmartKindChoice? ChoiceFor(string kind) => OwnChoiceFor(kind) ?? (All is { IsSet: true } a ? a : null);
 
+    public SmartSettings Copy() => new()
+    {
+        AiUrl = AiUrl, AiApiKey = AiApiKey, All = All?.Copy(),
+        Kinds = Kinds.ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal),
+    };
+
+    /// <summary>How many things differ from what is decided: the server (its address or key), All actions, and each kind — the number <c>Apply (N)</c> shows.</summary>
+    public int ChangesFrom(SmartSettings decided)
+    {
+        int n = 0;
+        if (HasOwnServer != decided.HasOwnServer
+            || (HasOwnServer && (!string.Equals(AiUrl?.Trim(), decided.AiUrl?.Trim(), StringComparison.Ordinal) || (AiApiKey ?? "") != (decided.AiApiKey ?? "")))) n++;
+        if (!SmartKindChoice.Same(All, decided.All)) n++;
+        foreach (var kind in SmartKinds.All)
+            if (!SmartKindChoice.Same(OwnChoiceFor(kind.Id), decided.OwnChoiceFor(kind.Id))) n++;
+        return n;
+    }
+
     /// <summary>Whether anything is chosen at all: a server, All actions or a kind.</summary>
     [JsonIgnore] public bool IsEmpty => !HasOwnServer && All is not { IsSet: true } && !Kinds.Values.Any(k => k.IsSet);
 }
@@ -98,10 +126,14 @@ public static class SmartResolver
 {
     /// <param name="useDefaults">Null: nobody decided for this game, so Smart defaults apply (<see cref="Settings.GamePreference.UseSmartDefaults"/>).</param>
     /// <param name="gameOwn">The choices this game holds of its own, by kind; read only when the game does not use Smart defaults.</param>
-    public static SmartChoice For(string kind, SmartSettings defaults, bool? useDefaults, IReadOnlyDictionary<string, SmartKindChoice>? gameOwn)
+    /// <param name="gameOwnAll">This game's own « All actions »: what a kind it has no choice for uses. Never Smart defaults's.</param>
+    public static SmartChoice For(string kind, SmartSettings defaults, bool? useDefaults, IReadOnlyDictionary<string, SmartKindChoice>? gameOwn, SmartKindChoice? gameOwnAll = null)
     {
         if (useDefaults == false)
-            return gameOwn is not null && gameOwn.TryGetValue(kind, out var own) && own.IsSet ? new SmartChoice(own, SmartChoiceSource.Game) : new SmartChoice(null, SmartChoiceSource.NotSet);
+        {
+            if (gameOwn is not null && gameOwn.TryGetValue(kind, out var own) && own.IsSet) return new SmartChoice(own, SmartChoiceSource.Game);
+            return gameOwnAll is { IsSet: true } ? new SmartChoice(gameOwnAll, SmartChoiceSource.Game) : new SmartChoice(null, SmartChoiceSource.NotSet);
+        }
         if (defaults.OwnChoiceFor(kind) is { } c) return new SmartChoice(c, SmartChoiceSource.SmartDefaults);
         return defaults.All is { IsSet: true } all ? new SmartChoice(all, SmartChoiceSource.AllActions) : new SmartChoice(null, SmartChoiceSource.NotSet);
     }

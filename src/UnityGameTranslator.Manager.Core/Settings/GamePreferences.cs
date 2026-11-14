@@ -99,6 +99,9 @@ public sealed class GamePreference
     /// <summary>The model and level this game asks for a kind of action, by <see cref="SmartKind.Id"/>; read only when <see cref="UseSmartDefaults"/> is false.</summary>
     [JsonPropertyName("smart_own")] public Dictionary<string, SmartKindChoice>? SmartOwn { get; set; }
 
+    /// <summary>The model and level this game asks for every kind that has no choice of its own here (« All actions » of this game); never Smart defaults's.</summary>
+    [JsonPropertyName("smart_own_all")] public SmartKindChoice? SmartOwnAll { get; set; }
+
     /// <summary>
     /// What this game is about, in the words sent to the AI — the mod's game_context.
     ///
@@ -282,7 +285,7 @@ public sealed class GamePreference
     {
         nameof(Schema), nameof(ApplyModDefaults), nameof(HotkeyAtLastWrite), nameof(InstalledTranslationId),
         nameof(InstallTranslation), nameof(AdoptLoader), nameof(ModuleSource), nameof(ClassLibrarySource),
-        nameof(UseSmartDefaults), nameof(SmartOwn),
+        nameof(UseSmartDefaults), nameof(SmartOwn), nameof(SmartOwnAll),
     };
 
     /// <summary>
@@ -362,6 +365,7 @@ public sealed class GamePreference
         ClassLibrarySource = ClassLibrarySource,
         UseSmartDefaults = UseSmartDefaults,
         SmartOwn = SmartOwn?.ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal),
+        SmartOwnAll = SmartOwnAll?.Copy(),
     };
 }
 

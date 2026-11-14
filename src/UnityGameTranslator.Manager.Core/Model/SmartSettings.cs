@@ -4,7 +4,12 @@ namespace UnityGameTranslator.Manager.Core.Model;
 
 /// <summary>One kind of action of the smart's chain: what it is called on the screens, and the one line that says what it does (read without knowing the chain).</summary>
 /// <param name="Id">The name of the step in the record of answers (<see cref="Extraction.QuestionLedger"/>): one name for the same thing.</param>
-public sealed record SmartKind(string Id, string Label, string Does);
+/// <param name="Asks">What the question asks of the model, in a sentence: what it is given and what it must give back. Lifted from the question itself, never from a ranking of models.</param>
+/// <param name="Skills">One to three words for what that takes, the same word for the same thing from one kind to the next (one word per thing).</param>
+public sealed record SmartKind(string Id, string Label, string Does, string Asks = "", IReadOnlyList<string>? Skills = null)
+{
+    public IReadOnlyList<string> Needs => Skills ?? Array.Empty<string>();
+}
 
 /// <summary>
 /// THE KINDS OF ACTION a model is asked, in the order the chain asks them. The one list: the screens, the settings and the record of
@@ -14,17 +19,36 @@ public static class SmartKinds
 {
     public static readonly IReadOnlyList<SmartKind> All = new SmartKind[]
     {
-        new("hypotheses", "Text files", "Finds which files of a game hold text in the game's language."),
-        new("routing", "Language detection", "Checks which texts are in the game's language."),
-        new("selection", "Text filter", "In a file with several languages, keeps the texts in the game's language."),
-        new("shaping", "Text formatting", "Finds what the game changes in a text before showing it."),
-        new("holes", "Placeholders", "Finds the numbers and names a game puts into its texts."),
-        new("translation", "Translation", "Translates the texts."),
-        new("glossary", "Glossary", "Chooses the word for each term of the game. Checks whether two words name the same thing."),
+        new("hypotheses", "Text files", "Finds which files of a game hold text in the game's language.",
+            "Gets the names of the game's classes, files and fields, and says which hold text the player reads.", new[] { "Understanding code", "Recognising a language", "Strict format" }),
+        new("routing", "Language detection", "Checks which texts are in the game's language.",
+            "Gets a place of the game with a few of its texts, and says how many are in the game's language.", new[] { "Recognising a language", "Strict format" }),
+        new("selection", "Text filter", "In a file with several languages, keeps the texts in the game's language.",
+            "Picks, from a fixed list, which texts of a file to keep, naming fields and components exactly.", new[] { "Understanding code", "Following instructions", "Strict format" }),
+        new("shaping", "Text formatting", "Finds what the game changes in a text before showing it.",
+            "Says whether the player sees a text differently from how it is stored, and whether a sentence goes on across lines.", new[] { "Reading text as shown", "Strict format" }),
+        new("holes", "Placeholders", "Finds the numbers and names a game puts into its texts.",
+            "Copies, exactly as written, the pieces of a text that the game replaces with a number.", new[] { "Copying exactly", "Following instructions" }),
+        new("translation", "Translation", "Translates the texts.",
+            "Translates a sentence of the game, keeping its markers as they are.", new[] { "Translation", "Keeping markers", "Following instructions" }),
+        new("glossary", "Glossary", "Chooses the word for each term of the game. Checks whether two words name the same thing.",
+            "Chooses the word for a term of the game, and says whether two translations of a word name the same thing.", new[] { "Translation", "Judging meaning" }),
         new("templates", "Templates", "Finds the names a game builds from its lists."),
     };
 
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);
+
+    /// <summary>
+    /// What Model test measures of a kind, said as a fact and counted from its cases (<see cref="Api.SmartActionCases"/>), never written down: « Tested by Model test (4 cases). » or « Not tested by
+    /// Model test. ». The translation has its own suite; the shaping's first question is tested, its transforms and its line breaks are not.
+    /// </summary>
+    public static string TestedWords(string kind)
+    {
+        int cases = Api.SmartActionCases.Build().Count(c => c.Action == kind);
+        return kind == "translation" ? "Tested by Model test (translation suite)."
+            : kind == "shaping" ? $"Tested by Model test for the first question only ({cases} cases)."
+            : cases > 0 ? $"Tested by Model test ({cases} cases)." : "Not tested by Model test.";
+    }
 }
 
 /// <summary>

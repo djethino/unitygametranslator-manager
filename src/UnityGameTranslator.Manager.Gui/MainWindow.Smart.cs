@@ -274,6 +274,9 @@ public partial class MainWindow
                 _ => "Not run",
             };
             row.Children.Add(Row(phase.Label, new TextBlock { Text = said, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(status.State is PhaseState.Done ? "TextPrimary" : status.State is PhaseState.NotRun ? "TextMuted" : "StatusWarning") }));
+            // what the step asks of the model, in the same words as where the model is chosen: it helps to read a failure
+            var needs = phase.Kinds.SelectMany(k => SmartKinds.Of(k)?.Needs ?? Array.Empty<string>()).Distinct().ToList();
+            if (needs.Count > 0) row.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", needs), FontSize = 11, Foreground = Brush("TextMuted") });
             if (status.State == PhaseState.OutOfDate)
                 row.Children.Add(Note($"{phases[PassPhases.IndexOf(phase.Id) - 1].Phase.Label} was run again after this step. Last result: {ModelWords(record!)}, {WhenWords(record!.At)}, {PassPhases.CountWords(phase.Id, record.Count)}.", Tone.Warning));
             if (status.State == PhaseState.Failed)

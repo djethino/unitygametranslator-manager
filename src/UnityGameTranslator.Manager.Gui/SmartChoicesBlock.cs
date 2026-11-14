@@ -77,6 +77,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 {
                     Row(kind.Label, model, Labelled("Reasoning", effort)),
                     Note(kind.Does),
+                    NeedsLine(kind),
                 },
             });
         }
@@ -201,6 +202,17 @@ public sealed class SmartChoicesBlock : StackPanel
     private static SearchPicker Picker() => new() { Width = 260, TextOf = item => item.ToString() ?? "" };
 
     /// <summary>The list of a model: its first row says what « nothing » means there, then the models; a chosen model the server does not list stays.</summary>
+    /// <summary>What the question asks of the model, the one to three words that take, and what Model test says of it: where the model is chosen.</summary>
+    private static Control NeedsLine(SmartKind kind)
+    {
+        var line = new StackPanel { Spacing = 1 };
+        if (kind.Asks.Length > 0) line.Children.Add(Note(kind.Asks));
+        if (kind.Needs.Count > 0)
+            line.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", kind.Needs), FontSize = 11, Foreground = Palette.Of("TextSecondary") });
+        if (kind.Needs.Count > 0 || kind.Asks.Length > 0) line.Children.Add(Note(SmartKinds.TestedWords(kind.Id)));
+        return line;
+    }
+
     private void Fill(SearchPicker box, string firstLabel, string? chosen)
     {
         box.Items.Clear();

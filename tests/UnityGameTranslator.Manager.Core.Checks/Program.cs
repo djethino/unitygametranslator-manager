@@ -185,6 +185,7 @@ internal static class Program
         Run("PhaseChecks.Phases", PhaseChecks.Phases);
         Run("PhaseChecks.Erasing", PhaseChecks.Erasing);
         Run("PhaseChecks.Reading", PhaseChecks.Reading);
+        Run("SmartKindWordsChecks.Words", SmartKindWordsChecks.Words);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
         Run("ReplyFormsChecks.Values", ReplyFormsChecks.Values);
         Run("ReplyFormsChecks.NotAnAnswer", ReplyFormsChecks.NotAnAnswer);

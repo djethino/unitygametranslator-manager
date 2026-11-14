@@ -16,6 +16,9 @@ internal static class TextHoldsChecks
             "a tag or a slot beside the word is an edge: the text is read as the player sees it", "");
         Program.Check(TextHolds.Holds("使用炎魔之力", "炎魔") && TextHolds.Holds("炎魔", "炎魔") && !TextHolds.Holds("使用火焰之力", "炎魔"),
             "in a script written without spaces a word glued into a sentence is found: between two ideographs there is an edge", "");
+        Program.Check(GameTokens.StandsInSentence("Hello #Name# and welcome", "#Name#") && GameTokens.StandsInSentence("你好#Name#欢迎", "#Name#") && GameTokens.StandsInSentence("こんにちは#Name#さん", "#Name#")
+                      && !GameTokens.StandsInSentence("#Name#", "#Name#") && !GameTokens.StandsInSentence("Assets/#Name#_icon", "#Name#"),
+            "a token stands in a sentence when the text around it holds a space, or a letter of a script that writes none; an identifier holds neither", "");
         Program.Check(TextHolds.Holds("Modules d’échange", "Module d'Échange"), "the typographic apostrophe is the same mark", "");
         // what it does not find, said: a prefix glued to an Arabic word, as the socle's own finding does not find it either
         Program.Check(!TextHolds.Holds("افتح بالمفتاح", "المفتاح"), "an Arabic word with its prefix glued (a preposition) is not found: the socle does not find it either, it asks the file's recorded forms", "");

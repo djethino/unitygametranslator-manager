@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.GameFiles;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -25,6 +26,23 @@ public static class GameTokens
     private static bool Literal(string a) => a.StartsWith("literal ", StringComparison.Ordinal);
     private static string Unquoted(string a) => JsonText.Unquote(a.Substring("literal ".Length));
 
+    /// <summary>
+    /// Whether a token stands INSIDE a sentence of a text: the text outside it holds a space, or a letter of a script that writes no space between its words (<see cref="WordGlue"/>): an identifier's
+    /// prefix is found only in identifiers, with neither. A sentence of ideographs holds no space.
+    /// </summary>
+    public static bool StandsInSentence(string text, string token)
+    {
+        string rest = text.Replace(token, "").Trim();
+        if (rest.Contains(' ')) return true;
+        for (int i = 0; i < rest.Length; i += char.IsSurrogatePair(rest, i) ? 2 : 1)
+        {
+            int cp = char.ConvertToUtf32(rest, i);
+            if (UnicodeCategories.Of(cp)[0] == 'L' && !WordGlue.IsGlued(cp)) return true;
+        }
+
+        return false;
+    }
+
     public static TokenReading Find(CodeFacts facts, IReadOnlyList<GameUnit> shown)
     {
         var texts = shown.SelectMany(u => u.Texts).Distinct().ToList();
@@ -42,7 +60,7 @@ public static class GameTokens
         // (an element of a list it walks) and whose new text is computed, in a type that fills a list of its own with literals.
         // ⚠ The code alone does not tell such a list from a list of IDENTIFIERS: the texts tell — a token stands INSIDE a sentence
         // (a text that holds a space outside it), an identifier's prefix only in identifiers.
-        bool InSentence(string r) => texts.Any(t => t.Contains(r, StringComparison.Ordinal) && t.Replace(r, "").Trim().Contains(' '));
+        bool InSentence(string r) => texts.Any(t => t.Contains(r, StringComparison.Ordinal) && StandsInSentence(t, r));
         var listed = ListedTokens(facts).Where(t => t.Any(char.IsLetter) && InSentence(t)).ToList();
         tokens = tokens.Concat(listed).Distinct(StringComparer.Ordinal).OrderBy(r => r, StringComparer.Ordinal).ToList();
         if (listed.Count > 0) notes.Add($"{listed.Count} from lists of literals a type replaces one by one (e.g. {string.Join(", ", listed.Take(3))})");

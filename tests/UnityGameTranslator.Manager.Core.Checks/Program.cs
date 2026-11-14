@@ -138,6 +138,7 @@ internal static class Program
         InventoryMemoryChecks.Grows();
         GameExtractionChecks.Keys();
         GameExtractionChecks.Writing();
+        ColdFileChecks.Assembling();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

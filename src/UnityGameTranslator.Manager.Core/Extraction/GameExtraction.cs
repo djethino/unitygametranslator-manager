@@ -95,12 +95,13 @@ public sealed class GameKeys
 }
 
 /// <summary>What the extraction hands over: the texts the game would show before it is played, in the mod's key shape.</summary>
+/// <param name="Recipes">What the recipes found: the templates and lists of the names the game glues.</param>
 /// <param name="Keys">Every key, ordered by its characters.</param>
 /// <param name="Units">For each unit, the keys of its texts: the texts the game itself ranges together.</param>
 /// <param name="Panels">For each key, the keys of the texts shown WITH it, from the scenes' tree (the smallest panel of its occurrences).</param>
 /// <param name="AddedByRecipes">How many keys the recipes' entries added.</param>
 /// <param name="WrittenAsFormat">How many format strings were also keyed as written, braces and all.</param>
-public sealed record ExtractedTexts(IReadOnlyList<string> Keys, IReadOnlyList<KeyValuePair<string, List<string>>> Units, IReadOnlyList<KeyValuePair<string, List<string>>> Panels,
+public sealed record ExtractedTexts(RecipeReading Recipes, IReadOnlyList<string> Keys, IReadOnlyList<KeyValuePair<string, List<string>>> Units, IReadOnlyList<KeyValuePair<string, List<string>>> Panels,
                                     int AddedByRecipes, int WrittenAsFormat, IReadOnlyList<string> Notes);
 
 /// <summary>
@@ -124,7 +125,8 @@ public static class GameExtraction
         // The names the game GLUES from its lists: combined only from values kept above as the game's text, translated like any text
         var keptRaw = kept.SelectMany(u => u.Texts).ToHashSet(StringComparer.Ordinal);
         int added = 0;
-        foreach (var t in new GameRecipes(facts, serialized, all, shownKeys.Contains, keptRaw.Contains).Run().Made)
+        var recipes = new GameRecipes(facts, serialized, all, shownKeys.Contains, keptRaw.Contains).Run();
+        foreach (var t in recipes.Made)
             if (shownKeys.Add(keys.Key(t))) added++;
 
         // A number slot in braces (`Cycle {[!v*0]}`): the game may show the braces (a text of its own, `Add {5} Max HP.`) or format
@@ -175,6 +177,6 @@ public static class GameExtraction
             panels = order.Select(k => new KeyValuePair<string, List<string>>(k, panelOf[k])).ToList();
         }
         else notes.Add("the game has no scene tree: no panels");
-        return new ExtractedTexts(ordered, units, panels, added, written, notes);
+        return new ExtractedTexts(recipes, ordered, units, panels, added, written, notes);
     }
 }

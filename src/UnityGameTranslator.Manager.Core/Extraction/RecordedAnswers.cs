@@ -135,6 +135,21 @@ public sealed class RecordedAnswers<T>
 /// <summary>Reads the answer files of the prototype (a JSON object: the question → its answer), never writing to them.</summary>
 public static class RecordedAnswers
 {
+    /// <summary>
+    /// The translation each text of a file a cold translation left stands for: the FINAL answer of each key (what the passes after the
+    /// first — capitals, final marks, the lexicon — left), not the questions asked on the way. A line of the file is an object with a `v`;
+    /// the file's own metadata (`_uuid`, `_lists`…) is none. Never written to.
+    /// </summary>
+    public static Dictionary<string, string> ReadFinalLines(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var lines = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in doc.RootElement.EnumerateObject())
+            if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.String)
+                lines[p.Name] = v.GetString()!;
+        return lines;
+    }
+
     /// <summary>Questions whose answer is yes or no (`code-holds.byquestion.json`, `route-language.byquestion.json`).</summary>
     public static RecordedAnswers<bool> ReadFlags(string path) => Read(path, e => e.GetBoolean());
 

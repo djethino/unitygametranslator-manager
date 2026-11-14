@@ -69,6 +69,21 @@ internal static class ColdFileChecks
             "only the terms are marked, the line of the extraction keeps its own text, a term of its own has the glossary's word", tdoc.RootElement.GetProperty("Core").ToString());
         Program.Check(termed.Notes.Any(n => n.Contains("\"Core\"") && n.Contains("Noyau") && n.Contains("Cœur")), "when the line and the glossary say two words, it is said", string.Join(" | ", termed.Notes));
 
+        // the record of a game: the chain does not start on one that is not whole, and says which files it lacks
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-record-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "hypotheses.json"), "[]");
+            var record = new PrototypeRecord(folder);
+            Program.Check(record.Missing().Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).SequenceEqual(new[] { "holes-cache-units.json", "route-three.byquestion.json", "selection-cache.json", "shaping-cache.json", "translations-cold.json" }),
+                "a record that lacks files is said to, by name", string.Join(", ", record.Missing().Select(Path.GetFileName)));
+            bool refused = false;
+            try { ColdChain.Run(new ColdChainInput(folder, record, "G", null, "English", "French", "u")); } catch (FileNotFoundException) { refused = true; }
+            Program.Check(refused, "the chain does not start on a record that is not whole", "");
+        }
+        finally { Directory.Delete(folder, true); }
+
         var withVariable = ColdFile.Assemble(Header, new[] { "Hello" }, answers, Array.Empty<GlossaryTerm>(), Array.Empty<RecipeTemplate>(), Array.Empty<string>(), new[] { new PlayerVariable(0, "heroName", "Game", "current.heroName") });
         using var vdoc = JsonDocument.Parse(withVariable.Json);
         Program.Check(vdoc.RootElement.GetProperty("_variables")[0].GetProperty("path").GetString() == "current.heroName" && vdoc.RootElement.GetProperty("_game").GetProperty("steam_id").ValueKind == JsonValueKind.Null,

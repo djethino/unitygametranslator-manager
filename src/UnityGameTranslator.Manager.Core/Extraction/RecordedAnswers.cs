@@ -135,6 +135,10 @@ public sealed class RecordedAnswers<T>
 /// <summary>Reads the answer files of the prototype (a JSON object: the question → its answer), never writing to them.</summary>
 public static class RecordedAnswers
 {
+    /// <summary>The glossary a cold translation kept beside its file: a term in lower case to its word in the target language.</summary>
+    public static Dictionary<string, string> ReadGlossary(string path) =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path)) ?? new Dictionary<string, string>();
+
     /// <summary>
     /// The translation each text of a file a cold translation left stands for: the FINAL answer of each key (what the passes after the
     /// first — capitals, final marks, the lexicon — left), not the questions asked on the way. A line of the file is an object with a `v`;

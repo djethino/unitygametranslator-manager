@@ -1,0 +1,101 @@
+using UnityGameTranslator.Manager.Core.Extraction.Questions;
+using UnityGameTranslator.Manager.Core.GameFiles;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>
+/// WHERE A GAME'S ANSWERS ARE KEPT, in the files the prototype left (one folder per game): what the model said at each step of the cold
+/// chain. The names are the prototype's own; a step whose file is missing is NAMED when the chain is run, never stood in for.
+/// Nothing in this folder is ever written to.
+/// </summary>
+public sealed class PrototypeRecord
+{
+    public PrototypeRecord(string folder) { Folder = folder; }
+
+    public string Folder { get; }
+
+    public string Families => Path.Combine(Folder, "hypotheses.json");
+    public string FamiliesAdded => Path.Combine(Folder, "hypotheses-added.json");
+    public string Routing => Path.Combine(Folder, "route-three.byquestion.json");
+    public string Selection => Path.Combine(Folder, "selection-cache.json");
+    public string Shaping => Path.Combine(Folder, "shaping-cache.json");
+    public string Holes => Path.Combine(Folder, "holes-cache-units.json");
+
+    /// <summary>The file a cold translation left: its final answer for each text.</summary>
+    public string Translations => Path.Combine(Folder, "translations-cold.json");
+
+    /// <summary>The glossary kept beside it: a term in lower case to its word.</summary>
+    public string Glossary => Path.Combine(Folder, "translations-cold.json.glossary.json");
+
+    /// <summary>The records a chain cannot start without, those of them that are not there.</summary>
+    public IReadOnlyList<string> Missing() => new[] { Families, Routing, Selection, Shaping, Holes, Translations }.Where(f => !File.Exists(f)).ToList();
+}
+
+/// <summary>What the cold chain was given: the game, where its answers are, who the file is for.</summary>
+/// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768);
+
+/// <summary>What the chain found, step by step, and the file it ended on.</summary>
+/// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
+/// <param name="Extracted">The extraction (keys, units, panels, recipes) the file was made from.</param>
+/// <param name="Glossary">The terms the file marks.</param>
+public sealed record ColdChainResult(IReadOnlyList<string> Steps, ExtractedTexts Extracted, GlossaryReading Glossary, ColdFileReading File);
+
+/// <summary>
+/// THE COLD CHAIN, from a game's files to the file a cold translation leaves — every step in its own class, this one only passes
+/// what each gives to the next: the units, the families, the routing, the selection of the mixed ones, the shown form, the tokens and
+/// the variables, the holes, the keys, the recipes, the glossary, the assembly.
+///
+/// The model is not asked: each question is read from a record by its text (<see cref="RecordedAnswers{T}"/>), and a question the record
+/// does not hold stops its step and is said (the units it concerns do not go on). A text's translation is the final answer the record
+/// holds for its key. So this reproduces a run; it proves the steps, not the answers.
+/// </summary>
+public static class ColdChain
+{
+    public static ColdChainResult Run(ColdChainInput input)
+    {
+        var steps = new List<string>();
+        var record = input.Record;
+        if (record.Missing() is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
+        string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
+            ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
+
+        var inv = GameInventory.Read(input.GameFolder, data, GameInventory.MemoryLeft());
+        var units = GameUnits.Of(inv);
+        var world = new SceneObjects(inv);
+        steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");
+
+        var families = RecordedFamilies.Read(record.Families).ToList();
+        if (File.Exists(record.FamiliesAdded)) families.AddRange(RecordedFamilies.Read(record.FamiliesAdded));
+        var toRoute = ExtractionReplay.ToRoute(units, families);
+        var routeRecord = RecordedAnswers.ReadAnswers(record.Routing);
+        var assets = new AssetFields(inv.Assets);
+        var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, input.ContextTokens, routeRecord, RecordedAnswers.ReadReplies(record.Selection));
+        steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
+
+        var shaped = ExtractionReplay.Shape(kept.Kept, RecordedAnswers.ReadReplies(record.Shaping));
+        steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
+
+        var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
+        var tokens = GameTokens.Find(facts, shaped.Units);
+        var variables = GameVariables.Find(facts, tokens.Tokens);
+        var markup = GameTokens.MarkupReplacements(facts, shaped.Units, tokens.Tokens);
+        steps.Add($"tokens: {tokens.Tokens.Count}; variables the player fills: {variables.Declared.Count}; markup of the code: {markup.Count}");
+
+        var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, RecordedAnswers.ReadReplies(record.Holes));
+        steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
+
+        var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
+        steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
+
+        var answers = RecordedAnswers.ReadFinalLines(record.Translations);
+        var keptGlossary = File.Exists(record.Glossary) ? RecordedAnswers.ReadGlossary(record.Glossary) : new Dictionary<string, string>();
+        var glossary = GameGlossary.Of(extracted.Keys, keptGlossary);
+        steps.Add($"glossary: {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
+
+        var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);
+        var file = ColdFile.Assemble(header, extracted.Keys, answers, glossary.Terms, extracted.Recipes.Templates, tokens.Tokens, variables.Declared);
+        steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
+        return new ColdChainResult(steps, extracted, glossary, file);
+    }
+}

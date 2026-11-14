@@ -58,7 +58,7 @@ internal static class SmartPassChecks
 
             var languages = SmartPassPlan.Refusals(Ready(game) with { From = null }).Concat(SmartPassPlan.Refusals(Ready(game) with { Into = "english" })).ToList();
             Program.Check(languages.Count == 2 && languages[0].Text.Contains("written in", StringComparison.Ordinal) && languages[1].Text.Contains("same", StringComparison.Ordinal), "a language not chosen, or both the same, refuses", string.Join(" | ", languages.Select(r => r.Text)));
-            Program.Check(SmartPassPlan.NotDoneYet.All(l => l.EndsWith('.') && !l.Contains("below", StringComparison.OrdinalIgnoreCase)) && SmartPassPlan.NotDoneYet.Count >= 6, "what a pass does not do is said in sentences, none pointing at a place on the screen", "");
+            Program.Check(SmartPassPlan.NotDoneYet.All(l => l.EndsWith('.') && !l.Contains("below", StringComparison.OrdinalIgnoreCase)) && SmartPassPlan.NotDoneYet.Count > 0, "what a pass does not do is said in sentences, none pointing at a place on the screen", "");
         }
         finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
     }

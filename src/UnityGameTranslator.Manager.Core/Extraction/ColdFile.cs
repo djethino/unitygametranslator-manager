@@ -63,7 +63,6 @@ public static class ColdFile
             }
 
         var all = new List<KeyValuePair<string, TranslationLine>>();
-        int order = 0;
         void Add(string key, string? oracle)
         {
             if (!answers.TryGetValue(key, out var value)) { skipped.Add(new ColdFileSkip(key, "no translation yet")); return; }

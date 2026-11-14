@@ -144,6 +144,33 @@ public sealed class SmartGameState
         }
     }
 
+    /// <summary>The file a pass left, as rows to read: each text of the game, its translation, and « term » for a term of the glossary.</summary>
+    public static PhaseResult? TranslationRows(string folder, string file = "translation.json")
+    {
+        string path = Path.Combine(folder, file);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            var rows = new List<IReadOnlyList<string>>();
+            foreach (var p in doc.RootElement.EnumerateObject())
+            {
+                if (!TranslationFileLines.IsLine(p.Name, p.Value)) continue;
+                string text = p.Value.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                bool term = p.Value.TryGetProperty("term", out var t) && t.ValueKind == JsonValueKind.True;
+                rows.Add(new[] { p.Name, text, term ? "term" : "" });
+            }
+
+            return new PhaseResult(new[] { "Text", "Translation", "Kind" }, rows);
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("SmartGameState.TranslationRows", ex, Path.GetFileName(folder));
+            return null;
+        }
+    }
+
     /// <summary>Keeps what the last reading of the game's files said, to be shown the next time without reading them again.</summary>
     public static void WriteReading(string folder, IReadOnlyList<string> lines, DateTimeOffset at)
     {

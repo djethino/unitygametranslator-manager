@@ -37,6 +37,10 @@ public static class PassPhases
 
     public static int IndexOf(string id) => All.ToList().FindIndex(p => p.Id == id);
 
+    /// <summary>Whether a row of the Text filter's result is something the step LEFT OUT (not in the game's language, a copy, no answer): what a person looks at to judge it.</summary>
+    public static bool LeftOut(IReadOnlyList<string> row) =>
+        row.Count > 1 && !(row[1] is "kept" or "mixed" || row[1].EndsWith(": kept", StringComparison.Ordinal) || row[1].EndsWith(": mixed", StringComparison.Ordinal));
+
     /// <summary>What a phase's figure counts, as the row says it: « 168 families », « 104 places kept », « 2,365 lines ».</summary>
     public static string CountWords(string id, int count) => id switch
     {

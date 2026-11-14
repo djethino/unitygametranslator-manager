@@ -287,6 +287,26 @@ public partial class MainWindow
             string? why = running ? null : refusals.Count > 0 ? refusals[0].Text : status.WhyNotNow;
             bool canAct = !running && why is null;
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+
+            // what the step left, to be read beside this window: the last good result, said for what it is
+            PhaseResult? result = phase.Id == PassPhases.All[^1].Id ? SmartGameState.TranslationRows(folder) : record is { Given.Length: > 0 } ? PhaseStore.ReadResult(folder, phase.Id) : null;
+            var view = new Button { Content = "View", FontSize = 12, IsEnabled = result is not null };
+            ToolTip.SetTip(view, result is null ? "Nothing to show yet." : "Shows what this step left, beside this window.");
+            view.Click += (_, _) =>
+            {
+                if (result is null) return;
+                string made = record is null ? "" : $"{ModelWords(record)}, {WhenWords(record.At)}";
+                string? said = status.State switch
+                {
+                    PhaseState.OutOfDate => $"Out of date: {phases[PassPhases.IndexOf(phase.Id) - 1].Phase.Label} was run again after this result was made ({made}).",
+                    PhaseState.Failed => $"The last run failed: {record!.Failure} This is the last good result ({made}).",
+                    _ => record is null ? null : $"Made by {made}.",
+                };
+                var window = new StepResultWindow($"{phase.Label} — result", said, status.State is PhaseState.OutOfDate or PhaseState.Failed ? Tone.Warning : Tone.Neutral, result,
+                    phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: phase.Id == PassPhases.All[^1].Id);
+                window.Show(this);
+            };
+            buttons.Children.Add(view);
             var run = new Button { Content = status.State == PhaseState.Done ? "Run again" : "Run", FontSize = 12, IsEnabled = canAct };
             ToolTip.SetTip(run, running ? "A pass is running." : why ?? "Asks what is not kept for these models, and reads the rest from the answers kept.");
             run.Click += async (_, _) => await StartSmartAsync(report, phase.Id);

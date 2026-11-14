@@ -65,6 +65,28 @@ internal static class PhaseChecks
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
+    public static void Reading()
+    {
+        Program.Section("Reading what a step left");
+
+        IReadOnlyList<string> Row(string language) => new[] { "a place", language, "3", "x" };
+        Program.Check(!PassPhases.LeftOut(Row("kept")) && !PassPhases.LeftOut(Row("mixed")) && !PassPhases.LeftOut(Row("a part cut out: kept")) && PassPhases.LeftOut(Row("not English"))
+                      && PassPhases.LeftOut(Row("no answer")) && PassPhases.LeftOut(Row("a copy beside the English one")),
+            "what the text filter left out is what is not kept, mixed or a kept part: the rows a person judges it by", "");
+
+        string folder = NewFolder();
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Program.Check(SmartGameState.TranslationRows(folder) is null, "no file, nothing to read", "");
+            File.WriteAllText(Path.Combine(folder, "translation.json"), "{\"_uuid\":\"u\",\"Hello\":{\"v\":\"Bonjour\",\"t\":\"A\"},\"Core\":{\"v\":\"Cœur\",\"t\":\"A\",\"term\":true},\"_Start\":{\"v\":\"Début\"}}");
+            var rows = SmartGameState.TranslationRows(folder)!;
+            Program.Check(rows.Rows.Count == 3 && rows.Rows[0].SequenceEqual(new[] { "Hello", "Bonjour", "" }) && rows.Rows[1][2] == "term" && rows.Rows[2][0] == "_Start",
+                "the file is read as text, translation and kind: a term is said, metadata is not a row, a text that begins with an underscore is", string.Join(" | ", rows.Rows.Select(r => string.Join(",", r))));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
     public static void Erasing()
     {
         Program.Section("Erasing one phase's answers, and only those");

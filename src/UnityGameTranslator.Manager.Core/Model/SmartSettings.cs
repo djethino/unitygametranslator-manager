@@ -27,13 +27,41 @@ public static class SmartKinds
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);
 }
 
-/// <summary>The reasoning levels a person may choose for a kind: the ladder the Manager already walks. Absent is the model's own.</summary>
+/// <summary>
+/// THE REASONING LEVELS a person may choose for an action, four, the first being where everything starts:
+/// <c>Recommended</c> (null) — the level this action was MEASURED with: a line or a term of the translation as UGT Mod asks it (first rung of the socle's ladder, « none »), a structured
+/// question as the prototype sent it (« none » when it did not let the model reason, no field when it did); <c>Off</c> (« none »); <c>Low</c> (« low »); <c>Model default</c> (« model »):
+/// no field is sent. Nothing is applied behind a person's back: the screens say what Recommended is for each action.
+/// </summary>
 public static class SmartEfforts
 {
-    public static readonly IReadOnlyList<string> All = new[] { "none", "low" };
+    public const string Off = "none", Low = "low", ModelDefault = "model";
 
-    /// <summary>What a level is called on the screens: the words of the ladder (<c>Negotiation</c>), « Default » being no level sent at all.</summary>
-    public static string Label(string? effort) => effort switch { "low" => "Low", "none" => "Off", _ => "Default" };
+    /// <summary>What is stored, in the order the screens offer them; null (Recommended) is the first.</summary>
+    public static readonly IReadOnlyList<string?> All = new string?[] { null, Off, Low, ModelDefault };
+
+    /// <summary>What a level is called on the screens.</summary>
+    public static string Label(string? effort) => effort switch { Low => "Low", Off => "Off", ModelDefault => "Model default", _ => "Recommended" };
+
+    /// <summary>
+    /// The field a request carries for a level, for one question of the chain: null is « send no field ». <c>Recommended</c> is the step's own: « none » unless the prototype let the model
+    /// reason for it (a line or a term of the translation never was: as the mod asks it, it starts at « none » and the socle's ladder walks down from there when a server refuses).
+    /// </summary>
+    public static string? Field(bool reasonsByDefault, string? effort) => effort switch
+    {
+        Off => "none",
+        Low => "low",
+        ModelDefault => null,
+        _ => reasonsByDefault ? null : "none",
+    };
+
+    /// <summary>What Recommended is, said for one or several questions: « Off » when none reasons, « On » when every one does, else it varies.</summary>
+    public static string RecommendedSaid(IEnumerable<bool> reasons)
+    {
+        var list = reasons.ToList();
+        if (list.All(r => !r)) return "Off";
+        return list.All(r => r) ? "On" : "varies by question";
+    }
 }
 
 /// <summary>The model, and how hard it reasons, for one kind of action.</summary>

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Model;
 using static UnityGameTranslator.Manager.Gui.Ui;
 
@@ -20,13 +21,22 @@ namespace UnityGameTranslator.Manager.Gui;
 /// </summary>
 public sealed class SmartChoicesBlock : StackPanel
 {
-    /// <summary>The words of the three levels, in the order they are offered.</summary>
-    private static readonly Choice[] Levels =
+    /// <summary>
+    /// The four levels, in the order they are offered. « Recommended » is the first and where everything starts: it says what it is for the action it sits on (« Recommended (Off) »),
+    /// and plainly « Recommended » on the row of All actions, where it means each action's own.
+    /// </summary>
+    private static Choice[] LevelsFor(string? kind)
     {
-        new("", SmartEfforts.Label(null)),
-        new("low", SmartEfforts.Label("low")),
-        new("none", SmartEfforts.Label("none")),
-    };
+        string recommended = kind is null ? SmartEfforts.Label(null)
+            : $"{SmartEfforts.Label(null)} ({SmartEfforts.RecommendedSaid(PassSteps.All.Where(s => s.Kind == kind).Select(s => s.Reasons))})";
+        return new Choice[]
+        {
+            new("", recommended),
+            new(SmartEfforts.Off, SmartEfforts.Label(SmartEfforts.Off)),
+            new(SmartEfforts.Low, SmartEfforts.Label(SmartEfforts.Low)),
+            new(SmartEfforts.ModelDefault, SmartEfforts.Label(SmartEfforts.ModelDefault)),
+        };
+    }
 
     private const string NotSet = "Not set";
     private const string SameAsAll = "Same as All actions";
@@ -84,8 +94,8 @@ public sealed class SmartChoicesBlock : StackPanel
         _allModel.SelectionChanged += (_, _) => OnPicked();
         _allEffort.SelectionChanged += (_, _) => OnPicked();
 
-        FillLevels(_allEffort, null);
-        foreach (var pair in _own.Values) FillLevels(pair.Effort, null);
+        FillLevels(_allEffort, null, null);
+        foreach (var (id, pair) in _own) FillLevels(pair.Effort, id, null);
         Fill(_allModel, NotSet, null);
         foreach (var pair in _own.Values) Fill(pair.Model, SameAsAll, null);
         ShowEnabled();
@@ -96,7 +106,7 @@ public sealed class SmartChoicesBlock : StackPanel
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(modelRowExtra is null ? Row("Model", _allModel) : Row("Model", _allModel, modelRowExtra));
         panel.Children.Add(Row("Reasoning", _allEffort));
-        panel.Children.Add(Note("Used by every action that has no choice of its own."));
+        panel.Children.Add(Note("Used by every action that has no choice of its own. Recommended is the level each action was measured with."));
         return panel;
     }
 
@@ -115,14 +125,14 @@ public sealed class SmartChoicesBlock : StackPanel
         try
         {
             Fill(_allModel, NotSet, all is { IsSet: true } ? all.Model : null);
-            FillLevels(_allEffort, all is { IsSet: true } ? all.Effort : null);
+            FillLevels(_allEffort, null, all is { IsSet: true } ? all.Effort : null);
 
             foreach (var kind in SmartKinds.All)
             {
                 var choice = own(kind.Id);
                 var (model, effort) = _own[kind.Id];
                 Fill(model, SameAsAll, choice is { IsSet: true } ? choice.Model : null);
-                FillLevels(effort, choice is { IsSet: true } ? choice.Effort : null);
+                FillLevels(effort, kind.Id, choice is { IsSet: true } ? choice.Effort : null);
             }
         }
         finally
@@ -200,10 +210,10 @@ public sealed class SmartChoicesBlock : StackPanel
         ModSettingControls.Select(box, chosen ?? "");
     }
 
-    private static void FillLevels(SearchPicker box, string? chosen)
+    private static void FillLevels(SearchPicker box, string? kind, string? chosen)
     {
         box.Items.Clear();
-        foreach (var level in Levels) box.Items.Add(level);
+        foreach (var level in LevelsFor(kind)) box.Items.Add(level);
         ModSettingControls.Select(box, chosen ?? "");
     }
 

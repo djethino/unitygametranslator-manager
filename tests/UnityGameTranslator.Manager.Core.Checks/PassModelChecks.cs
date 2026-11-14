@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Api;
 using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Extraction.Questions;
@@ -40,6 +41,52 @@ internal static class PassModelChecks
         try { act(); }
         catch (T ex) { return ex; }
         throw new InvalidOperationException("nothing was thrown");
+    }
+
+    /// <summary>The reasoning field a step's first request carries for a level, or null when it carries none.</summary>
+    private static string? FieldSent(string step, string? effort, string question, string reply)
+    {
+        var stub = new Stub { Reply = reply };
+        var server = new SmartServer("http://127.0.0.1:1", null, SmartServerSource.Own);
+        var model = new PassModel(ProbeOver(stub), server, k => new SmartChoice(new SmartKindChoice { Model = "m", Effort = effort }, SmartChoiceSource.AllActions), Context);
+        model.Ask(step, question);
+        using var sent = JsonDocument.Parse(stub.Bodies[0]);
+        return sent.RootElement.TryGetProperty("reasoning_effort", out var field) ? field.GetString() : null;
+    }
+
+    public static void Reasoning()
+    {
+        Program.Section("Reasoning: four levels, and what Recommended sends");
+
+        // Recommended is the level each action was measured with: a question the prototype let the model reason for sends no field, the others none; a line or a term as the mod asks it, none first
+        var table = new (string Step, string Question, string Reply, string? Recommended)[]
+        {
+            ("routing", "q", "{\"answer\":\"all\"}", "none"),
+            ("selection", "q", "{\"selections\":[]}", null),
+            ("hypotheses-merge", "q", "{\"groups\":[]}", null),
+            ("hypotheses-code", "q", "{\"answer\":\"no\"}", "none"),
+            ("translation", "Hello", "Bonjour", "none"),
+            ("glossary", "*Core*", "*Cœur*", "none"),
+        };
+        foreach (var (step, question, reply, recommended) in table)
+            Program.Check(FieldSent(step, null, question, reply) == recommended && FieldSent(step, SmartEfforts.Off, question, reply) == "none" && FieldSent(step, SmartEfforts.Low, question, reply) == "low"
+                          && FieldSent(step, SmartEfforts.ModelDefault, question, reply) is null,
+                $"{step}: Recommended sends {(recommended is null ? "no field" : recommended)}, Off none, Low low, Model default no field", FieldSent(step, null, question, reply) ?? "(no field)");
+
+        Program.Check(SmartEfforts.Label(null) == "Recommended" && SmartEfforts.Label("none") == "Off" && SmartEfforts.Label("low") == "Low" && SmartEfforts.Label("model") == "Model default" && SmartEfforts.All.Count == 4 && SmartEfforts.All[0] is null,
+            "the four levels, Recommended first and where everything starts", "");
+        string Said(string kind) => SmartEfforts.RecommendedSaid(PassSteps.All.Where(s => s.Kind == kind).Select(s => s.Reasons));
+        Program.Check(Said("routing") == "Off" && Said("selection") == "On" && Said("translation") == "Off" && Said("hypotheses") == "varies by question" && Said("shaping") == "varies by question",
+            "the screen says what Recommended is for an action: Off, On, or that it varies by question", $"{Said("routing")} {Said("selection")} {Said("hypotheses")}");
+
+        // « as UGT Mod »: the very first request the socle's own path sends for a line, the translation's Recommended adds and changes nothing
+        var server = new SmartServer("http://127.0.0.1:1", null, SmartServerSource.Own);
+        var asMod = new Stub { Reply = "Bonjour" };
+        LineTranslation.AskModel("Hello", LineHandler.JobOf(Context), ProbeOver(asMod).Chat(server.Url!, "m", null, default, effort: "none"));
+        var asPass = new Stub { Reply = "Bonjour" };
+        new PassModel(ProbeOver(asPass), server, k => new SmartChoice(new SmartKindChoice { Model = "m" }, SmartChoiceSource.AllActions), Context).Ask("translation", "Hello");
+        Program.Check(asMod.Bodies.Count >= 1 && asPass.Bodies.Count >= 1 && asMod.Bodies[0] == asPass.Bodies[0],
+            "Recommended for a line of the translation is exactly the first request the mod's own way sends for the same line", asPass.Bodies.FirstOrDefault() ?? "");
     }
 
     public static void Asking()

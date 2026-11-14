@@ -129,7 +129,10 @@ public sealed class PassModel
     public string ModelOf(string step) => Choice(step).Model;
 
     /// <summary>The level a step is asked at, as the ledger names it: « default » when the model's own.</summary>
-    public string EffortOf(string step) => Choice(step).Effort ?? "default";
+    public string EffortOf(string step) => Choice(step).Effort ?? "recommended";
+
+    /// <summary>The field a step's requests carry for the level chosen (null: none).</summary>
+    private string? FieldOf(string step, SmartKindChoice choice) => SmartEfforts.Field(Known(step).Reasons, choice.Effort);
 
     /// <summary>The fingerprint of the step's instruction and schema (<see cref="PassSteps.RuleOf"/>).</summary>
     public string RuleOf(string step) => PassSteps.RuleOf(Known(step), _context);
@@ -158,9 +161,9 @@ public sealed class PassModel
         // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
         if (spec.Free)
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context),
-                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: choice.Effort), earlier);
+                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier);
 
-        var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, choice.Effort, _stop, _server.Key)
+        var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key)
             .GetAwaiter().GetResult();
         return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? "the server gave no answer");
     }

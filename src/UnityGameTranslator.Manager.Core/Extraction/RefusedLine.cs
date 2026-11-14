@@ -41,8 +41,22 @@ public static class RefusedLine
     /// <summary>The paragraph breaks of a prepared text, as the number of line breaks each holds (two or more).</summary>
     public static List<int> Paragraphs(string s) => LineBreaks.Matches(s).Select(m => m.Length / 5).Where(n => n >= 2).ToList();
 
-    /// <summary>The prepared text with each single line break read as a space; a paragraph break stays.</summary>
-    public static string Unwrapped(string s) => LineBreaks.Replace(s, m => m.Length == 5 ? " " : m.Value);
+    /// <summary>
+    /// What a line break stands for when two lines are read as one: a space, unless a letter of a script that writes no space between its words stands beside it (<see cref="WordGlue"/>: the letters
+    /// that are stuck into words are the ones of the scripts that space them) — joining two lines of ideographs puts none.
+    /// </summary>
+    private static string Join(string text, Match m)
+    {
+        static int At(string s, int i) => char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]) ? char.ConvertToUtf32(s[i], s[i + 1]) : s[i];
+        static int Before(string s, int i) => char.IsLowSurrogate(s[i - 1]) && i >= 2 && char.IsHighSurrogate(s[i - 2]) ? char.ConvertToUtf32(s[i - 2], s[i - 1]) : s[i - 1];
+        static bool UnspacedLetter(int cp) => UnicodeCategories.Of(cp)[0] == 'L' && !WordGlue.IsGlued(cp);
+        int end = m.Index + m.Length;
+        if (m.Index == 0 || end >= text.Length) return " ";
+        return UnspacedLetter(Before(text, m.Index)) || UnspacedLetter(At(text, end)) ? "" : " ";
+    }
+
+    /// <summary>The prepared text with each single line break read as a space (none between letters of a script that writes none); a paragraph break stays.</summary>
+    public static string Unwrapped(string s) => LineBreaks.Replace(s, m => m.Length == 5 ? Join(s, m) : m.Value);
 
     /// <summary>Whether an answer to a text passes every check of the socle: its slots, its markup in order, none emptied, none invented.</summary>
     private static bool Passes(string source, string answer, IList<string> tags)
@@ -115,7 +129,7 @@ public static class RefusedLine
                     var prepared = Backends.Prepare(part);
                     string? flat = a.Attempts.Select(t => t.Value)
                         .Where(v => !string.IsNullOrEmpty(v) && !v.Contains(Answers.SkipMarker))
-                        .Select(v => LineBreaks.Replace(v, " ").Replace("  ", " "))
+                        .Select(v => LineBreaks.Replace(v, m => Join(v, m)).Replace("  ", " "))
                         .FirstOrDefault(v => Passes(prepared.ToSend, v, prepared.Tags));
                     if (flat is not null) done = Backends.Restore(prepared, flat);
                 }

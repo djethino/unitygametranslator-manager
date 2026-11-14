@@ -76,6 +76,11 @@ internal static class RefusedLineChecks
         var slotPicked = LineAsker.Ask(withSlot, null, NoTokens, Job(), Slotting, new LineRepairs(_ => null, _ => true));
         Program.Check(slotPicked.Text == "Cher [!v*0] ami, longue lettre encore", "an attempt that lost a slot is not kept, whatever its breaks", slotPicked.Text ?? "(none)");
 
+        // — joining two lines puts a space, except beside a letter of a script that writes none (the socle's WordGlue)
+        Program.Check(RefusedLine.Unwrapped("Dear[!nl]friend") == "Dear friend" && RefusedLine.Unwrapped("a,[!nl]b") == "a, b" && RefusedLine.Unwrapped("你好[!nl]世界") == "你好世界"
+                      && RefusedLine.Unwrapped("你好。[!nl]世界") == "你好。世界" && RefusedLine.Unwrapped("a[!nl][!nl]b") == "a[!nl][!nl]b" && RefusedLine.Unwrapped("end[!nl]") == "end ",
+            "two lines read as one are joined by a space, none between letters of a script that writes no space, and a paragraph break stays", RefusedLine.Unwrapped("你好[!nl]世界") + "|" + RefusedLine.Unwrapped("Dear[!nl]friend"));
+
         // — a text of paragraphs: the model gives the whole text back with other paragraphs, each paragraph alone is right
         const string letter = "First paragraph here.\n\nSecond paragraph here.";
         var parts = new List<string>();

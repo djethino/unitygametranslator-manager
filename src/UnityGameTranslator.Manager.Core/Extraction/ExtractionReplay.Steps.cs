@@ -249,8 +249,40 @@ public static class JsonText
         return sb.Append(']').ToString();
     }
 
-    /// <summary>The text a quoted JSON string stands for.</summary>
-    public static string Unquote(string quoted) => JsonSerializer.Deserialize<string>(quoted)!;
+    /// <summary>
+    /// The text a quoted JSON string stands for. Read by hand, not by a JSON reader: a game's literal may hold a lone surrogate
+    /// (half of a pair), which <see cref="Quote"/> leaves as it is and which a UTF-8 reader refuses.
+    /// </summary>
+    public static string Unquote(string quoted)
+    {
+        if (quoted.Length < 2 || quoted[0] != '"' || quoted[^1] != '"') throw new FormatException("not a quoted string: " + quoted);
+        var sb = new StringBuilder(quoted.Length);
+        for (int i = 1; i < quoted.Length - 1; i++)
+        {
+            char c = quoted[i];
+            if (c != '\\') { sb.Append(c); continue; }
+            if (++i >= quoted.Length - 1) throw new FormatException("a quoted string ends on a backslash");
+            switch (quoted[i])
+            {
+                case '"': sb.Append('"'); break;
+                case '\\': sb.Append('\\'); break;
+                case '/': sb.Append('/'); break;
+                case 'n': sb.Append('\n'); break;
+                case 'r': sb.Append('\r'); break;
+                case 't': sb.Append('\t'); break;
+                case 'b': sb.Append('\b'); break;
+                case 'f': sb.Append('\f'); break;
+                case 'u':
+                    if (i + 4 >= quoted.Length || !int.TryParse(quoted.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int code))
+                        throw new FormatException("a quoted string holds a broken \\u escape");
+                    sb.Append((char)code);
+                    i += 4;
+                    break;
+                default: throw new FormatException("a quoted string holds an unknown escape \\" + quoted[i]);
+            }
+        }
+        return sb.ToString();
+    }
 
     /// <summary>A string as JSON writes it: quoted, `"` `\` and control characters escaped, nothing beyond ASCII; `null` for none.</summary>
     public static string Quote(string? s)

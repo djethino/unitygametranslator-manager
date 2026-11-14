@@ -133,6 +133,8 @@ internal static class Program
         GameTokensChecks.Tokens();
         GameTokensChecks.Markup();
         GameTokensChecks.Variables();
+        GameRecipesChecks.Recipes();
+        GameRecipesChecks.Pieces();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

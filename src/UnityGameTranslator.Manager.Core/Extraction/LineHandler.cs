@@ -38,7 +38,7 @@ public static class LineHandler
         if (LineQuestion.IsRepass(question, out var repass, out var payload))
         {
             var (again, againNote) = repass == FinalMark.Name ? (payload, null) : LineQuestion.Split(payload);
-            var retry = LineAsker.Ask(again, againNote, tokens, job, send);
+            var retry = LineAsker.Ask(again, againNote, tokens, MixedWordsRepass.IsAttempt(repass, out int attempt) ? MixedWordsRepass.AttemptJob(job, attempt) : job, send);
             return retry.Text ?? throw new QuestionNotRecorded(question, $"{retry.Outcome} after {retry.Requests} requests");
         }
 

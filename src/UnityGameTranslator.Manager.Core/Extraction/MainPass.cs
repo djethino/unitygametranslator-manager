@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Extraction;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
@@ -9,7 +10,8 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
                                     int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0,
-                                    int LexiconSplits = 0, int LexiconOneThing = 0, int LexiconUnanswered = 0, int LexiconAsked = 0, int LexiconKept = 0);
+                                    int LexiconSplits = 0, int LexiconOneThing = 0, int LexiconUnanswered = 0, int LexiconAsked = 0, int LexiconKept = 0,
+                                    int MixedLines = 0, int MixedAsked = 0, int MixedKept = 0, int MixedHadNote = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -153,6 +155,11 @@ public static class MainPass
                 if (FinalMark.Kept(askAgain(FinalMark.Name, key)) is { } kept) { lines[key] = kept; markKept++; }
             }
 
+        // A WORD HALF IN ONE SCRIPT, HALF IN ANOTHER: last, on the line as every step left it
+        var mixed = new MixedWordsRepass.Counts(0, 0, 0, 0);
+        if (askAgain is not null)
+            mixed = MixedWordsRepass.Run(keys, derived.IsDerived, withNote.Contains, lines, Writing.ScriptsOf(Languages.ScriptOf(targetLanguage)), askAgain);
+
         // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
         // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
         string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
@@ -169,6 +176,6 @@ public static class MainPass
         foreach (var (key, translation) in followers) lines[key] = translation;
 
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
-            lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept);
+            lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote);
     }
 }

@@ -142,6 +142,8 @@ internal static class Program
         GameGlossaryChecks.Terms();
         QuestionLedgerChecks.Recording();
         PassGuardChecks.Owing();
+        PassGuardChecks.Announcing();
+        PassAskerChecks.Resuming();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

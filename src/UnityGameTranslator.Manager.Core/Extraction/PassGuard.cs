@@ -13,56 +13,77 @@ public sealed class PassStopped : Exception
 
 /// <summary>
 /// WHAT A HEAVY PASS OWES THE MACHINE IT RUNS ON — a pass reads a whole game and may hold gigabytes: it does not start while a game is
-/// running (the person is playing, the machine is theirs), it stops when one starts, it works at low priority, and it stops, saying
-/// so, when it holds more than the share of the machine's free memory it was given at the start.
+/// running (the person is playing, the machine is theirs), it does not start when the memory free cannot hold what it announces, it
+/// stops when a game starts, it works at low priority, and it says so when it goes well past what it announced.
 ///
-/// Checked where the work is, never by waiting: the chain calls <see cref="Check"/> between its steps and from the reading of the
-/// files (its own progress), so a stop comes at the next piece of work, not at the next tick of a clock.
+/// Checked where the work is, never by waiting: the chain calls <see cref="Check"/> between its steps, from the reading of the files
+/// (its own progress) and before each question it asks (<see cref="PassAsker"/>), so a stop comes at the end of the unit in hand,
+/// not at the next tick of a clock; what was answered is in the ledger and a new pass picks up where this one was. A refusal gives its
+/// reason and what reopens the button: the game closed, the memory freed (an event, never a delay to wait out).
 ///
 /// 🔴 Written after a measure run while a game was open: a rule kept in a message is a rule forgotten at the next heavy run.
 /// What counts as « a game is running » is not decided here: it is given (the Manager's own sweep of the games it knows,
-/// <see cref="Detection.RunningGames"/>).
+/// <see cref="Detection.RunningGames"/>). What the pass will take is not a number set by hand: <see cref="PassEstimate"/>.
 /// </summary>
 public sealed class PassGuard
 {
-    /// <summary>The share of the free memory a pass may hold: three quarters, leaving the rest to the machine and the game a person may start.</summary>
-    public const double MemoryShare = 0.75;
+    /// <summary>
+    /// How far past its announcement a pass may go before it is stopped: twice. The estimate takes the top of eight measured games
+    /// (<see cref="PassEstimate"/>), so a pass past twice its estimate is not a heavy game, it is a defect of the estimate or of the reading —
+    /// said as one, not stopped as a routine.
+    /// </summary>
+    public const double Overrun = 2.0;
 
     private readonly Func<IReadOnlyCollection<string>> _runningGames;
+    private readonly long _freeMemory;
     private readonly Func<long> _held;
 
     /// <param name="runningGames">The folders of the games running right now.</param>
-    /// <param name="freeMemory">What the machine has free, when the pass starts (<see cref="GameFiles.GameInventory.MemoryLeft"/>).</param>
+    /// <param name="estimate">What the pass announces it will take (<see cref="PassEstimate.Peak"/>).</param>
+    /// <param name="freeMemory">What the machine has free now (<see cref="GameFiles.GameInventory.MemoryLeft"/>).</param>
     /// <param name="held">What the pass holds now; the process's working set when none is given.</param>
-    public PassGuard(Func<IReadOnlyCollection<string>> runningGames, long freeMemory, Func<long>? held = null)
+    public PassGuard(Func<IReadOnlyCollection<string>> runningGames, long estimate, long freeMemory, Func<long>? held = null)
     {
         _runningGames = runningGames;
-        Ceiling = (long)(freeMemory * MemoryShare);
+        Estimate = estimate;
+        _freeMemory = freeMemory;
         _held = held ?? (() => { using var me = Process.GetCurrentProcess(); return me.WorkingSet64; });
     }
 
-    /// <summary>The most the pass may hold, in bytes: said when it is stopped for it.</summary>
-    public long Ceiling { get; }
+    /// <summary>What the pass announced it would take, in bytes.</summary>
+    public long Estimate { get; }
 
-    /// <summary>Why a pass may not start now, or null: a game is running. Said BEFORE the click, where the control is greyed.</summary>
+    /// <summary>
+    /// Why a pass may not start now, or null: a game is running, or the memory free is less than the pass announces. Said BEFORE the
+    /// click, where the control is greyed, with what reopens it.
+    /// </summary>
     public string? WhyNotNow()
     {
         var running = _runningGames();
-        return running.Count == 0 ? null : $"A game is running ({string.Join(", ", running.Select(Path.GetFileName))}). Close it first: reading a game takes the machine's memory.";
-    }
-
-    /// <summary>Stops the pass, saying why, when a game is running or the pass holds more than it may.</summary>
-    /// <exception cref="PassStopped">The reason is in the exception.</exception>
-    public void Check(string stage)
-    {
-        if (WhyNotNow() is string game) throw new PassStopped(stage, game);
-        long held = _held();
-        if (held > Ceiling) throw new PassStopped(stage, $"it holds {held / 1048576:N0} MB, over the {Ceiling / 1048576:N0} MB it may take ({MemoryShare:P0} of the memory free when it started).");
+        if (running.Count > 0)
+            return $"A game is running ({string.Join(", ", running.Select(Path.GetFileName))}). Close it first: reading a game takes the machine's memory.";
+        if (Estimate > _freeMemory)
+            return $"Reading this game takes about {Estimate / 1048576:N0} MB and {_freeMemory / 1048576:N0} MB are free. Close other programs, then try again.";
+        return null;
     }
 
     /// <summary>
-    /// Lowers this process's priority for the length of the pass; disposing puts it back. False, with the reason, when the system refuses:
-    /// the pass then runs as it is and says so.
+    /// Stops the pass, saying why, when a game is running or the pass holds more than <see cref="Overrun"/> times what it announced.
+    /// </summary>
+    /// <exception cref="PassStopped">The reason is in the exception.</exception>
+    public void Check(string stage)
+    {
+        var running = _runningGames();
+        if (running.Count > 0)
+            throw new PassStopped(stage, $"a game started ({string.Join(", ", running.Select(Path.GetFileName))}). What was answered is kept: a new pass takes up where this one stopped.");
+        long held = _held();
+        if (held > Estimate * Overrun)
+            throw new PassStopped(stage, $"it holds {held / 1048576:N0} MB, more than {Overrun:0} times the {Estimate / 1048576:N0} MB announced: the estimate is wrong for this game, and that is a defect to report.");
+    }
+
+    /// <summary>
+    /// Lowers this process's priority for the length of the pass; disposing puts it back. When the system refuses, the pass runs as it is
+    /// and <paramref name="refused"/> says why.
     /// </summary>
     public static IDisposable Lowered(out string? refused)
     {
@@ -90,5 +111,50 @@ public sealed class PassGuard
             using var me = Process.GetCurrentProcess();
             me.PriorityClass = _before;
         }
+    }
+}
+
+/// <summary>
+/// ASKING A MODEL ONLY WHAT THE LEDGER DOES NOT HOLD — the one door a real pass asks its questions through. A question already answered
+/// (same step, same model, same level, same instruction) is read from the ledger; any other is checked against the guard, asked, and its
+/// answer appended BEFORE it is used. So a pass stopped anywhere, by the guard or by the person, loses nothing: run again with the same
+/// pass number it asks exactly the questions it had not yet asked, in the same order, and the ledger ends as an uninterrupted pass's.
+/// </summary>
+public sealed class PassAsker
+{
+    private readonly QuestionLedger _ledger;
+    private readonly string _step, _model, _effort, _rule;
+    private readonly int _pass;
+    private readonly PassGuard? _guard;
+    private readonly Func<string, string> _ask;
+    private readonly Dictionary<string, string> _held = new(StringComparer.Ordinal);
+
+    /// <param name="rule">The fingerprint of the step's instruction (<see cref="QuestionLedger.RuleOf"/>).</param>
+    /// <param name="pass">The pass's number: a pass picked up again keeps it.</param>
+    /// <param name="ask">What really asks the model: the question to its answer.</param>
+    public PassAsker(QuestionLedger ledger, string step, string model, string effort, string rule, int pass, PassGuard? guard, Func<string, string> ask)
+    {
+        _ledger = ledger; _step = step; _model = model; _effort = effort; _rule = rule; _pass = pass; _guard = guard; _ask = ask;
+        var store = ledger.Store(step, model, effort, rule);
+        foreach (var q in store.Questions) _held[q] = store.Get(q);
+    }
+
+    /// <summary>Questions taken from the ledger.</summary>
+    public int Reused { get; private set; }
+
+    /// <summary>Questions put to the model.</summary>
+    public int Asked { get; private set; }
+
+    /// <summary>The answer to a question: from the ledger, or from the model once the guard allows it.</summary>
+    public string Ask(string question)
+    {
+        string q = RecordedAnswers<string>.Normalize(question);
+        if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
+        _guard?.Check(_step);
+        answer = _ask(q);
+        _ledger.Append(new LedgerEntry(_step, _pass, _model, _effort, _rule, q, answer));
+        _held[q] = answer;
+        Asked++;
+        return answer;
     }
 }

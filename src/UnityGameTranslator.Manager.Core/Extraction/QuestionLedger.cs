@@ -7,21 +7,22 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Pass">The run that asked: 1, 2… Later passes add lines; they never replace one.</param>
 /// <param name="Model">The model that answered, as named to the server.</param>
 /// <param name="Effort">The reasoning level asked of it (`none`, `low`, or empty for the model's own default).</param>
+/// <param name="Rule">The fingerprint of the instruction the step sent beside the question (<see cref="QuestionLedger.RuleOf"/>): the instruction is not in the question's text, and an answer to another instruction is not this one's.</param>
 /// <param name="Question">The exact text sent, line ends as LF: what a replay is looked up by.</param>
 /// <param name="Answer">The model's reply as it came, never read into anything: the step that asked reads it as it did.</param>
-public sealed record LedgerEntry(string Step, int Pass, string Model, string Effort, string Question, string Answer);
+public sealed record LedgerEntry(string Step, int Pass, string Model, string Effort, string Rule, string Question, string Answer);
 
 /// <summary>
 /// WHAT A MODEL SAID, BY QUESTION — the record a real pass leaves and a replay reads. One file per step in a game's folder,
 /// one line per answer, APPENDED: a repeated question adds a line (the latest pass is the answer), nothing is overwritten and the
 /// file never shrinks, so a pass can be stopped anywhere and picked up where it was.
 ///
-/// 🔴 It is what makes « replayed » mean « proved » later: a question found here, for the model and the level that are asked for,
-/// was asked and answered; one found here for ANOTHER model or level is said to be (not stood in for); one not found is not asked
+/// 🔴 It is what makes « replayed » mean « proved » later: a question found here, for the model, the level AND the instruction that are
+/// asked for, was asked and answered; one found here for ANOTHER model or level is said to be (not stood in for); one not found is not asked
 /// by a replay, it stops it (<see cref="QuestionNotRecorded"/>). A text of the game is in it: it stays on the machine, never in a
 /// repository, never sent.
 ///
-/// A line is `{"pass":N,"model":"…","effort":"…","question":"…","answer":"…"}`; a text is JSON-escaped exactly, half of a surrogate
+/// A line is `{"pass":N,"model":"…","effort":"…","rule":"…","question":"…","answer":"…"}`; a text is JSON-escaped exactly, half of a surrogate
 /// pair included (a game's text may hold one, which a JSON reader refuses).
 /// </summary>
 public sealed class QuestionLedger
@@ -36,7 +37,7 @@ public sealed class QuestionLedger
     public void Append(LedgerEntry entry)
     {
         Directory.CreateDirectory(_folder);
-        string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"question\":" + Quote(RecordedAnswers<string>.Normalize(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
+        string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.Normalize(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
         using var file = new FileStream(FileOf(entry.Step), FileMode.Append, FileAccess.Write, FileShare.Read);
         var bytes = new UTF8Encoding(false).GetBytes(line);
         file.Write(bytes, 0, bytes.Length);
@@ -66,21 +67,28 @@ public sealed class QuestionLedger
     }
 
     /// <summary>
-    /// The answers a step holds for ONE model and level, as a store a replay reads: the latest pass wins for a question asked twice.
+    /// The answers a step holds for ONE model, level and instruction, as a store a replay reads: the latest pass wins for a question asked twice.
     /// </summary>
-    public RecordedAnswers<string> Store(string step, string model, string effort)
+    public RecordedAnswers<string> Store(string step, string model, string effort, string rule)
     {
-        var mine = Read(step, out _).Where(e => e.Model == model && e.Effort == effort).OrderBy(e => e.Pass)
+        var mine = Read(step, out _).Where(e => e.Model == model && e.Effort == effort && e.Rule == rule).OrderBy(e => e.Pass)
             .Select(e => new KeyValuePair<string, string>(e.Question, e.Answer));
         return new RecordedAnswers<string>(FileOf(step), mine, 0);
     }
 
     /// <summary>The models and levels a question was answered by: what a replay says when it holds the question for another one.</summary>
-    public IReadOnlyList<(string Model, string Effort)> AnsweredBy(string step, string question)
+    public IReadOnlyList<(string Model, string Effort, string Rule)> AnsweredBy(string step, string question)
     {
         string q = RecordedAnswers<string>.Normalize(question);
-        return Read(step, out _).Where(e => e.Question == q).Select(e => (e.Model, e.Effort)).Distinct().ToList();
+        return Read(step, out _).Where(e => e.Question == q).Select(e => (e.Model, e.Effort, e.Rule)).Distinct().ToList();
     }
+
+    /// <summary>
+    /// The fingerprint of an instruction: the first sixteen hexadecimal digits of the SHA-256 of its text, line ends as LF. A step puts it
+    /// in every line it records; an instruction that changes by one letter is another one, and its old answers are not read as its own.
+    /// </summary>
+    public static string RuleOf(string instruction) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(RecordedAnswers<string>.Normalize(instruction)))).Substring(0, 16).ToLowerInvariant();
 
     // ── a line, exactly ──────────────────────────────────────────────────────────────────────────
 
@@ -130,10 +138,11 @@ public sealed class QuestionLedger
         if (!int.TryParse(line.AsSpan(digits, at - digits), out int pass)) throw new FormatException("no pass number");
         Expect(",\"model\":"); string model = Text();
         Expect(",\"effort\":"); string effort = Text();
+        Expect(",\"rule\":"); string rule = Text();
         Expect(",\"question\":"); string question = Text();
         Expect(",\"answer\":"); string answer = Text();
         Expect("}");
         if (at != line.Length) throw new FormatException("something follows the line");
-        return new LedgerEntry(step, pass, model, effort, question, answer);
+        return new LedgerEntry(step, pass, model, effort, rule, question, answer);
     }
 }

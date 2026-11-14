@@ -121,6 +121,10 @@ internal static class Program
         UnitsChecks.Documents();
         UnitsChecks.Tables();
         UnitsChecks.Units();
+        ExtractionQuestionsChecks.Record();
+        ExtractionQuestionsChecks.Routing();
+        ExtractionQuestionsChecks.Objects();
+        ExtractionQuestionsChecks.Families();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

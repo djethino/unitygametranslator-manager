@@ -341,11 +341,7 @@ public sealed class AiServerProbe
         // Everything else let go of the card first. Otherwise the first model measured keeps the
         // room and the next one is quietly split with the processor — which is not a fact about
         // that model, only about the order we happened to test in.
-        foreach (var resident in await ResidentAsync(baseUrl, ct).ConfigureAwait(false))
-        {
-            if (resident.StartsWith(model, StringComparison.OrdinalIgnoreCase)) continue;
-            await UnloadAsync(baseUrl, resident, ct).ConfigureAwait(false);
-        }
+        await FreeOtherModelsAsync(baseUrl, model, ct).ConfigureAwait(false);
 
         var placementRead = false;
 
@@ -741,6 +737,10 @@ public sealed class AiServerProbe
             };
 
             if (_negotiation.SendTemperature) fields["temperature"] = temperature;
+
+            // What the server counted for the prompt comes in the last fragment only when asked for (`usage.prompt_tokens`: how a question is cut for the next ones). A server that does
+            // not know the option says so and the negotiation gives it up (Negotiation.SendStreamUsage): the question goes again without it, and no count is observed.
+            if (_negotiation.SendStreamUsage) fields["stream_options"] = new Dictionary<string, object?> { ["include_usage"] = true };
 
             // Sent only when a caller asked for a different draw of an answer it already has — a
             // retranslation. Several servers take the field and ignore it, which is why the
@@ -1173,6 +1173,21 @@ public sealed class AiServerProbe
         {
             NoteOllamaOnly("/api/ps", baseUrl, ex);
             return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>
+    /// Lets go of every model the server holds except <paramref name="keep"/>: the one the Model test measures, the one a pass is about to ask. Two models side by side on one card
+    /// share it with the processor, which says nothing about either. A server that does not say what it holds (not Ollama) is one that manages its own memory: nothing is done, and it
+    /// is noted once (<see cref="NoteOllamaOnly"/>). A model somebody loaded for something else goes too, and is said (<paramref name="heard"/>): it loads again when it is asked.
+    /// </summary>
+    public async Task FreeOtherModelsAsync(string baseUrl, string keep, CancellationToken ct = default, Action<string>? heard = null)
+    {
+        foreach (var resident in await ResidentAsync(baseUrl, ct).ConfigureAwait(false))
+        {
+            if (resident.StartsWith(keep, StringComparison.OrdinalIgnoreCase)) continue;
+            heard?.Invoke($"Unloading {resident}…");
+            await UnloadAsync(baseUrl, resident, ct).ConfigureAwait(false);
         }
     }
 

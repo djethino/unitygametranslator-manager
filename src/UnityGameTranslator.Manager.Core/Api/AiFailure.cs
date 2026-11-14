@@ -35,7 +35,8 @@ public enum AiFailureKind
 /// <param name="Said">What the server said, cut short, when it said something.</param>
 /// <param name="Status">The status of its answer, when there was one.</param>
 /// <param name="Characters">How much of the answer had arrived when it was cut.</param>
-public sealed record AiFailure(AiFailureKind Kind, string Address, string Model, string? Said = null, int? Status = null, int Characters = 0)
+/// <param name="Screen">The screen that holds this server's address and key, when a pass asked (it is « Smart defaults » when the person gave the smart a server of its own, « Mod defaults » otherwise); null elsewhere, where the sentence names no screen and offers no `Continue`.</param>
+public sealed record AiFailure(AiFailureKind Kind, string Address, string Model, string? Said = null, int? Status = null, int Characters = 0, string? Screen = null)
 {
     /// <summary>
     /// Whether the server cannot be asked again as things stand, so a pass stops: it is not there, it did not accept the key, it answered with a status that is not about our request, it cut an
@@ -51,10 +52,11 @@ public sealed record AiFailure(AiFailureKind Kind, string Address, string Model,
         AiFailureKind.Answered => Status is { } code
             ? $"The AI server answered {code}{(string.IsNullOrWhiteSpace(Said) ? "." : ": " + Ended(Said!))}"
             : "The AI server answered with an error.",
-        AiFailureKind.NotAccepted => "The AI server did not accept the key. Check it in Mod defaults.",
-        AiFailureKind.Cut => "The answer stopped before the end. Press Continue to ask again.",
-        AiFailureKind.Empty => "The model returned an empty answer.",
-        _ => "The AI server sent something that is not a chat answer.",
+        AiFailureKind.NotAccepted => Screen is { } keys ? $"The AI server did not accept the key. Check it in {keys}." : "The AI server did not accept the key.",
+        AiFailureKind.Cut => Screen is null ? "The answer stopped before the end." : "The answer stopped before the end. Press Continue to ask again.",
+        // the same question at temperature 0 may come back empty again: a model that spends its whole answer thinking, or one that cannot answer in this shape
+        AiFailureKind.Empty => Screen is null ? "The model returned an empty answer." : "The model returned an empty answer. Continue asks again. If it stays empty, change the model or its level in Smart defaults.",
+        _ => Screen is { } where ? $"The AI server sent something that is not a chat answer. Check the server address in {where}." : "The AI server sent something that is not a chat answer.",
     };
 
     private static string Ended(string said)

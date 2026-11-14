@@ -176,6 +176,9 @@ internal static class Program
         Run("CodeNamesChecks.Identifiers", CodeNamesChecks.Identifiers);
         Run("StreamedAnswerChecks.Waiting", StreamedAnswerChecks.Waiting);
         Run("StreamedAnswerChecks.Failures", StreamedAnswerChecks.Failures);
+        Run("StreamedAnswerChecks.Usage", StreamedAnswerChecks.Usage);
+        Run("StreamedAnswerChecks.Models", StreamedAnswerChecks.Models);
+        Run("StreamedAnswerChecks.Screens", StreamedAnswerChecks.Screens);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

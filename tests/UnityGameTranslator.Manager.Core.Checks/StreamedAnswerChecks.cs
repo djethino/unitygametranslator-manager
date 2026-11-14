@@ -15,10 +15,22 @@ internal static class StreamedAnswerChecks
     private sealed class Scripted : HttpMessageHandler
     {
         public List<string> Bodies { get; } = new();
+        public List<string> Resident { get; } = new();
+        public List<string> Unloaded { get; } = new();
+        public HttpStatusCode PsStatus { get; set; } = HttpStatusCode.OK;
         public Func<int, HttpResponseMessage> Respond { get; set; } = _ => throw new InvalidOperationException("no script");
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal))
+                return new HttpResponseMessage(PsStatus) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { models = Resident.Select(name => new { name }) }), Encoding.UTF8, "application/json") };
+            if (request.RequestUri.AbsolutePath.EndsWith("/api/generate", StringComparison.Ordinal))
+            {
+                using var asked = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Unloaded.Add(asked.RootElement.GetProperty("model").GetString()!);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
+
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             return Respond(Bodies.Count - 1);
         }
@@ -131,7 +143,7 @@ internal static class StreamedAnswerChecks
         }
 
         var cut = Ask(_ => Sse("end", Words("{\"ans")));
-        Program.Check(cut.Kind == AiFailureKind.Cut && cut.Sentence == "The answer stopped before the end. Press Continue to ask again.", "an answer that ends without its end is a cut answer", cut.Sentence);
+        Program.Check(cut.Kind == AiFailureKind.Cut && cut.Sentence == "The answer stopped before the end.", "an answer that ends without its end is a cut answer: the probe alone offers no Continue", cut.Sentence);
         var dropped = Ask(_ => Sse("drop", Words("{\"ans")));
         Program.Check(dropped.Kind == AiFailureKind.Cut, "a connection that drops in the middle of the answer is a cut answer", dropped.Sentence);
         var empty = Ask(_ => Sse("end", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}", Done));
@@ -141,7 +153,7 @@ internal static class StreamedAnswerChecks
         var refused = Ask(_ => Sse("end", "data: {\"error\":{\"message\":\"context length exceeded\"}}"));
         Program.Check(refused.Kind == AiFailureKind.Refused && refused.Sentence == "The AI server refused the request: context length exceeded.", "an error fragment is the server's refusal, in its words", refused.Sentence);
         var denied = Ask(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });
-        Program.Check(denied.Kind == AiFailureKind.NotAccepted && denied.Sentence == "The AI server did not accept the key. Check it in Mod defaults.", "a key the server does not accept is said, with where to change it", denied.Sentence);
+        Program.Check(denied.Kind == AiFailureKind.NotAccepted && denied.Sentence == "The AI server did not accept the key.", "a key the server does not accept is said; the probe alone names no screen", denied.Sentence);
         var missing = Ask(_ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"error\":\"model 'm' not found\"}", Encoding.UTF8, "application/json") });
         Program.Check(missing.Kind == AiFailureKind.Answered && missing.Sentence == "The AI server answered 404: model 'm' not found.", "a server's error is its status and its own words", missing.Sentence);
         var gone = Ask(_ => throw new HttpRequestException("No connection could be made because the target machine actively refused it."));
@@ -170,7 +182,7 @@ internal static class StreamedAnswerChecks
             Program.Check(stopped is PassRefused { Reason: "The answer stopped before the end. Press Continue to ask again." } && ledger.Read("routing", out _).Count == 1,
                 "a question cut off stops the pass, says so, and enters no ledger: only the first answer is there", stopped?.Message ?? "no exception");
             var nothing = Capture(() => asker.Ask("third"));
-            Program.Check(nothing is PassRefused { Reason: "The model returned an empty answer." } && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
+            Program.Check(nothing is PassRefused { Reason: "The model returned an empty answer. Continue asks again. If it stays empty, change the model or its level in Smart defaults." } && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
                 "an empty answer stops the pass too, enters no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
             var loading = new List<string>();
             var first = new Scripted { Respond = _ => Sse("end", Words("ok"), Finished, Done) };
@@ -186,6 +198,80 @@ internal static class StreamedAnswerChecks
                 "a server that is gone in the middle of the lines ends the pass, said as a fact; the line answered stays", lost?.Message ?? "no exception");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    private sealed class Calibrating : UnityGameTranslator.Manager.Core.Extraction.ITokenCalibration
+    {
+        public double? TokensPerByte { get; private set; }
+        public int Observed { get; private set; }
+        public void Observe(double tokensPerByte) { TokensPerByte ??= tokensPerByte; Observed++; }
+    }
+
+    public static void Usage()
+    {
+        Program.Section("The count of a prompt in a stream: asked of the server, given up when it refuses");
+
+        // accepted: the option is sent, the last fragment carries the count, the calibration observes it
+        var accepting = new Scripted { Respond = _ => Sse("end", Words("{\"answer\":\"no\"}"), Finished, Done) };
+        var seen = new Calibrating();
+        new PassModel(ProbeOver(accepting), Server, Chosen, Context) { Calibration = seen }.Ask("hypotheses-code", "A sample of texts.");
+        Program.Check(accepting.Bodies.All(b => b.Contains("\"stream_options\":{\"include_usage\":true}", StringComparison.Ordinal)) && seen.Observed == 1 && seen.TokensPerByte is > 0,
+            "a stream asks for the count of the prompt, and what the server counted is observed", $"{seen.Observed} observed");
+
+        // refused: the option goes, the request goes again, the question is answered, and no count is observed (the prompts stay cut by the bound)
+        var refusing = new Scripted
+        {
+            Respond = n => n == 0
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("{\"error\":{\"message\":\"Unsupported parameter: stream_options\"}}", Encoding.UTF8, "application/json") }
+                : Sse("end", Words("{\"answer\":\"no\"}"), "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}", Done),
+        };
+        var none = new Calibrating();
+        string answer = new PassModel(ProbeOver(refusing), Server, Chosen, Context) { Calibration = none }.Ask("hypotheses-code", "A sample of texts.");
+        Program.Check(answer == "{\"answer\":\"no\"}" && refusing.Bodies[0].Contains("stream_options", StringComparison.Ordinal) && refusing.Bodies.Skip(1).All(b => !b.Contains("stream_options", StringComparison.Ordinal)) && none.Observed == 0,
+            "a server that does not know the option sees it withdrawn, the question goes again and is answered, and no count is observed", $"{refusing.Bodies.Count} requests, {none.Observed} observed");
+    }
+
+    public static void Models()
+    {
+        Program.Section("One model at a time: the one that was there is let go when the model changes");
+
+        Func<string, SmartChoice> twoModels = kind => new SmartChoice(new SmartKindChoice { Model = kind == "routing" ? "m" : "n", Effort = "none" }, SmartChoiceSource.AllActions);
+        var server = new Scripted { Respond = _ => Sse("end", Words("{\"answer\":\"all\"}"), Finished, Done) };
+        server.Resident.AddRange(new[] { "other:1b" });
+        var heard = new List<string>();
+        var model = new PassModel(ProbeOver(server), Server, twoModels, Context) { Heard = heard.Add };
+        model.Ask("routing", "q1");
+        Program.Check(server.Unloaded.SequenceEqual(new[] { "other:1b" }) && heard.Contains("Unloading other:1b…"),
+            "before the first question, a model the server holds that is not the one asked is let go, and it is said", string.Join(",", server.Unloaded));
+        model.Ask("routing", "q2");
+        Program.Check(server.Unloaded.Count == 1, "the same model asked again lets nothing go", string.Join(",", server.Unloaded));
+        server.Resident.Add("m");
+        model.Ask("shaping", "q3");
+        Program.Check(server.Unloaded.SequenceEqual(new[] { "other:1b", "other:1b", "m" }) && heard.Contains("Unloading m…") && heard.Contains("Loading the model n…"),
+            "when the model changes the one that was there goes first, then the new one loads", string.Join(",", server.Unloaded));
+
+        // a server that does not say what it holds is one that looks after its own memory: nothing is let go, and the pass goes on
+        var other = new Scripted { Respond = _ => Sse("end", Words("{\"answer\":\"all\"}"), Finished, Done), PsStatus = HttpStatusCode.NotFound };
+        var answered = new PassModel(ProbeOver(other), Server, twoModels, Context).Ask("routing", "q");
+        Program.Check(answered == "{\"answer\":\"all\"}" && other.Unloaded.Count == 0, "a server with no list of what it holds is asked to let nothing go", other.Unloaded.Count.ToString());
+    }
+
+    public static void Screens()
+    {
+        Program.Section("A failure of a pass says where to set the server");
+
+        string Say(SmartServerSource source, HttpStatusCode status, string body)
+        {
+            var handler = new Scripted { Respond = _ => new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") } };
+            var refused = Capture(() => new PassModel(ProbeOver(handler), new SmartServer(Url, "k", source), Chosen, Context).Ask("routing", "q")) as PassRefused;
+            return refused?.Reason ?? "(nothing)";
+        }
+
+        Program.Check(Say(SmartServerSource.ModDefaults, HttpStatusCode.Unauthorized, "{}") == "The AI server did not accept the key. Check it in Mod defaults."
+                      && Say(SmartServerSource.Own, HttpStatusCode.Unauthorized, "{}") == "The AI server did not accept the key. Check it in Smart defaults.",
+            "the key is said to be set where the pass reads it: Smart defaults when the smart has a server of its own, Mod defaults when it uses that one", Say(SmartServerSource.Own, HttpStatusCode.Unauthorized, "{}"));
+        Program.Check(Say(SmartServerSource.ModDefaults, HttpStatusCode.OK, "{\"hello\":1}") == "The AI server sent something that is not a chat answer. Check the server address in Mod defaults.",
+            "a reply that is no chat answer says where the address is set", Say(SmartServerSource.ModDefaults, HttpStatusCode.OK, "{\"hello\":1}"));
     }
 
     private static Exception? Capture(Action act)

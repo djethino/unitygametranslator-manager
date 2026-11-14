@@ -94,7 +94,7 @@ public sealed class PassModel
     private readonly Func<string, SmartChoice> _choiceOf;
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
-    private readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
+    private string? _current;
 
     /// <summary>
     /// Where the cost a server counts for a prompt is told: the questions of the FAMILIES step (a code assembly asked alone, a window) report their <c>usage.prompt_tokens</c> over the bytes
@@ -186,7 +186,7 @@ public sealed class PassModel
             ChatSend guarded = (messages, temperature, maxTokens, seed) =>
             {
                 var answer = chat(messages, temperature, maxTokens, seed);
-                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw new PassRefused(step, failure.Sentence);
+                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw new PassRefused(step, Said(failure));
                 return answer;
             };
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
@@ -194,28 +194,34 @@ public sealed class PassModel
 
         var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key, Heard)
             .GetAwaiter().GetResult();
-        // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, which the socle's Negotiation must be able to give up for a server that refuses it: asked of
-        // smart-socle). Until then no server's stream says what it counted, nothing is observed, and the prompts stay cut by the bound (PromptPlan): longer in questions, never wrong.
+        // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, sent while the socle's Negotiation keeps it, given up when a server refuses it). A server that
+        // says no, or never counts, gives no ratio: nothing is observed and the prompts stay cut by the bound (PromptPlan): more questions, never a wrong cut.
         if (Calibration is not null && step is "hypotheses" or "hypotheses-code" && reply.PromptTokens is > 0)
         {
             int bytes = System.Text.Encoding.UTF8.GetByteCount(spec.Instruction!(_context)) + System.Text.Encoding.UTF8.GetByteCount(question);
             Calibration.Observe((double)reply.PromptTokens.Value / bytes);
         }
 
-        return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? throw new InvalidOperationException("a question with no answer must say why"));
+        return reply.Reply ?? throw new PassRefused(step, Said(reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why")));
     }
 
+    /// <summary>What a failure says to the person of a pass: with the screen that holds the server it was asked of.</summary>
+    private string Said(AiFailure failure) => (failure with { Screen = _server.Source == SmartServerSource.Own ? "Smart defaults" : "Mod defaults" }).Sentence;
+
     /// <summary>
-    /// Loads the model before its first question of the pass, through the same door as every question (one token, as the mod does when it starts): the loading is then said for what it
-    /// is, and not counted in a question. A server that is not there says so here, at once. What the loading itself is refused, the question will say in its own words.
+    /// Loads the model each time the model of a question is not the one of the question before, through the same door as every question (one token, as the mod does when it starts): the
+    /// loading is then said for what it is, and not counted in a question. The model that was there goes first (<see cref="AiServerProbe.FreeOtherModelsAsync"/>, the one the Model test
+    /// uses): the change of model is the event, never a time. A server that is not there says so here, at once. What the loading itself is refused, the question will say in its own words.
     /// </summary>
     private void EnsureLoaded(string step, SmartKindChoice choice)
     {
-        if (!_loaded.Add(choice.Model)) return;
+        if (_current == choice.Model) return;
+        _probe.FreeOtherModelsAsync(_server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
+        _current = choice.Model;
         var failure = _probe.LoadModelAsync(_server.Url!, choice.Model, FieldOf(step, choice), _stop, _server.Key, Heard).GetAwaiter().GetResult();
         if (failure is null) return;
-        _loaded.Remove(choice.Model);
-        if (failure.StopsAPass) throw new PassRefused(step, failure.Sentence);
+        _current = null;
+        if (failure.StopsAPass) throw new PassRefused(step, Said(failure));
         Diagnostics.Journal.Note("PassModel.Load", $"{choice.Model}: {failure.Sentence}");
     }
 

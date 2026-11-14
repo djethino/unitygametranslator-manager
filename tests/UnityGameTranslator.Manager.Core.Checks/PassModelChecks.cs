@@ -25,9 +25,21 @@ internal static class PassModelChecks
         public int? Usage { get; set; }
         /// <summary>When set, only a request that asks for a response schema is answered with <see cref="Status"/>: the loading of a model is answered as usual.</summary>
         public bool OnlyWithSchema { get; set; }
+        /// <summary>The models the stand-in says it holds (`/api/ps`); the ones it was asked to let go (`/api/generate`, `keep_alive` 0).</summary>
+        public List<string> Resident { get; } = new();
+        public List<string> Unloaded { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { models = Resident.Select(name => new { name }) }), Encoding.UTF8, "application/json") };
+            if (request.RequestUri.AbsolutePath.EndsWith("/api/generate", StringComparison.Ordinal))
+            {
+                using var asked = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Unloaded.Add(asked.RootElement.GetProperty("model").GetString()!);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
+
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             var status = OnlyWithSchema && !Bodies[^1].Contains("response_format", StringComparison.Ordinal) ? HttpStatusCode.OK : Status;
             string body = status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } }, usage = Usage is { } u ? new { prompt_tokens = u } : null }) : Error;

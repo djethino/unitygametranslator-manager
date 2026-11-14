@@ -43,8 +43,10 @@ public sealed class PrototypeRecord
 /// <summary>What the cold chain was given: the game, where its answers are, who the file is for.</summary>
 /// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
 /// <param name="Calibration">What the server said a prompt cost (<see cref="ITokenCalibration"/>): with it, the questions are cut by the bound and by that fact, as a product pass does; without, by the prototype's own estimate, as the bench replays it.</param>
+/// <param name="Phases">Told, at the end of each phase, what it took, what it gave and what it found: how a phase is kept and read.</param>
+/// <param name="StopAfter">The phase to stop at the end of (<see cref="PhaseReachedStop"/>): how one phase is run alone. The phases before it are replayed from the answers kept, and ask what they lack.</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -75,6 +77,41 @@ public static class ColdChain
         : keys == 0 ? "The places kept hold no text to translate. Choose another model for Text filter in Smart defaults."
         : "No text got a translation. Check the AI server and the model for Translation in Smart defaults, then press Continue.";
 
+    private static IReadOnlyList<string> Row(params string[] cells) => cells;
+
+    private static PhaseResult FamiliesResult(IReadOnlyList<RecordedFamily> families) =>
+        new(new[] { "Family", "Holds text", "Containers", "How it stores its texts" }, families.Select(f => Row(f.Name, f.Holds, f.Members.Count.ToString("N0"), f.How)).ToList());
+
+    private static PhaseResult FilterResult(KeptReplay kept, string sourceLanguage)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var u in kept.ToRoute) rows.Add(Row(GameUnits.Location(u), kept.Routed.Why(u.Id, sourceLanguage), u.Texts.Count.ToString("N0"), GameUnits.Clip(u.Texts.FirstOrDefault() ?? "", 80)));
+        foreach (var part in kept.Selection.Parts) rows.Add(Row(GameUnits.Location(part), "a part cut out: " + kept.PartsRouted.Why(part.Id, sourceLanguage), part.Texts.Count.ToString("N0"), GameUnits.Clip(part.Texts.FirstOrDefault() ?? "", 80)));
+        return new PhaseResult(new[] { "Place", "Language", "Texts", "Example" }, rows);
+    }
+
+    private static PhaseResult FormattingResult(IReadOnlyList<GameUnit> before, IReadOnlyList<GameUnit> after)
+    {
+        var was = before.ToDictionary(u => u.Id, u => u.Texts.Count, StringComparer.Ordinal);
+        return new PhaseResult(new[] { "Place", "Texts", "Shown forms added" },
+            after.Select(u => Row(GameUnits.Location(u), (was.TryGetValue(u.Id, out var n) ? n : u.Texts.Count).ToString("N0"), Math.Max(0, u.Texts.Count - (was.TryGetValue(u.Id, out var m) ? m : u.Texts.Count)).ToString("N0"))).ToList());
+    }
+
+    private static PhaseResult PlaceholdersResult(IReadOnlyList<GameUnit> before, IReadOnlyList<GameUnit> after)
+    {
+        var was = before.ToDictionary(u => u.Id, u => u, StringComparer.Ordinal);
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var u in after)
+        {
+            if (!was.TryGetValue(u.Id, out var b) || b.Texts.Count != u.Texts.Count) continue;
+            var changed = Enumerable.Range(0, u.Texts.Count).Where(i => b.Texts[i] != u.Texts[i]).ToList();
+            if (changed.Count == 0) continue;
+            rows.Add(Row(GameUnits.Location(u), changed.Count.ToString("N0"), GameUnits.Clip(b.Texts[changed[0]], 60) + " → " + GameUnits.Clip(u.Texts[changed[0]], 60)));
+        }
+
+        return new PhaseResult(new[] { "Place", "Texts with a number", "Example" }, rows);
+    }
+
     public static ColdChainResult Run(ColdChainInput input)
     {
         var guard = input.Guard;
@@ -92,6 +129,15 @@ public static class ColdChain
         var world = new SceneObjects(inv);
         steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");
 
+        // the end of a phase: what it took (what the one before gave), what it gives, what it found; and where a phase run alone stops
+        string taken = Fingerprint.Of(units.Select(u => u.Id + "|" + u.Texts.Count));
+        void Reach(string id, string given, int count, string summary, Func<PhaseResult?> result)
+        {
+            input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result()));
+            taken = given;
+            if (input.StopAfter == id && id != PassPhases.All[^1].Id) throw new PhaseReachedStop(id, steps.ToList());
+        }
+
         guard?.Check("the families");
         PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
@@ -107,16 +153,20 @@ public static class ColdChain
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
         }
+        Reach("families", Fingerprint.Of(families.Select(f => f.Name + "|" + f.Holds + "|" + string.Join(",", f.Members))), families.Count,
+            steps.LastOrDefault(l => l.StartsWith("families:", StringComparison.Ordinal)) ?? "families: read from the record", () => FamiliesResult(families));
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
+        Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage));
         guard?.Check("the shown form");
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
+        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units));
         guard?.Check("the game's code");
         var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);
@@ -128,6 +178,7 @@ public static class ColdChain
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
+        Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units));
         guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
@@ -164,6 +215,7 @@ public static class ColdChain
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
         // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
         string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);
+        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null);
         return new ColdChainResult(steps, extracted, glossary, file, nothing);
     }
 }

@@ -37,14 +37,37 @@ public sealed class QuestionLedger
     public string PathOf(string step) => FileOf(step);
 
     /// <summary>Adds an answer to its step's file: one line, written whole.</summary>
-    public void Append(LedgerEntry entry)
+    public void Append(LedgerEntry entry) => AppendTo(FileOf(entry.Step), entry);
+
+    private void AppendTo(string path, LedgerEntry entry)
     {
         Directory.CreateDirectory(_folder);
         string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.WithLfLineEnds(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
-        using var file = new FileStream(FileOf(entry.Step), FileMode.Append, FileAccess.Write, FileShare.Read);
+        using var file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
         var bytes = new UTF8Encoding(false).GetBytes(line);
         file.Write(bytes, 0, bytes.Length);
         file.Flush(true);
+    }
+
+    /// <summary>
+    /// Takes the answers of a step that <paramref name="match"/> accepts out of its file, and keeps the others as they were: the one act that makes the ledger shorter (a pass only adds).
+    /// The file is written whole beside itself and put in its place, so a failure leaves the old one. Returns how many questions went (a question asked twice counts once).
+    /// </summary>
+    public int Remove(string step, Func<LedgerEntry, bool> match)
+    {
+        string path = FileOf(step);
+        if (!File.Exists(path)) return 0;
+        var entries = Read(step, out var unreadable);
+        if (unreadable.Count > 0) throw new InvalidOperationException($"the answers of {step} hold a line that cannot be read ({unreadable[0]}): nothing is removed from them");
+        var gone = entries.Where(match).ToList();
+        if (gone.Count == 0) return 0;
+        string temp = path + ".tmp";
+        File.Delete(temp);
+        // written under the name of a temporary step file, then put in place
+        foreach (var entry in entries.Where(e => !match(e))) AppendTo(temp, entry);
+        if (!File.Exists(temp)) File.WriteAllBytes(temp, Array.Empty<byte>());
+        File.Move(temp, path, overwrite: true);
+        return gone.Select(e => (e.Model, e.Effort, e.Rule, e.Question)).Distinct().Count();
     }
 
     /// <summary>The number the next pass of a step takes: one more than the last it has recorded.</summary>

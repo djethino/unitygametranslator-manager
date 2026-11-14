@@ -1,0 +1,228 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Diagnostics;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>
+/// ONE PHASE OF THE CHAIN, as a person runs, redoes and reads it: what the screen calls a step. A phase is one or several registers of the ledger (the questions its models are asked) and one
+/// or several kinds of action (the model chosen for each): « Text filter » is the language detection and the selection, « Translation » the translation, the glossary, the lexicon and the
+/// line breaks.
+/// </summary>
+/// <param name="Id">The phase's name in files and calls.</param>
+/// <param name="Label">What the person reads.</param>
+/// <param name="Steps">The registers of the ledger (<see cref="PassStep.Id"/>) this phase's questions are kept in.</param>
+/// <param name="Kinds">The kinds of action (<see cref="Model.SmartKinds"/>) whose models this phase asks.</param>
+public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds);
+
+/// <summary>The phases, in the order the chain runs them: the one list.</summary>
+public static class PassPhases
+{
+    public static readonly IReadOnlyList<PassPhase> All = new[]
+    {
+        new PassPhase("families", "Text files", new[] { "hypotheses", "hypotheses-merge", "hypotheses-code" }, new[] { "hypotheses" }),
+        new PassPhase("filter", "Text filter", new[] { "routing", "selection" }, new[] { "routing", "selection" }),
+        new PassPhase("formatting", "Text formatting", new[] { "shaping", "shaping-transforms" }, new[] { "shaping" }),
+        new PassPhase("placeholders", "Placeholders", new[] { "holes" }, new[] { "holes" }),
+        // the line breaks are asked in the translation's pass, with the model of the shaping kind
+        new PassPhase("translation", "Translation", new[] { "translation", "glossary", "lexicon", "wrap" }, new[] { "translation", "glossary", "shaping" }),
+    };
+
+    public static PassPhase? Of(string id) => All.FirstOrDefault(p => p.Id == id);
+
+    /// <summary>The phase whose register holds this step's answers.</summary>
+    public static PassPhase OfStep(string step) => All.First(p => p.Steps.Contains(step));
+
+    public static int IndexOf(string id) => All.ToList().FindIndex(p => p.Id == id);
+}
+
+/// <summary>What a phase gives a person to read: columns and rows, as plain words.</summary>
+public sealed record PhaseResult(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows);
+
+/// <summary>What a phase reports when the chain reaches its end.</summary>
+/// <param name="Taken">What the phase was given (the fingerprint of the previous phase's result).</param>
+/// <param name="Given">What it gives the next one (the fingerprint of its own result).</param>
+/// <param name="Count">The figure the row of the phase shows: families, places kept, units, units with a number, lines.</param>
+public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result);
+
+/// <summary>Told when the chain reaches the end of a phase.</summary>
+public interface IPhaseSink
+{
+    void Reached(PhaseReport report);
+}
+
+/// <summary>The chain was asked to stop at the end of a phase and has: not a failure, the way a phase is run alone.</summary>
+public sealed class PhaseReachedStop : Exception
+{
+    public PhaseReachedStop(string phase, IReadOnlyList<string> steps) : base("the chain stopped at the end of " + phase) { Phase = phase; Steps = steps; }
+
+    public string Phase { get; }
+
+    /// <summary>The lines the chain had written when it stopped.</summary>
+    public IReadOnlyList<string> Steps { get; }
+}
+
+/// <summary>A fingerprint of what a phase took or gave: equal when it is the same, whatever the order it was computed in.</summary>
+public static class Fingerprint
+{
+    public static string Of(IEnumerable<string> parts)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var part in parts)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(part));
+            hash.AppendData(new byte[] { 0x0A });
+        }
+
+        return UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(hash.GetHashAndReset()).Substring(0, 16));
+    }
+}
+
+/// <summary>What a phase left, kept beside the answers: when, with which models, what it took and gave, what it said, or how it failed.</summary>
+/// <param name="Models">The model and level asked for each of its kinds, as « kind=model/level ».</param>
+/// <param name="Failure">What stopped its last run, or null: a phase that failed keeps the result of the run before.</param>
+public sealed record PhaseRecord(string Id, DateTimeOffset At, string Taken, string Given, int Count, string Summary, IReadOnlyList<string> Models, string? Failure = null, DateTimeOffset? FailedAt = null);
+
+/// <summary>The records of a game's phases (`phases.json`) and the results they gave (`&lt;phase&gt;.result.json`).</summary>
+public static class PhaseStore
+{
+    private const string RecordsFile = "phases.json";
+
+    public static string ResultFile(string folder, string phase) => Path.Combine(folder, phase + ".result.json");
+
+    public static IReadOnlyDictionary<string, PhaseRecord> Read(string folder)
+    {
+        string path = Path.Combine(folder, RecordsFile);
+        var found = new Dictionary<string, PhaseRecord>(StringComparer.Ordinal);
+        if (!File.Exists(path)) return found;
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<PhaseRecord>>(File.ReadAllBytes(path)) ?? new List<PhaseRecord>();
+            foreach (var r in list) found[r.Id] = r;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // records that cannot be read are no records: the phases read as not run, and the next run writes them again
+            Faults.Say("PhaseStore.Read", ex, Path.GetFileName(folder));
+        }
+
+        return found;
+    }
+
+    public static void Write(string folder, IEnumerable<PhaseRecord> records)
+    {
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, RecordsFile), temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(records.OrderBy(r => PassPhases.IndexOf(r.Id)).ToList(), new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temp, path, overwrite: true);
+    }
+
+    public static void WriteResult(string folder, string phase, PhaseResult result)
+    {
+        Directory.CreateDirectory(folder);
+        string path = ResultFile(folder, phase), temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(result));
+        File.Move(temp, path, overwrite: true);
+    }
+
+    public static PhaseResult? ReadResult(string folder, string phase)
+    {
+        string path = ResultFile(folder, phase);
+        if (!File.Exists(path)) return null;
+        try { return JsonSerializer.Deserialize<PhaseResult>(File.ReadAllBytes(path)); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Faults.Say("PhaseStore.ReadResult", ex, phase);
+            return null;
+        }
+    }
+
+    /// <summary>Removes every record and every result: what depends on the answers goes with them.</summary>
+    public static void DeleteAll(string folder)
+    {
+        string records = Path.Combine(folder, RecordsFile);
+        if (File.Exists(records)) File.Delete(records);
+        foreach (var phase in PassPhases.All)
+            if (File.Exists(ResultFile(folder, phase.Id))) File.Delete(ResultFile(folder, phase.Id));
+    }
+}
+
+/// <summary>
+/// Keeps what each phase leaves, as the chain reaches it: its record (when, with which models, what it took and gave, what it found) and the result a person can read. A phase that has not been
+/// reached in this run keeps the record of the run before; one that stops the run on a fact is marked failed, and keeps its last good result.
+/// </summary>
+public sealed class PhaseWriter : IPhaseSink
+{
+    private readonly string _folder;
+    private readonly Func<string, string> _modelOf;
+    private int _reached;
+
+    /// <param name="modelOf">What is asked for a kind of action now, as « model/level »: written with the phase, so a person can tell which model gave a result.</param>
+    public PhaseWriter(string folder, Func<string, string> modelOf) { _folder = folder; _modelOf = modelOf; }
+
+    public void Reached(PhaseReport report)
+    {
+        var phase = PassPhases.Of(report.Id)!;
+        var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
+        // the date is the date of what was given: a phase replayed from the answers, with the same models and the same result, is not made again
+        var at = records.TryGetValue(report.Id, out var before) && before.Taken == report.Taken && before.Given == report.Given && before.Models.SequenceEqual(models) ? before.At : DateTimeOffset.Now;
+        records[report.Id] = new PhaseRecord(report.Id, at, report.Taken, report.Given, report.Count, report.Summary, models);
+        PhaseStore.Write(_folder, records.Values);
+        if (report.Result is { } result) PhaseStore.WriteResult(_folder, report.Id, result);
+        _reached++;
+    }
+
+    /// <summary>A run that stopped on a fact: the phase it was in, the first one the chain had not reached, says so, and keeps the result of the run before.</summary>
+    public void Failed(string fact)
+    {
+        if (_reached >= PassPhases.All.Count) return;
+        var phase = PassPhases.All[_reached];
+        var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
+        records[phase.Id] = records.TryGetValue(phase.Id, out var last)
+            ? last with { Failure = fact, FailedAt = DateTimeOffset.Now }
+            : new PhaseRecord(phase.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now);
+        PhaseStore.Write(_folder, records.Values);
+    }
+}
+
+/// <summary>Where a phase stands: from the records alone, nothing recomputed.</summary>
+public enum PhaseState { NotRun, Done, OutOfDate, Failed }
+
+/// <param name="WhyNotNow">Why the phase cannot be run now (the one before it is not done, or is out of date), or null.</param>
+public sealed record PhaseStatus(PassPhase Phase, PhaseState State, PhaseRecord? Record, string? WhyNotNow);
+
+/// <summary>
+/// WHERE EACH PHASE STANDS. A phase is DONE when its last run reached its end, OUT OF DATE when the phase before it was run again after it (what it was given is no longer what the one before
+/// gives: an equality of fingerprints, never an estimate), FAILED when its last run stopped on a fact. A phase is run only when the one before it is done.
+/// </summary>
+public static class PhaseStates
+{
+    public static IReadOnlyList<PhaseStatus> Of(string folder)
+    {
+        var records = PhaseStore.Read(folder);
+        var statuses = new List<PhaseStatus>();
+        PhaseStatus? before = null;
+        foreach (var phase in PassPhases.All)
+        {
+            records.TryGetValue(phase.Id, out var record);
+            var state = record is null ? PhaseState.NotRun
+                : record.Failure is not null && record.FailedAt > record.At ? PhaseState.Failed
+                : before is { Record: { } previous } && previous.Given != record.Taken ? PhaseState.OutOfDate
+                : before is not null && before.Record is null ? PhaseState.OutOfDate
+                : PhaseState.Done;
+            string? why = before is null ? null
+                : before.State == PhaseState.Done ? null
+                : before.State == PhaseState.OutOfDate ? $"{before.Phase.Label} is out of date. Run it again first."
+                : $"Run {before.Phase.Label} first.";
+            var status = new PhaseStatus(phase, state, record, why);
+            statuses.Add(status);
+            before = status;
+        }
+
+        return statuses;
+    }
+}

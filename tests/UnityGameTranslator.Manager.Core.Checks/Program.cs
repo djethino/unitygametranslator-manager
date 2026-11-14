@@ -182,6 +182,8 @@ internal static class Program
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);
         Run("NothingKeptChecks.NoFileWithoutALine", NothingKeptChecks.NoFileWithoutALine);
+        Run("PhaseChecks.Phases", PhaseChecks.Phases);
+        Run("PhaseChecks.Erasing", PhaseChecks.Erasing);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

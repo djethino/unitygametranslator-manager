@@ -104,11 +104,11 @@ public sealed class SmartGameState
     /// How much of what is kept the models chosen now can use (<see cref="SmartReuse"/>): by step, the answers kept under the model, the level and the fingerprint of the instruction that
     /// step would ask with now, and the rest. A kind with no model chosen uses nothing.
     /// </summary>
-    public static SmartReuse ReuseFor(string folder, PassContext context, Func<string, SmartChoice> choiceOf)
+    public static SmartReuse ReuseFor(string folder, PassContext context, Func<string, SmartChoice> choiceOf, IEnumerable<string>? onlySteps = null)
     {
         var ledger = new QuestionLedger(folder);
         int usable = 0, other = 0;
-        foreach (var step in AskedSteps)
+        foreach (var step in onlySteps ?? AskedSteps)
         {
             var spec = PassSteps.Of(step)!;
             var chosen = choiceOf(spec.Kind).Choice;
@@ -183,6 +183,28 @@ public sealed class SmartGameState
             if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
         string calibration = StoredCalibration.PathIn(folder);
         if (File.Exists(calibration)) File.Delete(calibration);
+        // what the phases made of those answers goes with them
+        PhaseStore.DeleteAll(folder);
         return (state.Answers, state.Bytes);
+    }
+
+    /// <summary>
+    /// Removes the answers of ONE phase — the same act as <see cref="DeleteAnswers(string)"/>, bounded: in each register of the phase, the answers of the model, the level and the instruction
+    /// chosen now for its kind (the ones a run again would take up). The answers of another model stay kept, the other phases are not touched, and those after become out of date by their
+    /// own record. Returns how many questions went.
+    /// </summary>
+    public static int DeletePhaseAnswers(string folder, PassPhase phase, PassContext context, Func<string, SmartChoice> choiceOf)
+    {
+        var ledger = new QuestionLedger(folder);
+        int gone = 0;
+        foreach (var step in phase.Steps)
+        {
+            var spec = PassSteps.Of(step)!;
+            if (choiceOf(spec.Kind).Choice is not { } chosen) continue;
+            string effort = chosen.Effort ?? "recommended", rule = PassSteps.RuleOf(spec, context);
+            gone += ledger.Remove(step, e => e.Model == chosen.Model && e.Effort == effort && e.Rule == rule);
+        }
+
+        return gone;
     }
 }

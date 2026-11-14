@@ -70,13 +70,14 @@ public static class SmartPassPlan
 /// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
 /// <param name="RunningGames">The folders of the games running right now, asked again at each question.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
-                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json");
+                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json", string? Through = null);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
 /// <param name="Said">Why it did not (a game started, the server refused, the person stopped it, a failure), or null.</param>
 /// <param name="Asked">The questions each step put to the model and read from the ledger.</param>
-public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten);
+/// <param name="PhaseDone">The phase a run alone went to the end of, or null.</param>
+public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten, string? PhaseDone = null);
 
 /// <summary>
 /// RUNS A PASS: the cold chain over a game's files, every question through the one door (the ledger, the guard, the model), at low priority, with what was
@@ -116,11 +117,12 @@ public static class SmartPassRunner
 
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax);
         using var lowered = PassGuard.Lowered(out _);
+        var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
 
         try
         {
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
-                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration);
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through);
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
             SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);
@@ -130,12 +132,18 @@ public static class SmartPassRunner
             File.WriteAllText(written, result.File.Json);
             return new SmartPassOutcome(result, null, false, answers.Counts(), written);
         }
+        catch (PhaseReachedStop reached)
+        {
+            // a phase run alone: its record and its result are written, the file of the whole pass is not
+            return new SmartPassOutcome(null, null, false, answers.Counts(), null, reached.Phase);
+        }
         catch (PassStopped ex)
         {
             return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
         catch (PassRefused ex)
         {
+            phases.Failed(ex.Message);
             return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

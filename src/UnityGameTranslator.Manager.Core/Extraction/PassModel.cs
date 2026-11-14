@@ -165,7 +165,7 @@ public sealed class PassModel
             // a text of the translation is shown what an earlier pass answered for it: the asker's own ledger, by the bare text
             PassAsker? self = null;
             string? Earlier(string line) => self?.Peek(line);
-            self = new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => AskWith(step, question, Earlier)) { Progress = Progress };
+            self = new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => AskWith(step, question, Earlier)) { Progress = Progress, Reads = reply => PassReplies.Why(step, reply) };
             return self;
         };
 

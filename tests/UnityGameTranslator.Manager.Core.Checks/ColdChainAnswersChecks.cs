@@ -98,7 +98,7 @@ internal static class ColdChainAnswersChecks
             foreach (var f in new[] { "selection-cache.json", "shaping-cache.json", "holes-cache-units.json" }) File.WriteAllText(Path.Combine(record, f), "{\"q\":\"{}\"}");
             File.WriteAllText(Path.Combine(record, "translations-cold.json"), "{\"_uuid\":\"u\",\"Hello\":{\"v\":\"Bonjour\"}}");
             var model = new PrototypeModel(new PrototypeRecord(record));
-            Program.Check(model.Answer("routing", AskedRoutes.Draw("is it", 2)) == "{\"answer\":\"some\"}" && model.Answer("translation", "Hello") == "Bonjour" && model.Answer("shaping", "q") == "{}",
+            Program.Check(RoutingAnswer.WordOf(model.Answer("routing", AskedRoutes.Draw("is it", 2))) == "some" && model.Answer("translation", "Hello") == "Bonjour" && model.Answer("shaping", "q") == "{}",
                 "the record's stand-in answers the question it holds, by its exact text", "");
             Program.Check(Throws<QuestionNotRecorded>(() => model.Answer("routing", AskedRoutes.Draw("is it", 3))) && Throws<QuestionNotRecorded>(() => model.Answer("translation", "Absent"))
                           && Throws<QuestionNotRecorded>(() => model.Answer("holes", "another question")), "and says so for the draw, the text or the question it does not hold", "");

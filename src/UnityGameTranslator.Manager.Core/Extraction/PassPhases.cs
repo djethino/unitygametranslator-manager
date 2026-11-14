@@ -55,7 +55,8 @@ public sealed record PhaseResult(IReadOnlyList<string> Columns, IReadOnlyList<IR
 /// <param name="Taken">What the phase was given (the fingerprint of the previous phase's result).</param>
 /// <param name="Given">What it gives the next one (the fingerprint of its own result).</param>
 /// <param name="Count">The figure the row of the phase shows: families, places kept, units, units with a number, lines.</param>
-public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result);
+/// <param name="Unanswered">The questions of the phase that have no answer read: a phase is done only when this is zero.</param>
+public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result, int Unanswered = 0);
 
 /// <summary>Told when the chain reaches the end of a phase, and what the reading of the game's files was.</summary>
 public interface IPhaseSink
@@ -85,6 +86,15 @@ public sealed class PhaseReachedStop : Exception
 
     /// <summary>The lines the chain had written when it stopped.</summary>
     public IReadOnlyList<string> Steps { get; }
+}
+
+/// <summary>A phase ended with questions that have no answer read: the pass stops there (what is answered is kept), never goes on over what is missing.</summary>
+public sealed class PhaseIncomplete : Exception
+{
+    public PhaseIncomplete(string phase, int unanswered) : base($"{unanswered:N0} questions of {phase} have no answer yet") { Phase = phase; Unanswered = unanswered; }
+
+    public string Phase { get; }
+    public int Unanswered { get; }
 }
 
 /// <summary>A fingerprint of what a phase took or gave: equal when it is the same, whatever the order it was computed in.</summary>
@@ -216,6 +226,18 @@ public sealed class PhaseWriter : IPhaseSink
         var phase = PassPhases.Of(report.Id)!;
         var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
+        // 🔴 a phase with questions that have no answer is not done: it keeps its last good result and says what is missing, and the pass does not go on over it
+        if (report.Unanswered > 0)
+        {
+            string fact = $"{Composition.Amount(report.Unanswered, "question has", "questions have")} no answer yet.";
+            records[report.Id] = records.TryGetValue(report.Id, out var last)
+                ? last with { Failure = fact, FailedAt = DateTimeOffset.Now }
+                : new PhaseRecord(report.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now);
+            PhaseStore.Write(_folder, records.Values);
+            _reached++;
+            throw new PhaseIncomplete(report.Id, report.Unanswered);
+        }
+
         // the date is the date of what was given: a phase replayed from the answers, with the same models and the same result, is not made again
         var at = records.TryGetValue(report.Id, out var before) && before.Taken == report.Taken && before.Given == report.Given && before.Models.SequenceEqual(models) ? before.At : DateTimeOffset.Now;
         records[report.Id] = new PhaseRecord(report.Id, at, report.Taken, report.Given, report.Count, report.Summary, models);

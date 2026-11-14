@@ -836,12 +836,13 @@ public sealed class AiServerProbe
             LastPromptTokens = ReadPromptTokens(body);
             var whole = ReadFirstChoice(body);
             if (whole is null) LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
+            else if (FinishedByLength(body)) { LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: whole.Length); return null; }
             return whole;
         }
 
         var text = new StringBuilder();
         int received = 0;
-        bool ended = false;
+        bool ended = false, byLength = false;
         try
         {
             using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -879,7 +880,7 @@ public sealed class AiServerProbe
                         if (delta.TryGetProperty(thinking, out var thought) && thought.ValueKind == JsonValueKind.String) received += thought.GetString()?.Length ?? 0;
                 }
 
-                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) ended = true;
+                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) { ended = true; byLength |= finish.GetString() == "length"; }
                 heard?.Invoke($"{model}: {received:N0} characters received");
             }
         }
@@ -903,7 +904,30 @@ public sealed class AiServerProbe
             return null;
         }
 
+        // 🔴 a reply that stopped at the length limit is the beginning of an answer: never read as the whole of one
+        if (byLength)
+        {
+            LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: received);
+            return null;
+        }
+
         return text.ToString().Trim();
+    }
+
+    /// <summary>Whether the first choice of a whole answer says it stopped at the length limit.</summary>
+    private static bool FinishedByLength(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
+                   && choices[0].TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length";
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.FinishedByLength", ex, body.Length > 200 ? body[..200] + "…" : body);
+            return false;
+        }
     }
 
     /// <summary>What a server said when it refused: the message of its error when it is a JSON error, else its words, cut short.</summary>

@@ -140,6 +140,9 @@ public sealed class PassAsker
     /// <summary>Told how long each request that really goes to the model takes: the pace the screen's time left is measured from.</summary>
     public PassProgress? Progress { get; init; }
 
+    /// <summary>Whether a reply can be read (<see cref="PassReplies.Why"/>): the reason it cannot, or null. A reply that cannot never enters the ledger and is no answer.</summary>
+    public Func<string, string?>? Reads { get; init; }
+
     /// <param name="rule">The fingerprint of the step's instruction (<see cref="QuestionLedger.RuleOf"/>).</param>
     /// <param name="pass">The pass's number: a pass picked up again keeps it.</param>
     /// <param name="ask">What really asks the model: the question to its answer.</param>
@@ -176,6 +179,7 @@ public sealed class PassAsker
         var clock = System.Diagnostics.Stopwatch.StartNew();
         answer = _ask(q);
         Progress?.Sent(clock.Elapsed);
+        if (Reads?.Invoke(answer) is { } unreadable) throw new QuestionNotRecorded(q, "the model's reply", null, 0, unreadable);
         _ledger.Append(new LedgerEntry(_step, _pass, _model, _effort, _rule, q, answer));
         _held[q] = answer;
         Asked++;

@@ -21,6 +21,9 @@ public enum AiFailureKind
     /// <summary>The server answered and there was nothing in it.</summary>
     Empty,
 
+    /// <summary>The model stopped at its length limit: what came is the beginning of an answer.</summary>
+    Truncated,
+
     /// <summary>The server answered with something that is not a chat answer.</summary>
     Unreadable,
 }
@@ -55,6 +58,7 @@ public sealed record AiFailure(AiFailureKind Kind, string Address, string Model,
         AiFailureKind.NotAccepted => Screen is { } keys ? $"The AI server did not accept the key. Check it in {keys}." : "The AI server did not accept the key.",
         AiFailureKind.Cut => Screen is null ? "The answer stopped before the end." : "The answer stopped before the end. Press Continue to ask again.",
         // the same question at temperature 0 may come back empty again: a model that spends its whole answer thinking, or one that cannot answer in this shape
+        AiFailureKind.Truncated => Screen is null ? "The answer was cut at its length limit." : "The answer was cut at its length limit. Lower the reasoning level or choose another model for this step in Smart defaults.",
         AiFailureKind.Empty => Screen is null ? "The model returned an empty answer." : "The model returned an empty answer. Continue asks again. If it stays empty, change the model or its level in Smart defaults.",
         _ => Screen is { } where ? $"The AI server sent something that is not a chat answer. Check the server address in {where}." : "The AI server sent something that is not a chat answer.",
     };

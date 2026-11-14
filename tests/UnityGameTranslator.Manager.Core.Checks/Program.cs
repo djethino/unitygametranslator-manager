@@ -185,6 +185,10 @@ internal static class Program
         Run("PhaseChecks.Phases", PhaseChecks.Phases);
         Run("PhaseChecks.Erasing", PhaseChecks.Erasing);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
+        Run("ReplyFormsChecks.Values", ReplyFormsChecks.Values);
+        Run("ReplyFormsChecks.NotAnAnswer", ReplyFormsChecks.NotAnAnswer);
+        Run("ReplyFormsChecks.Truncated", ReplyFormsChecks.Truncated);
+        Run("ReplyFormsChecks.Incomplete", ReplyFormsChecks.Incomplete);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

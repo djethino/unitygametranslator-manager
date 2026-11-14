@@ -138,6 +138,13 @@ public static class SmartPassRunner
             File.WriteAllText(written, result.File.Json);
             return new SmartPassOutcome(result, null, false, answers.Counts(), written);
         }
+        catch (PhaseIncomplete incomplete)
+        {
+            var phase = PassPhases.Of(incomplete.Phase)!;
+            string kinds = string.Join(", ", phase.Kinds.Select(k => SmartKinds.Of(k)?.Label ?? k));
+            return new SmartPassOutcome(null, $"{phase.Label}: {Composition.Amount(incomplete.Unanswered, "question has", "questions have")} no answer yet. What is answered is kept. Press Continue to ask the rest, or choose another model for {kinds} in Smart defaults.",
+                true, answers.Counts(), null);
+        }
         catch (PhaseReachedStop reached)
         {
             // a phase run alone: its record and its result are written, the file of the whole pass is not

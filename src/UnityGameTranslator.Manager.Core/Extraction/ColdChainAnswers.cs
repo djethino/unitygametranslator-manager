@@ -123,6 +123,21 @@ public sealed class PrototypeModel
     private readonly Dictionary<string, string> _lines, _glossary, _answers;
     private readonly string _folder;
     private readonly bool _byQuestion;
+    private int _answers2;
+
+    /// <summary>
+    /// A recorded reply as a server writes it: the same value, the spacing and the line ends varying from one answer to the next (compact, indented, indented with Windows line ends). What reads a reply
+    /// reads the VALUE; a bench that always wrote the same bytes could not tell a reader that compares bytes.
+    /// </summary>
+    internal string Spaced(string reply)
+    {
+        if (!UnityGameTranslator.Common.Spaces.TrimSpacesStart(reply).StartsWith('{')) return reply;
+        using var doc = System.Text.Json.JsonDocument.Parse(reply);
+        int variant = _answers2++ % 3;
+        if (variant == 0) return reply;
+        string indented = System.Text.Json.JsonSerializer.Serialize(doc.RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        return variant == 1 ? indented : indented.Replace("\n", "\r\n");
+    }
 
     /// <param name="byQuestion">Answers the translation and the glossary by the question the main pass asks (a text and its note), from the prototype's `answers.json`; else by the text alone, from the file's final lines.</param>
     public PrototypeModel(PrototypeRecord record, bool byQuestion = false)
@@ -148,17 +163,17 @@ public sealed class PrototypeModel
                 if (!AskedRoutes.IsDraw(question, out var asked, out int draw)) throw new InvalidOperationException("a routing question is asked by draws");
                 var recorded = _routing.Get(asked);
                 // what a model sends is the object its schema asks for, not the bare word the prototype recorded
-                if (draw - 1 < recorded.Count) return "{\"answer\":\"" + recorded[draw - 1] + "\"}";
+                if (draw - 1 < recorded.Count) return Spaced("{\"answer\":\"" + recorded[draw - 1] + "\"}");
                 throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {recorded.Count} answers, draw {draw} was asked");
-            case "selection": return _selection.Get(question);
+            case "selection": return Spaced(_selection.Get(question));
             case "shaping":
-            case "shaping-transforms": return _shaping.Get(question);
-            case "holes": return _holes.Get(question);
+            case "shaping-transforms": return Spaced(_shaping.Get(question));
+            case "holes": return Spaced(_holes.Get(question));
             case "lexicon":
                 if (!AskedRoutes.IsDraw(question, out var pair, out int pairDraw)) throw new InvalidOperationException("a lexicon question is asked by draws");
                 if (_lexicon is null) throw new QuestionNotRecorded(question, "the lexicon's answers", null, 0, "the record holds none");
                 var drawn = _lexicon.Get(pair);
-                if (pairDraw - 1 < drawn.Count) return "{\"answer\":\"" + drawn[pairDraw - 1] + "\"}";
+                if (pairDraw - 1 < drawn.Count) return Spaced("{\"answer\":\"" + drawn[pairDraw - 1] + "\"}");
                 throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {drawn.Count} answers, draw {pairDraw} was asked");
             case "translation": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_lines, question, "translations-cold.json");
             case "glossary": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_glossary, question, "the glossary kept beside it");

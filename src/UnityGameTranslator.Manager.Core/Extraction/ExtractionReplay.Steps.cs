@@ -121,11 +121,7 @@ public static partial class ExtractionReplay
             try { return record.Get(question); }
             catch (QuestionNotRecorded ex) { missing.Add(ex); return null; }
         }
-        static bool Yes(string? reply)
-        {
-            if (reply is null) return false;
-            return YesNo.Of(reply) == ShapingAnswer.Yes;
-        }
+        static bool Yes(string? reply) => reply is not null && YesNo.Of(reply) == ShapingAnswer.Yes;
 
         foreach (var u in kept)
         {
@@ -230,7 +226,7 @@ public static class YesNo
         {
             using var d = JsonDocument.Parse(reply);
             if (!d.RootElement.TryGetProperty("answer", out var a) || a.ValueKind != JsonValueKind.String) return ShapingAnswer.Unreadable;
-            return a.GetString() == "yes" ? ShapingAnswer.Yes : ShapingAnswer.No;
+            return UnityGameTranslator.Common.Ascii.Lower(UnityGameTranslator.Common.Spaces.TrimSpaces(a.GetString() ?? "")) switch { "yes" => ShapingAnswer.Yes, "no" => ShapingAnswer.No, _ => ShapingAnswer.Unreadable };
         }
         catch (JsonException) { return ShapingAnswer.Unreadable; }
     }

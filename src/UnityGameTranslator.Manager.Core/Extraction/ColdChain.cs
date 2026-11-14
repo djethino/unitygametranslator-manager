@@ -134,9 +134,9 @@ public static class ColdChain
 
         // the end of a phase: what it took (what the one before gave), what it gives, what it found; and where a phase run alone stops
         string taken = Fingerprint.Of(units.Select(u => u.Id + "|" + u.Texts.Count));
-        void Reach(string id, string given, int count, string summary, Func<PhaseResult?> result)
+        void Reach(string id, string given, int count, string summary, Func<PhaseResult?> result, int unanswered = 0)
         {
-            input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result()));
+            input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result(), unanswered));
             taken = given;
             if (input.StopAfter == id && id != PassPhases.All[^1].Id) throw new PhaseReachedStop(id, steps.ToList());
         }
@@ -144,6 +144,7 @@ public static class ColdChain
         guard?.Check("the families");
         PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
+        int familiesMissing = 0;
         input.Progress?.Begin("families", "question");
         if (answered.Windows is null)
         {
@@ -154,11 +155,12 @@ public static class ColdChain
         {
             var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => { guard?.Check($"the families, at most {most} questions"); input.Progress?.SetTotal(most); });
             families = found.Families.ToList();
+            familiesMissing = found.Missing.Count;
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
         }
         Reach("families", Fingerprint.Of(families.Select(f => f.Name + "|" + f.Holds + "|" + string.Join(",", f.Members))), families.Count,
-            steps.LastOrDefault(l => l.StartsWith("families:", StringComparison.Ordinal)) ?? "families: read from the record", () => FamiliesResult(families));
+            steps.LastOrDefault(l => l.StartsWith("families:", StringComparison.Ordinal)) ?? "families: read from the record", () => FamiliesResult(families), familiesMissing);
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
@@ -166,13 +168,14 @@ public static class ColdChain
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
-        Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage));
+        Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage),
+            kept.Unanswered.Count + kept.Selection.Missing.Count);
         guard?.Check("the shown form");
         input.Progress?.Begin("formatting", "unit", kept.Kept.Count);
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
-        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units));
+        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units), shaped.Missing.Count);
         guard?.Check("the game's code");
         var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);
@@ -185,12 +188,13 @@ public static class ColdChain
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
-        Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units));
+        Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units), holes.Missing.Count);
         guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
 
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
+        int translationMissing = 0;
         GlossaryReading glossary;
         // how THIS game writes its terms, measured on its own texts (never assumed): the pair of signs around texts it also writes alone, its tokens aside
         var delimiter = TermDelimiters.Find(extracted.Keys, tokens.Tokens);
@@ -204,6 +208,8 @@ public static class ColdChain
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
             var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax);
             foreach (var (k, v) in pass.Lines) answers[k] = v;
+            // the questions that got no reply read (a server that failed, a reply that could not be read): a line the model answered and the checks refused is an answer, said as « left out »
+            translationMissing = answered.Unanswered("translation") + answered.Unanswered("glossary") + answered.Unanswered("lexicon");
             // the templates of whole lines are asked as any text is, with no note (their frame's note comes with the templates' induction)
             foreach (var t in extracted.Recipes.Templates.Where(t => t.Line))
                 if (!answers.ContainsKey(t.Key) && main.AskLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
@@ -224,7 +230,7 @@ public static class ColdChain
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
         // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
         string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);
-        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null);
+        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, translationMissing);
         return new ColdChainResult(steps, extracted, glossary, file, nothing);
     }
 }

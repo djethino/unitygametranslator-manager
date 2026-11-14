@@ -170,7 +170,7 @@ public sealed class GameRecipes
             var siblings = f.Calls.Where(k => k.Callee == callee && k.Arguments.Count == args.Count && k.Arguments[0] == args[0]).ToList();
             var varying = Enumerable.Range(1, args.Count - 1)
                 .Where(p => siblings.Select(k => k.Arguments[p]).Where(a => a.StartsWith("int ", StringComparison.Ordinal)).Distinct().Count() > 1).ToList();
-            if (varying.Count != 1 || !Regex.IsMatch(args[varying[0]], @"^int \d+$")) continue;
+            if (varying.Count != 1 || !Regex.IsMatch(args[varying[0]], @"^int [0-9]+$")) continue;
             int column = int.Parse(args[varying[0]].Substring(4), System.Globalization.CultureInfo.InvariantCulture);
             string file = path.Replace('\\', '/').Split('/').Last();
             if (!columnSeen.Add($"{field}|{file}|{column}")) continue;
@@ -230,7 +230,7 @@ public sealed class GameRecipes
             }
             else
             {
-                var cols = Enumerable.Range(1, read.Count - 1).Where(k => Regex.IsMatch(read[k], @"^int \d+$")).ToList();
+                var cols = Enumerable.Range(1, read.Count - 1).Where(k => Regex.IsMatch(read[k], @"^int [0-9]+$")).ToList();
                 if (cols.Count != 1) continue;
                 int column = int.Parse(read[cols[0]].Substring(4), System.Globalization.CultureInfo.InvariantCulture);
                 unit = _units.FirstOrDefault(u => u.Id.EndsWith($"/{file}|col{column}", StringComparison.Ordinal));
@@ -293,7 +293,7 @@ public sealed class GameRecipes
         _made = _made.Distinct(StringComparer.Ordinal).ToList();
         // a key in the mod's own shape: its number pass takes a `%` with the number (`20%` → `[!v*0]`), so a template written
         // `[!v*0]%` matched no shown line
-        foreach (var t in _templates) t.Key = Regex.Replace(t.Key, @"(\[!v\*\d+\])%", "$1");
+        foreach (var t in _templates) t.Key = Regex.Replace(t.Key, @"(\[!v\*[0-9]+\])%", "$1");
         // the FIELDS a template's method fills (`HeroData.heroName` ← `return of GenerateRandomHeroName(…)`): a value read from
         // such a field — a variable of the mod, the player's name drawn by the same generator — is made the same way
         foreach (var t in _templates)
@@ -469,7 +469,7 @@ public sealed class GameRecipes
             && line.Any(g => g.Text != null && Regex.Matches(g.Text, @"[\p{L}_][\p{L}\p{Nd}_]*").Any(w => named.Contains(w.Value))))
         { lines.Add($"  command, not a line, in {method}: {Str(shape)}"); return; }
         // a FORMAT the code fills later: not what the game shows
-        if (line.Any(g => g.Text != null && Regex.IsMatch(g.Text, @"\{\d+(?:[:,][^}]*)?\}")))
+        if (line.Any(g => g.Text != null && Regex.IsMatch(g.Text, @"\{[0-9]+(?:[:,][^}]*)?\}")))
         { lines.Add($"  a format filled later, not a line, in {method}: {Str(shape)}"); return; }
         if (array) lines.Add($"  sheet line in {method}: {Str(shape)} — holes: {string.Join(" | ", line.Where(g => g.Text == null).Select(g => g.Arg))}");
         var run = new List<Piece>();
@@ -709,7 +709,7 @@ public sealed class GameRecipes
                 .Select(k => boxed.TryGetValue(k, out var cell) ? (cell.Origin, cell.From) : ("?", -1)).ToList();
         var result = new List<Seg>();
         int at = 0;
-        foreach (Match m in Regex.Matches(format, @"\{(\d+)(?:[:,][^}]*)?\}"))
+        foreach (Match m in Regex.Matches(format, @"\{([0-9]+)(?:[:,][^}]*)?\}"))
         {
             if (m.Index > at) result.Add(new Seg { Text = format.Substring(at, m.Index - at), Unit = format });
             at = m.Index + m.Length;
@@ -760,7 +760,7 @@ public sealed class GameRecipes
 
     /// <summary>A number the code passes (`new System.Int32`, `int 5`, a float) or writes as text (`Int32::ToString()`).</summary>
     private static bool IsNumber(string arg) =>
-        Regex.IsMatch(arg, @"^(?:new System\.(?:U?Int\d+|Single|Double|Decimal)\b|int -?\d+$|float |return of System\.(?:U?Int\d+|Single|Double|Decimal)::ToString\()");
+        Regex.IsMatch(arg, @"^(?:new System\.(?:U?Int[0-9]+|Single|Double|Decimal)\b|int -?[0-9]+$|float |return of System\.(?:U?Int[0-9]+|Single|Double|Decimal)::ToString\()");
 
     private enum HoleKind { Lost, Number, List, Text }
 
@@ -929,7 +929,7 @@ public sealed class GameRecipes
         {
             var cut = f.Calls[from];
             // a constant too large for a string's index (a register the walk read as a number) is no bound
-            int? Bound(int k) => k < cut.Arguments.Count && Regex.Match(cut.Arguments[k], @"^int (\d+)$") is { Success: true } b && int.TryParse(b.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : null;
+            int? Bound(int k) => k < cut.Arguments.Count && Regex.Match(cut.Arguments[k], @"^int ([0-9]+)$") is { Success: true } b && int.TryParse(b.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : null;
             if (cut.Arguments.Count >= 2 && Bound(1) is int start && (cut.Arguments.Count == 2 || Bound(2) is int))
             {
                 int? length = cut.Arguments.Count > 2 ? Bound(2) : null;

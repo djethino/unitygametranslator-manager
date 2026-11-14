@@ -86,7 +86,7 @@ public static class GlossaryQuestions
 
         var samples = holder.Texts.Distinct().Where(l => !Names.Equals(l, syntax.Wrap(holder.Term)))
             .OrderBy(l => l.Length).ThenBy(l => l, StringComparer.Ordinal).Take(3)
-            .Select(l => "«" + Regex.Replace(l, @"\[!v\*\d+\]", "3").Replace("\n", " ") + "»").ToList();
+            .Select(l => "«" + Regex.Replace(l, @"\[!v\*[0-9]+\]", "3").Replace("\n", " ") + "»").ToList();
         return $"*{holder.Term}* is a term of the game, the same thing everywhere it is written"
             + (samples.Count > 0 ? $", used in texts such as {string.Join(", ", samples)}" : "")
             + $". Give its translation into {targetLanguage}, the one used everywhere in the game, between the same asterisks.";

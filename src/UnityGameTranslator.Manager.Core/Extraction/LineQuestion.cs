@@ -19,7 +19,7 @@ public static class LineQuestion
     /// <summary>What separates a line from its note in the key an answer is kept under.</summary>
     public const char NoteMark = '\u0001';
 
-    private static readonly Regex Slot = new(@"\[!STR\*(\d+)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex Slot = new(@"\[!STR\*([0-9]+)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The key an answer is kept under: the line, and its note when it has one.</summary>
     public static string Key(string line, string? note) => note is null ? line : line + NoteMark + note;

@@ -45,7 +45,7 @@ public static class RoutingQuestion
     /// <summary>The indices of the texts a sample shows: distinct, spread over the unit, a column's header cell left out.</summary>
     private static List<int> Picked(Place p)
     {
-        bool column = Regex.IsMatch(p.Id, @"\|col\d+$") && p.Texts.Count > 1;
+        bool column = Regex.IsMatch(p.Id, @"\|col[0-9]+$") && p.Texts.Count > 1;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var distinct = new List<int>();
         for (int i = column ? 1 : 0; i < p.Texts.Count; i++) if (seen.Add(p.Texts[i])) distinct.Add(i);
@@ -82,7 +82,7 @@ public static class RoutingQuestion
     public static string? VersionKey(string id)
     {
         int bar = id.IndexOf('|');
-        return bar < 0 ? null : Regex.Replace(id.Substring(0, bar), @"#\d+$", "") + id.Substring(bar);
+        return bar < 0 ? null : Regex.Replace(id.Substring(0, bar), @"#[0-9]+$", "") + id.Substring(bar);
     }
 
     /// <summary>The units by <see cref="VersionKey"/>, where a file has several copies.</summary>

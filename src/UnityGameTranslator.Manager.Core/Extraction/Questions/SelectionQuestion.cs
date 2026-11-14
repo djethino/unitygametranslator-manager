@@ -37,7 +37,7 @@ public sealed class AssetFields
 /// </summary>
 public static class SelectionQuestion
 {
-    private static readonly Regex ArrayStep = new(@"\[(\d+)\]", RegexOptions.Compiled);
+    private static readonly Regex ArrayStep = new(@"\[([0-9]+)\]", RegexOptions.Compiled);
 
     /// <summary>What the model is told before the units.</summary>
     public static string Instruction(string sourceLanguage) => $"""

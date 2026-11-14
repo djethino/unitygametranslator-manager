@@ -18,7 +18,7 @@ public static class LexiconRepass
     /// <summary>What the repass did: the words found split, those the model said name one thing (and those it could not answer), the lines asked again and those kept.</summary>
     public sealed record Counts(int Splits, int OneThing, int Unanswered, int Asked, int Kept);
 
-    private static readonly Regex Slots = new(@"\[![A-Za-z]+\*\d+\]", RegexOptions.CultureInvariant);
+    private static readonly Regex Slots = new(@"\[![A-Za-z]+\*[0-9]+\]", RegexOptions.CultureInvariant);
 
     private static bool InWord(string category) => category is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Mn" or "Mc" or "Co";
 

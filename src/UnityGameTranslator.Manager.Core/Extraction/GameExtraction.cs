@@ -16,7 +16,7 @@ public sealed class GameKeys
     private const char FormatMark = HolesQuestion.FormatMark;   // a private-use mark BEFORE a format's hole, taken out when the numbers are lifted
 
     private static readonly Regex TagName = new(@"^</?([A-Za-z][\w-]*)(?=[>=\s])", RegexOptions.Compiled);
-    private static readonly Regex FormatHole = new(@"\{\d+(?:[:,][^}]*)?\}", RegexOptions.Compiled);
+    private static readonly Regex FormatHole = new(@"\{[0-9]+(?:[:,][^}]*)?\}", RegexOptions.Compiled);
 
     private readonly List<string> _tokens;
     private readonly List<(string From, string To)> _markup;

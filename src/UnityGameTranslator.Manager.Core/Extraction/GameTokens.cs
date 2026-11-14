@@ -70,11 +70,11 @@ public static class GameTokens
         var family = new List<string>();
         foreach (var t in tokens.ToList())
         {
-            var digits = Regex.Match(t, @"\d+");
-            if (!digits.Success || Regex.Matches(t, @"\d+").Count != 1) continue;
+            var digits = Regex.Match(t, @"[0-9]+");
+            if (!digits.Success || Regex.Matches(t, @"[0-9]+").Count != 1) continue;
             string before = t.Substring(0, digits.Index), after = t.Substring(digits.Index + digits.Length);
             if (!TextChars.HasLetter(before) && !TextChars.HasLetter(after)) continue;   // a bare number is no family
-            var shape = new Regex(Regex.Escape(before) + @"\d+" + Regex.Escape(after));
+            var shape = new Regex(Regex.Escape(before) + @"[0-9]+" + Regex.Escape(after));
             foreach (var text in texts)
                 foreach (Match m in shape.Matches(text))
                     if (!tokens.Contains(m.Value) && !family.Contains(m.Value)) family.Add(m.Value);

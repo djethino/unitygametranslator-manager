@@ -23,7 +23,7 @@ public sealed record LineRepairs(Func<string, string?> Answered, Func<string, bo
 /// </summary>
 public static class RefusedLine
 {
-    private static readonly Regex StrSlot = new(@"\[!STR\*(\d+)\]", RegexOptions.CultureInvariant);
+    private static readonly Regex StrSlot = new(@"\[!STR\*([0-9]+)\]", RegexOptions.CultureInvariant);
     private static readonly Regex LineBreaks = new(@"(?:\[!nl\])+", RegexOptions.CultureInvariant);
     private static readonly Regex ParagraphBreak = new(@"(\n[ \t]*){2,}", RegexOptions.CultureInvariant);
 

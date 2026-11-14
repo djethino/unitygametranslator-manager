@@ -20,9 +20,9 @@ public static class CapitalsRepass
     public const string Name = "small";
 
     /// <summary>What is no letter of the text's words: a tag, a slot of the key, a protected token, a format hole.</summary>
-    private static readonly Regex NoLetters = new(@"<[^<>]*>|\[![A-Za-z]+\*\d+\]|\{[^{}]*\}", RegexOptions.Compiled);
+    private static readonly Regex NoLetters = new(@"<[^<>]*>|\[![A-Za-z]+\*[0-9]+\]|\{[^{}]*\}", RegexOptions.Compiled);
 
-    private static readonly Regex Slots = new(@"\[![A-Za-z]+\*\d+\]|<[^<>]*>", RegexOptions.Compiled);
+    private static readonly Regex Slots = new(@"\[![A-Za-z]+\*[0-9]+\]|<[^<>]*>", RegexOptions.Compiled);
 
     private static string Category(char c) => UnicodeCategories.Of(c.ToString(), 0);
 

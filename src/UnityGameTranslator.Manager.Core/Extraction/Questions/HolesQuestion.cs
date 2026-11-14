@@ -61,7 +61,7 @@ public static class HolesQuestion
     private static bool Enclosed(string piece) => piece.Length >= 2
         && Category(piece[0]) == "Ps" && Category(piece[^1]) == "Pe";
 
-    private static readonly Regex FormatHole = new(@"^\{\d+(?:[:,][^}]*)?\}%?$");
+    private static readonly Regex FormatHole = new(@"^\{[0-9]+(?:[:,][^}]*)?\}%?$");
 
     /// <summary>
     /// Every occurrence of a piece replaced by 0 — with the pair of punctuation that encloses it when there is one (Ps and Pe:

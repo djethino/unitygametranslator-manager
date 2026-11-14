@@ -88,7 +88,7 @@ public static class ShapingQuestion
             return $"{Open}{tags.Count - 1}{Close}";
         });
         if (tags.Count == 0) return TextTransforms.Apply(ts, text);
-        var back = new Regex($"{Open}(\\d+){Close}");
+        var back = new Regex($"{Open}([0-9]+){Close}");
         return TextTransforms.Apply(ts, lifted).Select(t => back.Replace(t, m => tags[int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)]));
     }
 

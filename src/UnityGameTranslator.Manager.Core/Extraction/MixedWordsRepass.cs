@@ -40,7 +40,6 @@ public static class MixedWordsRepass
     };
 
     private static readonly Regex Markup = new(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.CultureInvariant);
-    private static readonly Regex Words = new(@"[\p{L}\p{M}]+", RegexOptions.CultureInvariant);
 
     /// <summary>A word's runs: each stretch of one script, a mark or a letter of no script staying with the run it follows.</summary>
     private static List<(string Script, string Text)> Runs(string word)
@@ -73,10 +72,10 @@ public static class MixedWordsRepass
     {
         var sourceRuns = new HashSet<string>(Names.Comparer);
         var sourceScripts = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match m in Words.Matches(Markup.Replace(key, " ")))
+        foreach (var m in TextChars.LetterRuns(Markup.Replace(key, " ")))
             foreach (var (script, text) in Runs(m.Value)) { sourceScripts.Add(script); sourceRuns.Add(text); }
 
-        foreach (Match m in Words.Matches(Markup.Replace(answer, " ")))
+        foreach (var m in TextChars.LetterRuns(Markup.Replace(answer, " ")))
         {
             var runs = Runs(m.Value);
             if (runs.Count < 2 || !runs.Any(r => !sourceScripts.Contains(r.Script))) continue;

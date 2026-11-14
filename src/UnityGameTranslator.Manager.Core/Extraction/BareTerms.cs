@@ -23,7 +23,6 @@ public sealed class BareTerms
     private static readonly Regex Slots = new(@"\[![^\]]*\]", RegexOptions.CultureInvariant);
     private static readonly Regex Tags = new(@"<[^<>]*>", RegexOptions.CultureInvariant);
     private static readonly Regex SourceWordMarkup = new(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.CultureInvariant);
-    private static readonly Regex ThreeLetters = new(@"(?:\p{L}\p{M}*){3,}", RegexOptions.CultureInvariant);
 
     private readonly IReadOnlyList<string> _keys;
     private readonly IReadOnlyCollection<string> _wholeNames;
@@ -176,5 +175,5 @@ public sealed class BareTerms
 
     /// <summary>The words (three letters or more) of a text outside its tags and slots.</summary>
     public static IEnumerable<string> SourceWords(string text) =>
-        ThreeLetters.Matches(SourceWordMarkup.Replace(text, " ")).Select(m => m.Value);
+        TextChars.Words(SourceWordMarkup.Replace(text, " "), 3).Select(m => m.Value);
 }

@@ -14,14 +14,12 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// </summary>
 public sealed class SourceSideWords
 {
-    private static readonly Regex Word = new(@"(?:\p{L}\p{M}*){2,}", RegexOptions.Compiled);
     private static readonly Regex Markup = new(@"<[^>]*>|\[![^\]]*\]|\\n|\n", RegexOptions.Compiled);
-    private static readonly Regex Spaces = new(@"^\s*$", RegexOptions.Compiled);
     private readonly Dictionary<string, int> _source = new(StringComparer.Ordinal), _target = new(StringComparer.Ordinal);
 
     private static string Clean(string s) => Markup.Replace(s, " ");
 
-    public static List<string> Words(string s) => Word.Matches(Clean(s)).Select(m => Casing.Lower(m.Value)!).ToList();
+    public static List<string> Words(string s) => TextChars.Words(Clean(s), 2).Select(m => Casing.Lower(m.Value)!).ToList();
 
     public SourceSideWords(IEnumerable<(string Key, string Line)> lines)
     {
@@ -49,11 +47,11 @@ public sealed class SourceSideWords
     {
         string s = Clean(key);
         var names = new HashSet<string>(StringComparer.Ordinal);
-        var run = new List<Match>();
+        var run = new List<TextChars.TextRun>();
         void Close() { if (run.Count >= 2) foreach (var m in run) names.Add(m.Value); }
-        foreach (Match m in Word.Matches(s))
+        foreach (var m in TextChars.Words(s, 2))
         {
-            if (Titled(m.Value) && run.Count > 0 && Spaces.IsMatch(s.Substring(run[^1].Index + run[^1].Length, m.Index - run[^1].Index - run[^1].Length)))
+            if (Titled(m.Value) && run.Count > 0 && UnityGameTranslator.Common.Spaces.IsBlank(s.Substring(run[^1].Index + run[^1].Length, m.Index - run[^1].Index - run[^1].Length)))
                 run.Add(m);
             else
             {
@@ -70,7 +68,7 @@ public sealed class SourceSideWords
     /// <summary>Whether an answer is still written in the source language: its words, a copied name aside only when the answer also writes a word its key does not hold.</summary>
     public bool StillSource(string answer, string key)
     {
-        var shown = Word.Matches(Clean(answer)).Select(m => m.Value).ToList();
+        var shown = TextChars.Words(Clean(answer), 2).Select(m => m.Value).ToList();
         var inKey = Words(key).ToHashSet(StringComparer.Ordinal);
         bool translatedSome = shown.Any(w => !inKey.Contains(Casing.Lower(w)!));
         var names = translatedSome ? NameWords(key) : new HashSet<string>();

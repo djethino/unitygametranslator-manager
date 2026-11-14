@@ -12,7 +12,6 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// </summary>
 public static class LexiconSplits
 {
-    private static readonly Regex Word = new(@"(?:\p{L}\p{M}*){4,}", RegexOptions.CultureInvariant);
     private static readonly Regex Markup = new(@"<[^>]*>|\[![^\]]*\]|\\n|\n", RegexOptions.CultureInvariant);
 
     /// <summary>A source word whose lines split between two target words: each with the number of lines writing it.</summary>
@@ -20,7 +19,7 @@ public static class LexiconSplits
 
     /// <summary>The words (four letters or more, case aside) of a text, its tags, slots and line breaks aside.</summary>
     public static HashSet<string> Words(string s) =>
-        Word.Matches(Markup.Replace(s, " ")).Select(m => Casing.Lower(m.Value)!).ToHashSet(StringComparer.Ordinal);
+        TextChars.Words(Markup.Replace(s, " "), 4).Select(m => Casing.Lower(m.Value)!).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Two forms of one word: the same start, the last two letters of a long word aside.</summary>
     public static bool SameWord(string a, string b)

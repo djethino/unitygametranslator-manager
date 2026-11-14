@@ -86,7 +86,7 @@ public static class CapitalsRepass
     {
         var words = new HashSet<string>(StringComparer.Ordinal);
         foreach (var k in keys)
-            foreach (Match w in Regex.Matches(NoLetters.Replace(k, " "), @"(?:\p{L}\p{M}*){1,}"))
+            foreach (var w in TextChars.Words(NoLetters.Replace(k, " "), 1))
                 if (w.Value.Any(c => Category(c) == "Ll")) words.Add(Casing.Lower(w.Value)!);
         return words;
     }
@@ -94,7 +94,7 @@ public static class CapitalsRepass
     /// <summary>A text of one word that the game never writes in small letters: no evidence it is a word, so it is not asked in small letters.</summary>
     public static bool NoSmallUse(string key, HashSet<string> smallWords)
     {
-        var words = Regex.Matches(NoLetters.Replace(key, " "), @"(?:\p{L}\p{M}*){1,}");
+        var words = TextChars.Words(NoLetters.Replace(key, " "), 1);
         return words.Count == 1 && !smallWords.Contains(Casing.Lower(words[0].Value)!);
     }
 

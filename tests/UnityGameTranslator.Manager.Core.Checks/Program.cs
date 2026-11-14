@@ -169,6 +169,7 @@ internal static class Program
         Run("NameRealignChecks.Realigning", NameRealignChecks.Realigning);
         Run("TextHoldsChecks.Edges", TextHoldsChecks.Edges);
         Run("WordSequenceChecks.SameAsTheRegularExpression", WordSequenceChecks.SameAsTheRegularExpression);
+        Run("WordSequenceChecks.WordsAsLetters", WordSequenceChecks.WordsAsLetters);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

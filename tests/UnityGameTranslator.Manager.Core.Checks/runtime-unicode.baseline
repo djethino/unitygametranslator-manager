@@ -1,10 +1,5 @@
 # Runtime Unicode calls still in the Manager's extraction: one line per file and kind — file TAB kind TAB count.
 # A RATCHET (tests/Shared/RuntimeUnicode.cs): the count may only go down, and this file follows it. Regenerate: dotnet run -- unicode-list runtime-unicode.baseline
-BareTerms.cs	regex class (d s w b)	1
-CapitalsRepass.cs	regex class (d s w b)	2
 GameExtraction.cs	regex class (d s w b)	2
 GameRecipes.cs	regex class (d s w b)	12
 GameTokens.cs	regex class (d s w b)	6
-LexiconSplits.cs	regex class (d s w b)	1
-MixedWordsRepass.cs	regex class (d s w b)	1
-SourceLeftRepass.cs	regex class (d s w b)	2

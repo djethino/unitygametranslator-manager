@@ -69,4 +69,32 @@ internal static class WordSequenceChecks
 
         Program.Check(differences == 0, $"{texts} random texts, three ways of reading words in order: no difference", differences == 0 ? "" : first);
     }
+
+    public static void WordsAsLetters()
+    {
+        Program.Section("Words as letters and marks: the answer of the regular expressions they replace, on random texts");
+        var r = new Random(20261115);
+        int differences = 0;
+        string first = "";
+        var old = new Dictionary<int, Regex> { [1] = new(@"(?:\p{L}\p{M}*){1,}"), [2] = new(@"(?:\p{L}\p{M}*){2,}"), [3] = new(@"(?:\p{L}\p{M}*){3,}"), [4] = new(@"(?:\p{L}\p{M}*){4,}") };
+        var runs = new Regex(@"[\p{L}\p{M}]+");
+        var blank = new Regex(@"^\s*$");
+        for (int n = 0; n < 6000; n++)
+        {
+            string text = Text(r);
+            foreach (var (min, regex) in old)
+            {
+                var was = regex.Matches(text).Select(m => (m.Index, m.Length)).ToList();
+                var now = TextChars.Words(text, min).Select(m => (m.Index, m.Length)).ToList();
+                if (!was.SequenceEqual(now)) { differences++; if (first == "") first = $"{min} letters in «{text}»"; }
+            }
+
+            if (!runs.Matches(text).Select(m => (m.Index, m.Length)).SequenceEqual(TextChars.LetterRuns(text).Select(m => (m.Index, m.Length)))) { differences++; if (first == "") first = $"runs in «{text}»"; }
+            if (blank.IsMatch(text) != UnityGameTranslator.Common.Spaces.IsBlank(text)) { differences++; if (first == "") first = $"blank «{text}»"; }
+        }
+
+        Program.Check(differences == 0, "6000 random texts, letters-and-marks words of 1 to 4 letters, runs, and blank: no difference", differences == 0 ? "" : first);
+        Program.Check(TextChars.Words("a 𠀀𠀁 b", 2).Count == 1 && TextChars.Words("éx ́y", 2).Select(w => w.Value).SequenceEqual(new[] { "éx" }),
+            "a letter outside the first plane is a letter, a mark with no letter before it begins no word", "");
+    }
 }

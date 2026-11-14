@@ -27,6 +27,50 @@ public static class TextChars
         return false;
     }
 
+    /// <summary>A stretch of a text: where it starts, how long it is, what it says.</summary>
+    public readonly record struct TextRun(int Index, int Length, string Value);
+
+    /// <summary>
+    /// The words of a text, a word being a run of letters each with the marks that follow it, at least <paramref name="minLetters"/> letters long (a mark with no letter before it is no part of a word);
+    /// the project's Unicode, a surrogate pair one letter (the regular expression `(?:\p{L}\p{M}*){N,}` this replaces read the two halves of a letter outside the first plane as none).
+    /// </summary>
+    public static List<TextRun> Words(string text, int minLetters)
+    {
+        var found = new List<TextRun>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            if (UnicodeCategories.Of(text, i)[0] != 'L') { i += Width(text, i); continue; }
+            int start = i, letters = 0;
+            while (i < text.Length && UnicodeCategories.Of(text, i)[0] == 'L')
+            {
+                letters++;
+                i += Width(text, i);
+                while (i < text.Length && UnicodeCategories.Of(text, i)[0] == 'M') i += Width(text, i);
+            }
+
+            if (letters >= minLetters) found.Add(new TextRun(start, i - start, text.Substring(start, i - start)));
+        }
+
+        return found;
+    }
+
+    /// <summary>The runs of letters and marks of a text, a mark possibly first (`[\p{L}\p{M}]+`): what a script reading looks at.</summary>
+    public static List<TextRun> LetterRuns(string text)
+    {
+        var found = new List<TextRun>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            if (UnicodeCategories.Of(text, i)[0] is not ('L' or 'M')) { i += Width(text, i); continue; }
+            int start = i;
+            while (i < text.Length && UnicodeCategories.Of(text, i)[0] is 'L' or 'M') i += Width(text, i);
+            found.Add(new TextRun(start, i - start, text.Substring(start, i - start)));
+        }
+
+        return found;
+    }
+
     /// <summary>Whether a text is nothing but white space and control characters (Cc), tags aside: a layout, no text.</summary>
     public static bool IsLayout(string text)
     {

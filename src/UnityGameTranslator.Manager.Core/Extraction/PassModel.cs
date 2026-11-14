@@ -51,6 +51,7 @@ public static class PassSteps
         new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
         new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
+        new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
         // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
         new("translation", "translation", TranslationWords, null, false, Free: true),
         new("glossary", "glossary", TranslationWords, null, false, Free: true),

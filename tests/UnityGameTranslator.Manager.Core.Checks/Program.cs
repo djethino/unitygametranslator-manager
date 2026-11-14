@@ -157,6 +157,7 @@ internal static class Program
         Run("CapitalsChecks.Asking", CapitalsChecks.Asking);
         Run("CaseVariantsChecks.Asking", CaseVariantsChecks.Asking);
         Run("LexiconSplitsChecks.Finding", LexiconSplitsChecks.Finding);
+        Run("LexiconQuestionChecks.Asking", LexiconQuestionChecks.Asking);
         Run("SourceLeftChecks.Reading", SourceLeftChecks.Reading);
         Run("FinalMarkChecks.Marking", FinalMarkChecks.Marking);
         Run("SmartPassChecks.Planning", SmartPassChecks.Planning);

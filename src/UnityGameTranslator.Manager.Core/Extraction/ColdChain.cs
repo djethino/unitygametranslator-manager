@@ -30,6 +30,9 @@ public sealed class PrototypeRecord
     /// <summary>The glossary kept beside it: a term in lower case to its word.</summary>
     public string Glossary => Path.Combine(Folder, "translations-cold.json.glossary.json");
 
+    /// <summary>The lexicon's questions with the answers of each of their draws, as the prototype kept them.</summary>
+    public string Lexicon => Translations + ".lexicon.json";
+
     /// <summary>The family records alone: all a chain run through a model's door (<see cref="ColdChainAnswers.Asked"/>) still reads from files.</summary>
     public IReadOnlyList<string> MissingFamilies() => new[] { Families }.Where(f => !File.Exists(f)).ToList();
 

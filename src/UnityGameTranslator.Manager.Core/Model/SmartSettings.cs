@@ -20,7 +20,7 @@ public static class SmartKinds
         new("shaping", "Text formatting", "Finds what the game changes in a text before showing it."),
         new("holes", "Placeholders", "Finds the numbers and names a game puts into its texts."),
         new("translation", "Translation", "Translates the texts."),
-        new("glossary", "Glossary", "Chooses the word for each term of the game."),
+        new("glossary", "Glossary", "Chooses the word for each term of the game. Checks whether two words name the same thing."),
         new("templates", "Templates", "Finds the names a game builds from its lists."),
     };
 

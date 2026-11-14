@@ -65,6 +65,35 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
 }
 
 /// <summary>
+/// The lexicon question asked through the same door: does a word's pair of translations name ONE thing of the game? Three draws at most, the majority of yes kept — as the prototype
+/// keeps it — but a third is asked only when the first two differ (two alike ARE the majority of three), so a question the model answers the same twice costs two requests.
+/// Each draw is a question of its own for the ledger (<see cref="AskedRoutes.Draw"/>). A reply that is neither yes nor no is no answer, never taken for a no.
+/// </summary>
+public sealed class AskedLexicon : IAnswers<bool>
+{
+    private readonly PassAsker _asker;
+
+    public AskedLexicon(PassAsker asker) { _asker = asker; }
+
+    public bool Get(string question)
+    {
+        int yes = 0, no = 0;
+        for (int draw = 1; draw <= 3 && yes < 2 && no < 2; draw++)
+        {
+            string reply = _asker.Ask(AskedRoutes.Draw(question, draw));
+            switch (YesNo.Of(reply))
+            {
+                case ShapingAnswer.Yes: yes++; break;
+                case ShapingAnswer.No: no++; break;
+                default: throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply);
+            }
+        }
+
+        return yes >= 2;
+    }
+}
+
+/// <summary>
 /// WHAT A MODEL STAND-IN ANSWERS FROM THE RECORD of the prototype, by the exact text of the question: the model of a pass that must not
 /// reach a real one. A question the record does not hold is not answered, it raises <see cref="QuestionNotRecorded"/> (with the nearest
 /// recorded one), and the pass says so at that step.
@@ -83,6 +112,7 @@ public sealed class PrototypeModel
 
     private readonly RecordedAnswers<IReadOnlyList<string>> _routing;
     private readonly RecordedAnswers<string> _selection, _shaping, _holes;
+    private readonly RecordedAnswers<IReadOnlyList<string>>? _lexicon;
     private readonly Dictionary<string, string> _lines, _glossary, _answers;
     private readonly string _folder;
     private readonly bool _byQuestion;
@@ -97,6 +127,7 @@ public sealed class PrototypeModel
         _selection = RecordedAnswers.ReadReplies(record.Selection);
         _shaping = RecordedAnswers.ReadReplies(record.Shaping);
         _holes = RecordedAnswers.ReadReplies(record.Holes);
+        _lexicon = File.Exists(record.Lexicon) ? RecordedAnswers.ReadAnswers(record.Lexicon) : null;
         _lines = RecordedAnswers.ReadFinalLines(record.Translations);
         _glossary = File.Exists(record.Glossary) ? RecordedAnswers.ReadGlossary(record.Glossary) : new Dictionary<string, string>();
     }
@@ -115,6 +146,12 @@ public sealed class PrototypeModel
             case "shaping":
             case "shaping-transforms": return _shaping.Get(question);
             case "holes": return _holes.Get(question);
+            case "lexicon":
+                if (!AskedRoutes.IsDraw(question, out var pair, out int pairDraw)) throw new InvalidOperationException("a lexicon question is asked by draws");
+                if (_lexicon is null) throw new QuestionNotRecorded(question, "the lexicon's answers", null, 0, "the record holds none");
+                var drawn = _lexicon.Get(pair);
+                if (pairDraw - 1 < drawn.Count) return "{\"answer\":\"" + drawn[pairDraw - 1] + "\"}";
+                throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {drawn.Count} answers, draw {pairDraw} was asked");
             case "translation": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_lines, question, "translations-cold.json");
             case "glossary": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_glossary, question, "the glossary kept beside it");
             default: throw new ArgumentException("no such step: " + step);
@@ -126,7 +163,7 @@ public sealed class PrototypeModel
 }
 
 /// <summary>The door the main pass asks through (see <see cref="MainPass.Run"/>).</summary>
-public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm, Func<string, string, string?> AskAgain);
+public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm, Func<string, string, string?> AskAgain, Func<string, bool?>? OneThing = null);
 
 /// <summary>
 /// WHERE EACH STEP OF THE COLD CHAIN GETS ITS ANSWERS: the record of the prototype (<see cref="Recorded"/>) or the one door a real pass
@@ -222,7 +259,13 @@ public sealed class ColdChainAnswers
                 (line, note) => Word("translation", LineQuestion.Key(line, note)),
                 // a term kept from an earlier pass is not asked again, whatever its note said then: the note carries the names' earlier translations, which change
                 (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)),
-                (name, line) => Word("translation", LineQuestion.RepassKey(name, line)));
+                (name, line) => Word("translation", LineQuestion.RepassKey(name, line)),
+                // the lexicon: whether a pair of translations names one thing, null when nobody could say
+                question =>
+                {
+                    try { return new AskedLexicon(Of("lexicon")).Get(question); }
+                    catch (QuestionNotRecorded) when (self.CountUnanswered("lexicon")) { return null; }
+                });
 
         return new ColdChainAnswers(self)
         {

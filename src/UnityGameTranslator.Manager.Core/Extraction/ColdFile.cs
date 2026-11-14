@@ -7,6 +7,13 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="SteamId">The Steam app id as text, or null when the game has none (written as null, never a number).</param>
 public sealed record ColdFileHeader(string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid);
 
+/// <summary>
+/// A list the game's templates read, as the file holds it: its entries in the game's order and how repeated entries are joined.
+/// `Field` and `Row` are provenance — where the extraction found it, and which lists are the columns of one table row — tolerated by the
+/// schema and read by nobody once the extraction is done.
+/// </summary>
+public sealed record ColdList(IReadOnlyList<string> Values, string? Join = null, string? Field = null, string? Row = null);
+
 /// <summary>Why a line is not in the file, and which line it is.</summary>
 public sealed record ColdFileSkip(string Key, string Why);
 
@@ -43,19 +50,17 @@ public static class ColdFile
     {
         var skipped = new List<ColdFileSkip>();
         var notes = new List<string>();
-        var lists = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var lists = new Dictionary<string, ColdList>(StringComparer.Ordinal);
         foreach (var t in templates)
             foreach (var (name, list) in t.Lists)
             {
                 if (lists.TryGetValue(name, out var held))
                 {
                     // a name is one list: the same field gives the same entries wherever it is read
-                    if (!held.SequenceEqual(list.Values)) throw new InvalidOperationException($"the list \"{name}\" holds two different sets of entries (template \"{t.Key}\")");
+                    if (!held.Values.SequenceEqual(list.Values)) throw new InvalidOperationException($"the list \"{name}\" holds two different sets of entries (template \"{t.Key}\")");
                 }
-                else lists[name] = list.Values.ToList();
+                else lists[name] = new ColdList(list.Values.ToList(), null, list.Field, list.Row);
             }
-        var canonical = GameTokenList.Canonical(tokens);
-        if (GameTokenList.Refusal(canonical) is { } badTokens) throw new InvalidOperationException(badTokens.Words);
 
         var all = new List<KeyValuePair<string, TranslationLine>>();
         int order = 0;
@@ -86,11 +91,27 @@ public static class ColdFile
         // a template of lists has no line until its translation is induced (D11); a template of whole lines is the model's own answer, said so
         foreach (var t in templates) Add(t.Key, t.Line ? "line" : null);
 
+        return Compose(header, all, lists, tokens, variables, skipped, notes);
+    }
+
+    /// <summary>
+    /// The file from its lines, whatever they were made from: the socle's refusals applied to each line before it is written (what is
+    /// refused is left out and said), the tokens and the template ids checked, the text written. The lines are in the file's order.
+    /// </summary>
+    /// <param name="lines">Every line with the fields of the format 2 it holds (`term`, `forms`, `use`, `class`, `oracle`).</param>
+    /// <param name="lists">The lists the templates' slots read, by name.</param>
+    /// <param name="skipped">What was left out before this step; the refusals are added to it.</param>
+    public static ColdFileReading Compose(ColdFileHeader header, IReadOnlyList<KeyValuePair<string, TranslationLine>> lines, IReadOnlyDictionary<string, ColdList> lists,
+                                          IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables, List<ColdFileSkip> skipped, List<string> notes)
+    {
+        var canonical = GameTokenList.Canonical(tokens);
+        if (GameTokenList.Refusal(canonical) is { } badTokens) throw new InvalidOperationException(badTokens.Words);
         // an extraction always says what the game's lists hold, `lists` empty if there are none
-        int format = TranslationFormat.OfContent(true, all.Select(p => p.Value));
-        var byKey = all.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        int format = TranslationFormat.OfContent(true, lines.Select(p => p.Value));
+        var byKey = new Dictionary<string, TranslationLine>(StringComparer.Ordinal);
+        foreach (var p in lines) byKey[p.Key] = p.Value;
         var kept = new List<KeyValuePair<string, TranslationLine>>();
-        foreach (var p in all)
+        foreach (var p in lines)
         {
             if (LineWrites.Refusal(p.Key, p.Value, format, k => byKey.TryGetValue(k, out var e) ? e : (TranslationLine?)null, lists.ContainsKey, true, null) is { } refusal)
             { skipped.Add(new ColdFileSkip(p.Key, refusal.Code + ": " + refusal.Words)); continue; }
@@ -114,7 +135,7 @@ public static class ColdFile
     private static string Q(string s) => JsonText.Quote(s);
 
     private static string Write(ColdFileHeader h, int format, IReadOnlyList<KeyValuePair<string, TranslationLine>> lines, IReadOnlyList<PlayerVariable> variables,
-                                Dictionary<string, List<string>> lists, IReadOnlyList<string> tokens)
+                                IReadOnlyDictionary<string, ColdList> lists, IReadOnlyList<string> tokens)
     {
         var sb = new StringBuilder("{\n");
         sb.Append("  \"_engine_version\": ").Append(format).Append(",\n");
@@ -139,6 +160,11 @@ public static class ColdFile
         {
             sb.Append("  ").Append(Q(key)).Append(": {\n    \"v\": ").Append(Q(line.Value)).Append(",\n    \"t\": ").Append(Q(line.Tag)).Append(",\n    \"i\": ").Append(++index);
             if (line.Term) sb.Append(",\n    \"term\": true");
+            if (line.Forms is { Count: > 0 }) sb.Append(",\n    \"forms\": ").Append(Map(line.Forms));
+            if (line.Use is { Count: > 0 })
+                sb.Append(",\n    \"use\": {\n").Append(string.Join(",\n", line.Use.OrderBy(u => u.Key, StringComparer.Ordinal).Select(u => "      " + Q(u.Key) + ": "
+                    + (u.Value.ByClass is { Count: > 0 } byClass ? Map(byClass, 6) : Q(u.Value.Form ?? "0"))))).Append("\n    }");
+            if (line.Class is { Count: > 0 }) sb.Append(",\n    \"class\": ").Append(Map(line.Class));
             if (!string.IsNullOrEmpty(line.Oracle)) sb.Append(",\n    \"oracle\": ").Append(Q(line.Oracle!));
             sb.Append("\n  },\n");
         }
@@ -148,9 +174,13 @@ public static class ColdFile
         {
             sb.Append("{\n");
             int n = 0;
-            foreach (var (name, values) in lists)
+            foreach (var (name, list) in lists)
             {
-                sb.Append("      ").Append(Q(name)).Append(": {\n        \"values\": ").Append(Strings(values, 8)).Append("\n      }").Append(++n < lists.Count ? ",\n" : "\n");
+                sb.Append("      ").Append(Q(name)).Append(": {\n        \"values\": ").Append(Strings(list.Values, 8));
+                if (list.Join != null) sb.Append(",\n        \"join\": ").Append(Q(list.Join));
+                if (list.Field != null) sb.Append(",\n        \"field\": ").Append(Q(list.Field));
+                if (list.Row != null) sb.Append(",\n        \"row\": ").Append(Q(list.Row));
+                sb.Append("\n      }").Append(++n < lists.Count ? ",\n" : "\n");
             }
             sb.Append("    }");
         }
@@ -158,6 +188,10 @@ public static class ColdFile
         sb.Append("\n  }\n}\n");
         return sb.ToString();
     }
+
+    /// <summary>An object of strings with its keys in the ordinal order of their text (the order the content hash reads them in).</summary>
+    private static string Map(IReadOnlyList<KeyValuePair<string, string>> pairs, int depth = 4) =>
+        "{\n" + string.Join(",\n", pairs.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new string(' ', depth + 2) + Q(p.Key) + ": " + Q(p.Value))) + "\n" + new string(' ', depth) + "}";
 
     private static string Strings(IReadOnlyList<string> values, int depth)
     {

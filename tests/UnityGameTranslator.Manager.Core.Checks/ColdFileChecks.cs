@@ -69,6 +69,34 @@ internal static class ColdFileChecks
             "only the terms are marked, the line of the extraction keeps its own text, a term of its own has the glossary's word", tdoc.RootElement.GetProperty("Core").ToString());
         Program.Check(termed.Notes.Any(n => n.Contains("\"Core\"") && n.Contains("Noyau") && n.Contains("Cœur")), "when the line and the glossary say two words, it is said", string.Join(" | ", termed.Notes));
 
+        // lines with forms, `use` and `class` (what a conversion of an older file carries): written in the order of the contract, refused when the socle refuses
+        string tid = UnityGameTranslator.Common.TemplateIds.Of("[!L*Ranks] [!L*Garments=Ranks]");
+        var entry = new UnityGameTranslator.Common.TranslationLine("maître", "A")
+        {
+            Forms = new[] { new KeyValuePair<string, string>("f2", "du maître"), new KeyValuePair<string, string>("f1", "des maîtres") },
+            Use = new[] { new KeyValuePair<string, UnityGameTranslator.Common.LineUse>(tid, new UnityGameTranslator.Common.LineUse { ByClass = new[] { new KeyValuePair<string, string>("c1", "f2"), new KeyValuePair<string, string>("c0", "0") } }) },
+            Class = new[] { new KeyValuePair<string, string>(tid, "c1") },
+        };
+        var composed = ColdFile.Compose(Header, new[]
+        {
+            new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("master", entry),
+            new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("[!L*Ranks] [!L*Garments=Ranks]", new UnityGameTranslator.Common.TranslationLine("[!L*Ranks] [!L*Garments=Ranks]", "A") { Oracle = "accepted" }),
+        }, new Dictionary<string, ColdList> { ["Ranks"] = new ColdList(new[] { "master" }, "-", "G.Ranks", "G.Ranks"), ["Garments"] = new ColdList(new[] { "robe" }) },
+            Array.Empty<string>(), Array.Empty<PlayerVariable>(), new List<ColdFileSkip>(), new List<string>());
+        using var cdoc = JsonDocument.Parse(composed.Json);
+        var written = cdoc.RootElement.GetProperty("master");
+        Program.Check(written.GetProperty("forms").EnumerateObject().Select(f => f.Name).SequenceEqual(new[] { "f1", "f2" })
+                      && written.GetProperty("use").GetProperty(tid).GetProperty("c0").GetString() == "0" && written.GetProperty("use").GetProperty(tid).GetProperty("c1").GetString() == "f2"
+                      && written.GetProperty("class").GetProperty(tid).GetString() == "c1" && composed.Skipped.Count == 0,
+            "forms, `use` per class and `class` are written, their keys in the ordinal order of their text", written.ToString());
+        var listOut = cdoc.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("Ranks");
+        Program.Check(listOut.GetProperty("join").GetString() == "-" && listOut.GetProperty("field").GetString() == "G.Ranks" && !cdoc.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("Garments").TryGetProperty("join", out _),
+            "a list's join and its provenance are written when there are some, and only then", listOut.ToString());
+        var badUse = ColdFile.Compose(Header, new[] { new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("master", new UnityGameTranslator.Common.TranslationLine("maître", "A")
+            { Use = new[] { new KeyValuePair<string, UnityGameTranslator.Common.LineUse>(tid, new UnityGameTranslator.Common.LineUse { Form = "f9" }) } }) },
+            new Dictionary<string, ColdList>(), Array.Empty<string>(), Array.Empty<PlayerVariable>(), new List<ColdFileSkip>(), new List<string>());
+        Program.Check(badUse.Lines.Count == 0 && badUse.Skipped.Any(x => x.Why.StartsWith("use-form-missing", StringComparison.Ordinal)), "a `use` that names a form the line does not hold is refused by the socle", string.Join(" | ", badUse.Skipped.Select(x => x.Why)));
+
         // the record of a game: the chain does not start on one that is not whole, and says which files it lacks
         string folder = Path.Combine(Path.GetTempPath(), "ugt-check-record-" + Guid.NewGuid().ToString("N"));
         try

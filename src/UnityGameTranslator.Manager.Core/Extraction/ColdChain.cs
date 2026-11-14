@@ -50,7 +50,8 @@ public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, s
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
 /// <param name="Extracted">The extraction (keys, units, panels, recipes) the file was made from.</param>
 /// <param name="Glossary">The terms the file marks.</param>
-public sealed record ColdChainResult(IReadOnlyList<string> Steps, ExtractedTexts Extracted, GlossaryReading Glossary, ColdFileReading File);
+/// <param name="NothingKept">Null when the file has lines; otherwise the fact that says where the chain ended up with none, and what to do about it (a pass that keeps nothing is not a result).</param>
+public sealed record ColdChainResult(IReadOnlyList<string> Steps, ExtractedTexts Extracted, GlossaryReading Glossary, ColdFileReading File, string? NothingKept = null);
 
 /// <summary>
 /// THE COLD CHAIN, from a game's files to the file a cold translation leaves — every step in its own class, this one only passes
@@ -63,6 +64,17 @@ public sealed record ColdChainResult(IReadOnlyList<string> Steps, ExtractedTexts
 /// </summary>
 public static class ColdChain
 {
+    /// <summary>
+    /// Where a chain that ended with no line ended up with nothing, in the order it works, and what changes it: the first step whose result is empty. The words are the person's: the screens
+    /// of Languages and Smart defaults are named, and so are the kinds of action (<see cref="Model.SmartKinds"/>).
+    /// </summary>
+    public static string WhyNothing(string sourceLanguage, IReadOnlyList<RecordedFamily> families, int placesToRoute, int placesKept, int keys) =>
+        families.Count == 0 || families.All(f => f.Holds == "no") ? $"No file of the game was found to hold text in {sourceLanguage}. Check the language this game is written in, in Languages, or choose another model for Text files in Smart defaults."
+        : placesToRoute == 0 ? "No place was left to look at once the files were sorted. Choose another model for Text files in Smart defaults."
+        : placesKept == 0 ? $"None of {placesToRoute:N0} places was found to be written in {sourceLanguage}. Check the language this game is written in, in Languages, or choose another model for Language detection in Smart defaults."
+        : keys == 0 ? "The places kept hold no text to translate. Choose another model for Text filter in Smart defaults."
+        : "No text got a translation. Check the AI server and the model for Translation in Smart defaults, then press Continue.";
+
     public static ColdChainResult Run(ColdChainInput input)
     {
         var guard = input.Guard;
@@ -150,6 +162,8 @@ public static class ColdChain
         var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);
         var file = ColdFile.Assemble(header, extracted.Keys, answers, glossary.Terms, extracted.Recipes.Templates, tokens.Tokens, variables.Declared);
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
-        return new ColdChainResult(steps, extracted, glossary, file);
+        // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
+        string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);
+        return new ColdChainResult(steps, extracted, glossary, file, nothing);
     }
 }

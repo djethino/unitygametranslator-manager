@@ -123,9 +123,11 @@ public static class SmartPassRunner
                                            Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration);
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
+            SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);
+            // a file with no line is not written: it would stand in the place of the last good one, and offer to be applied
+            if (result.NothingKept is { } nothing) return new SmartPassOutcome(result, nothing, false, answers.Counts(), null);
             string written = Path.Combine(request.Folder, request.TranslationFile);
             File.WriteAllText(written, result.File.Json);
-            SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);
             return new SmartPassOutcome(result, null, false, answers.Counts(), written);
         }
         catch (PassStopped ex)

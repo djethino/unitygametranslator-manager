@@ -125,6 +125,25 @@ public sealed class SmartGameState
         return new SmartReuse(usable, other);
     }
 
+    /// <summary>How many lines the file a pass left holds, or zero when there is none: what decides whether it is offered at all.</summary>
+    public static int TranslationLines(string folder, string file = "translation.json")
+    {
+        string path = Path.Combine(folder, file);
+        if (!File.Exists(path)) return 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                ? doc.RootElement.EnumerateObject().Count(p => TranslationFileLines.IsLine(p.Name, p.Value))
+                : 0;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("SmartGameState.TranslationLines", ex, Path.GetFileName(folder));
+            return 0;
+        }
+    }
+
     /// <summary>Keeps what the last reading of the game's files said, to be shown the next time without reading them again.</summary>
     public static void WriteReading(string folder, IReadOnlyList<string> lines, DateTimeOffset at)
     {

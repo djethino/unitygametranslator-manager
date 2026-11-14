@@ -196,6 +196,26 @@ public static class RecordedAnswers
 /// <summary>What the routing question's several answers say: the majority of the answers recorded for it.</summary>
 public static class RoutingAnswer
 {
+    /// <summary>
+    /// The word a model's reply says: « all », « some » or « none », from the object its schema asks for (`{"answer": "all"}`, written however the server spaces it); null when the reply is not that.
+    /// ⚠ The record of the prototype keeps the words alone, a model sends the object: both go through here before the draws are compared, or two replies that differ by a space are two answers.
+    /// </summary>
+    public static string? WordOf(string reply)
+    {
+        // a reply that does not even look like the object is no answer, and nothing to say about
+        if (!UnityGameTranslator.Common.Spaces.TrimSpacesStart(reply).StartsWith('{')) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(reply);
+            return doc.RootElement.TryGetProperty("answer", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.String && a.GetString() is "all" or "some" or "none" ? a.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            Faults.Say("RoutingAnswer.WordOf", ex, reply.Length > 200 ? reply[..200] + "…" : reply);
+            return null;
+        }
+    }
+
     private static int Rank(string a) => a == "all" ? 0 : a == "some" ? 1 : a == "none" ? 2 : 3;
 
     /// <summary>

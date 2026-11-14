@@ -56,10 +56,17 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
         return true;
     }
 
+    /// <summary>The words the draws said (<see cref="RoutingAnswer.WordOf"/>); a reply that is none of the three is no answer, never taken for one.</summary>
     public IReadOnlyList<string> Get(string question)
     {
-        var answers = new List<string> { _asker.Ask(Draw(question, 1)), _asker.Ask(Draw(question, 2)) };
-        if (answers[0] != answers[1]) answers.Add(_asker.Ask(Draw(question, 3)));
+        string Word(int draw)
+        {
+            string reply = _asker.Ask(Draw(question, draw));
+            return RoutingAnswer.WordOf(reply) ?? throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither all, some nor none: " + reply);
+        }
+
+        var answers = new List<string> { Word(1), Word(2) };
+        if (answers[0] != answers[1]) answers.Add(Word(3));
         return answers;
     }
 }
@@ -140,7 +147,8 @@ public sealed class PrototypeModel
             case "routing":
                 if (!AskedRoutes.IsDraw(question, out var asked, out int draw)) throw new InvalidOperationException("a routing question is asked by draws");
                 var recorded = _routing.Get(asked);
-                if (draw - 1 < recorded.Count) return recorded[draw - 1];
+                // what a model sends is the object its schema asks for, not the bare word the prototype recorded
+                if (draw - 1 < recorded.Count) return "{\"answer\":\"" + recorded[draw - 1] + "\"}";
                 throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {recorded.Count} answers, draw {draw} was asked");
             case "selection": return _selection.Get(question);
             case "shaping":

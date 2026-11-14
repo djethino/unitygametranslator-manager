@@ -124,7 +124,7 @@ public partial class MainWindow
 
         yield return Card("Start", null, StartBlock(report, decided, held, state, run, folder));
 
-        if (File.Exists(Path.Combine(folder, "translation.json")) && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
+        if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
 
         yield return Card(AnswersBlock(report, state, folder, running));
     }

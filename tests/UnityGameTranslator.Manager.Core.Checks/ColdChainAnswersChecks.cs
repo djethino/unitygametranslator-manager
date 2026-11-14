@@ -1,4 +1,5 @@
 using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.GameFiles;
 
 namespace UnityGameTranslator.Manager.Core.Checks;
 
@@ -25,7 +26,8 @@ internal static class ColdChainAnswersChecks
             {
                 calls.Add(q);
                 Program.Check(AskedRoutes.IsDraw(q, out var plain, out int n), "a routing question reaches the model as a numbered draw", q);
-                return replies[plain][n - 1];
+                // what a real model sends: the object its schema asks for, spaced however the server pleases (the draws of one question do not agree on it)
+                return n % 2 == 0 ? "{\n  \"answer\": \"" + replies[plain][n - 1] + "\"\n}" : "{\n\"answer\": \"" + replies[plain][n - 1] + "\"\n}";
             }
 
             var ledger = new QuestionLedger(folder);
@@ -33,6 +35,21 @@ internal static class ColdChainAnswersChecks
             Program.Check(answers.Routing.Get("same").SequenceEqual(new[] { "all", "all" }) && calls.Count == 2, "two draws that agree cost two requests", string.Join(" | ", calls));
             Program.Check(answers.Routing.Get("split").SequenceEqual(new[] { "all", "some", "some" }) && calls.Count == 5, "two draws that differ ask a third", calls.Count.ToString());
             Program.Check(RoutingAnswer.Of(answers.Routing.Get("split")) == "some" && calls.Count == 5, "asked again, the same question costs nothing: it is in the ledger", calls.Count.ToString());
+            // the routing of a place, from the replies a real model gave (kept as they came: formatted JSON), keeps what the model says is in the language
+            var places = new[] { "all", "some", "none" }.Select(w => new GameUnit { Id = "field:G.C:" + w, Texts = new List<string> { w }, Path = new List<string> { "p" }, Last = new List<string> { "" }, Asset = new List<int> { -1 } }).ToList();
+            var routedLedger = new QuestionLedger(NewFolder());
+            var realAsker = new PassAsker(routedLedger, "routing", "m", "none", "r", 1, null, q =>
+            {
+                AskedRoutes.IsDraw(q, out var plain, out int draw);
+                string word = new[] { "all", "some", "none" }.First(w => plain.Contains("\n- " + w + "\n", StringComparison.Ordinal) || plain.TrimEnd().EndsWith("\n- " + w, StringComparison.Ordinal));
+                return draw % 2 == 0 ? "{\n  \"answer\": \"" + word + "\"\n}" : "{\n\"answer\": \"" + word + "\"\n}";
+            });
+            var routed = ExtractionReplay.Route(places, places, null, "English", new AskedRoutes(realAsker));
+            Program.Check(routed.Answers.Count == 3 && routed.Answers["field:G.C:all"] == "all" && routed.Answers["field:G.C:some"] == "some" && routed.Answers["field:G.C:none"] == "none"
+                          && routed.Kept("field:G.C:all") && routed.Kept("field:G.C:some") && !routed.Kept("field:G.C:none"),
+                "a place the model says is « all » or « some » English goes on, and « none » does not: what a real model sends is read, not only what the record held", string.Join(",", routed.Answers.Select(p => p.Key.Split(':')[^1] + "=" + p.Value)));
+            var odd = Throws<QuestionNotRecorded>(() => new AskedRoutes(new PassAsker(ledger, "routing", "m", "none", "r", 1, null, _ => "all")).Get("a reply that is only a word"));
+            Program.Check(odd, "a reply that is not the object of the schema is no answer, never taken for one", "");
             Program.Check(AskedRoutes.IsDraw(AskedRoutes.Draw("a question\nwith two lines", 3), out var back, out int number) && back == "a question\nwith two lines" && number == 3
                           && !AskedRoutes.IsDraw("a question", out _, out _), "a draw is told from the question it numbers, and a plain question is no draw", "");
 
@@ -81,7 +98,7 @@ internal static class ColdChainAnswersChecks
             foreach (var f in new[] { "selection-cache.json", "shaping-cache.json", "holes-cache-units.json" }) File.WriteAllText(Path.Combine(record, f), "{\"q\":\"{}\"}");
             File.WriteAllText(Path.Combine(record, "translations-cold.json"), "{\"_uuid\":\"u\",\"Hello\":{\"v\":\"Bonjour\"}}");
             var model = new PrototypeModel(new PrototypeRecord(record));
-            Program.Check(model.Answer("routing", AskedRoutes.Draw("is it", 2)) == "some" && model.Answer("translation", "Hello") == "Bonjour" && model.Answer("shaping", "q") == "{}",
+            Program.Check(model.Answer("routing", AskedRoutes.Draw("is it", 2)) == "{\"answer\":\"some\"}" && model.Answer("translation", "Hello") == "Bonjour" && model.Answer("shaping", "q") == "{}",
                 "the record's stand-in answers the question it holds, by its exact text", "");
             Program.Check(Throws<QuestionNotRecorded>(() => model.Answer("routing", AskedRoutes.Draw("is it", 3))) && Throws<QuestionNotRecorded>(() => model.Answer("translation", "Absent"))
                           && Throws<QuestionNotRecorded>(() => model.Answer("holes", "another question")), "and says so for the draw, the text or the question it does not hold", "");

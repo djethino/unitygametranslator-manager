@@ -107,6 +107,7 @@ public static class ColdChain
         var markup = GameTokens.MarkupReplacements(facts, shaped.Units, tokens.Tokens);
         steps.Add($"tokens: {tokens.Tokens.Count}; variables the player fills: {variables.Declared.Count}; markup of the code: {markup.Count}");
 
+        answered.TokensFound?.Invoke(LineQuestion.Ordered(tokens.Tokens));
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 

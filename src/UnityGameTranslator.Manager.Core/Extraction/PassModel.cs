@@ -1,11 +1,28 @@
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Api;
 using UnityGameTranslator.Manager.Core.Extraction.Questions;
 using UnityGameTranslator.Manager.Core.Model;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
 
-/// <summary>What a pass is told that its questions' words depend on: the game's name and the two languages.</summary>
-public sealed record PassContext(string? Game, string SourceLanguage, string TargetLanguage);
+/// <summary>
+/// How a line of the game is asked, as the mod settings read into plain values: what kind of game it is, whether a text that is not in the source language comes
+/// back as the skip marker, the warmth and seed of the first attempt and of the repairs, and how many requests a line may cost (<see cref="ModelJob"/>).
+/// </summary>
+public sealed record LineSettings(string? GameContext, bool StrictSourceLanguage, double Temperature, int? Seed, double RepairTemperature, int? RepairSeed, int Attempts)
+{
+    /// <summary>The mod's own defaults: deterministic first attempt, a little warmth to leave the basin of a failed one, the socle's attempts.</summary>
+    public static readonly LineSettings Defaults = new(null, false, 0, null, 0.3, null, Placeholders.MaxAttempts);
+
+    /// <summary>Said in the fingerprint of a step: an answer made at another warmth or with another seed is another question's.</summary>
+    public string Said() => $"context={GameContext};strict={StrictSourceLanguage};temperature={Temperature};seed={Seed};repair={RepairTemperature};repairSeed={RepairSeed};attempts={Attempts}";
+}
+
+/// <summary>What a pass is told that its questions' words depend on: the game's name, the two languages, and how a line is asked.</summary>
+public sealed record PassContext(string? Game, string SourceLanguage, string TargetLanguage, LineSettings? Lines = null)
+{
+    public LineSettings LineSettings => Lines ?? LineSettings.Defaults;
+}
 
 /// <summary>
 /// ONE KIND OF QUESTION OF THE CHAIN, as a model is asked it: the step the ledger keeps its answers under, the kind of action it belongs to on the
@@ -15,9 +32,10 @@ public sealed record PassContext(string? Game, string SourceLanguage, string Tar
 /// <param name="Instruction">The system turn, or null while this step's REAL question is not written (the translation and the glossary): it cannot be asked.</param>
 /// <param name="Schema">The shape of the answer, as a JSON schema; null with the instruction.</param>
 /// <param name="Reasons">Whether the prototype let the model reason for it (`think`): advice for what a person chooses, never applied behind their back.</param>
-public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons)
+/// <param name="Free">Whether the answer is free text asked the mod's way (<see cref="LineTranslation"/>: the attempts, the repairs, the checks of the placeholders) rather than a JSON object of a schema.</param>
+public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons, bool Free = false)
 {
-    public bool IsAskable => Instruction is not null && Schema is not null;
+    public bool IsAskable => Instruction is not null && (Schema is not null || Free);
 }
 
 /// <summary>The steps of the chain, each with its instruction and schema: the ONE table a real pass reads, so no step is asked in words written elsewhere.</summary>
@@ -33,10 +51,15 @@ public static class PassSteps
         new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
         new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
-        // the real questions of these two are not written: the stand-in asks the key (translation) or the term (glossary), which no model is to be asked
-        new("translation", "translation", null, null, false),
-        new("glossary", "glossary", null, null, false),
+        // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
+        new("translation", "translation", TranslationWords, null, false, Free: true),
+        new("glossary", "glossary", TranslationWords, null, false, Free: true),
     };
+
+    /// <summary>The instructions of a line of the game (a phrase with no marker) and the settings it is asked with: what a translation's answers depend on.</summary>
+    private static string TranslationWords(PassContext c) =>
+        Prompts.ForGameText(c.TargetLanguage, c.SourceLanguage, c.Game, c.LineSettings.GameContext, c.LineSettings.StrictSourceLanguage, TextType.Phrase, new Prompts.Markers())
+        + (char)10 + (char)0x1F + c.LineSettings.Said();
 
     public static PassStep? Of(string step) => All.FirstOrDefault(s => s.Id == step);
 
@@ -69,6 +92,9 @@ public sealed class PassModel
     private readonly Func<string, SmartChoice> _choiceOf;
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
+
+    /// <summary>The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>): known once the chain has found them, read when a text is asked.</summary>
+    public IReadOnlyList<string> Tokens { get; set; } = Array.Empty<string>();
 
     /// <param name="choiceOf">What is chosen for a kind of action in this game (<see cref="SmartResolver.For"/>).</param>
     public PassModel(AiServerProbe probe, SmartServer server, Func<string, SmartChoice> choiceOf, PassContext context, CancellationToken stop = default)
@@ -110,15 +136,29 @@ public sealed class PassModel
 
     /// <summary>Gives each step its <see cref="PassAsker"/>, over this model, the ledger and the guard of one pass.</summary>
     public Func<string, PassAsker> Askers(QuestionLedger ledger, int pass, PassGuard? guard) =>
-        step => new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => Ask(step, question));
+        step =>
+        {
+            // a text of the translation is shown what an earlier pass answered for it: the asker's own ledger, by the bare text
+            PassAsker? self = null;
+            string? Earlier(string line) => self?.Peek(line);
+            self = new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => AskWith(step, question, Earlier));
+            return self;
+        };
 
     /// <summary>One question of a step, put to the model chosen for it. Throws <see cref="PassRefused"/> when it cannot be asked.</summary>
-    public string Ask(string step, string question)
+    public string Ask(string step, string question) => AskWith(step, question, _ => null);
+
+    private string AskWith(string step, string question, Func<string, string?> earlier)
     {
         var spec = Known(step);
         if (!spec.IsAskable) throw new PassRefused(step, "its question is not written yet");
         var choice = Choice(step);
         if (string.IsNullOrWhiteSpace(_server.Url)) throw new PassRefused(step, "no AI server is set");
+
+        // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
+        if (spec.Free)
+            return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context),
+                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: choice.Effort), earlier);
 
         var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, choice.Effort, _stop, _server.Key)
             .GetAwaiter().GetResult();

@@ -18,6 +18,14 @@ public sealed class QuestionNotRecorded : Exception
         CommonLength = commonLength;
     }
 
+    /// <summary>A question a model was asked and nobody could answer: the reason (what the model said, or did not) is the message's first line.</summary>
+    public QuestionNotRecorded(string asked, string reason) : base($"The question was not answered: {reason}\n--- the question, whole ---\n{asked}\n")
+    {
+        Asked = asked;
+        Nearest = null;
+        CommonLength = 0;
+    }
+
     public string Asked { get; }
     public string? Nearest { get; }
 

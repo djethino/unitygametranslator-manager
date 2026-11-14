@@ -16,12 +16,15 @@ internal static class PassModelChecks
         public List<string> Bodies { get; } = new();
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public string Reply { get; set; } = "{\"answer\":\"all\"}";
+
+        /// <summary>When set, the reply to the Nth request (from 0).</summary>
+        public Func<int, string>? Sequence { get; set; }
         public string Error { get; set; } = "";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
-            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Reply } } } }) : Error;
+            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } } }) : Error;
             return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
@@ -55,7 +58,7 @@ internal static class PassModelChecks
         Program.Check(PassModel.WhyNotNow(PassSteps.All.Where(s => s.IsAskable).Select(s => s.Id), server, Chosen(smart)) is null, "a pass over the steps whose question is written, with a model chosen for each kind and a server, may start", "");
         string? why = PassModel.WhyNotNow(new[] { "routing", "translation", "glossary" }, new SmartServer(null, null, SmartServerSource.NotSet), Chosen(new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Model = "m" } } }));
         Program.Check(why is not null && why.Contains("No AI server", StringComparison.Ordinal) && why.Contains("Translation", StringComparison.Ordinal) && why.Contains("Glossary", StringComparison.Ordinal),
-            "what stops a pass is said before it starts, by the names a person reads: no server, the questions not written, the kinds with no model", why ?? "");
+            "what stops a pass is said before it starts, by the names a person reads: no server, the kinds with no model", why ?? "");
         string? unset = PassModel.WhyNotNow(new[] { "routing", "holes" }, server, Chosen(new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Model = "m" } } }));
         Program.Check(unset is not null && unset.Contains("Placeholders", StringComparison.Ordinal) && !unset.Contains("Language detection", StringComparison.Ordinal), "a kind with no model is named, one that has its own is not", unset ?? "");
 
@@ -80,13 +83,39 @@ internal static class PassModelChecks
                       && PassSteps.RuleOf(PassSteps.Of("routing")!, Context) != PassSteps.RuleOf(PassSteps.Of("routing")!, Context with { SourceLanguage = "Korean" }),
             "a step's fingerprint changes with its schema and with the words of its instruction, so another question never reads an old answer", "");
 
-        // before any request: a kind with no model, a step whose question is not written
+        // before any request: a kind with no model
         var noModel = new Stub();
         var bare = new PassModel(ProbeOver(noModel), server, Chosen(new SmartSettings()), Context);
         var refused = Throw<PassRefused>(() => bare.Ask("holes", "q"));
-        var unwritten = Throw<PassRefused>(() => model.Ask("translation", "Hello"));
-        Program.Check(noModel.Bodies.Count == 0 && refused.Reason.Contains("Placeholders", StringComparison.Ordinal) && stub.Bodies.Count == 2 && unwritten.Reason.Contains("not written", StringComparison.Ordinal),
-            "a kind with no model, or a step whose question is not written, refuses BEFORE any request", refused.Reason);
+        Program.Check(noModel.Bodies.Count == 0 && refused.Reason.Contains("Placeholders", StringComparison.Ordinal) && stub.Bodies.Count == 2,
+            "a kind with no model refuses BEFORE any request", refused.Reason);
+
+        // a line of the game: asked the way the mod asks (free text, the socle's checks), at the level chosen, the tokens as slots, the note after the instructions
+        var line = new Stub { Reply = "Bonjour [!STR*0]" };
+        var translating = new PassModel(ProbeOver(line), server, Chosen(smart), Context) { Tokens = LineQuestion.Ordered(new[] { "#P#" }) };
+        string translated = translating.Ask("translation", LineQuestion.Key("Hi #P#", "In this text, [!STR*0] stands for the game's #P#."));
+        using var lineSent = JsonDocument.Parse(line.Bodies[0]);
+        var lineRoot = lineSent.RootElement;
+        Program.Check(translated == "Bonjour #P#" && lineRoot.GetProperty("model").GetString() == "all-model" && lineRoot.GetProperty("reasoning_effort").GetString() == "low"
+                      && !lineRoot.TryGetProperty("response_format", out _) && lineRoot.GetProperty("messages")[1].GetProperty("content").GetString() == "Hi [!STR*0]"
+                      && lineRoot.GetProperty("messages")[0].GetProperty("content").GetString()!.EndsWith("\nIn this text, [!STR*0] stands for the game's #P#.", StringComparison.Ordinal),
+            "a line is asked as free text through the socle, at the level chosen for its kind, its tokens as slots and its note after the instructions", translated);
+        var term = new PassModel(ProbeOver(line), server, Chosen(smart), Context) { Tokens = LineQuestion.Ordered(new[] { "Core" }) };
+        line.Reply = "*Cœur*";
+        Program.Check(term.Ask("glossary", LineQuestion.Key("*Core*", "A note.")) == "*Cœur*" && JsonDocument.Parse(line.Bodies[^1]).RootElement.GetProperty("messages")[1].GetProperty("content").GetString() == "*Core*",
+            "a term is asked alone, with its note, and no token is protected in it", "");
+
+        // a text holding terms whose translation lost them is asked once more at the repair temperature, and a translation still short is not taken over an earlier one that held them
+        var lost = new Stub { Sequence = n => n == 0 ? "Bonjour le monde" : "Bonjour *le* monde" };
+        var repairing = new PassModel(ProbeOver(lost), server, Chosen(smart), Context);
+        Program.Check(repairing.Ask("translation", "Hello *world*") == "Bonjour *le* monde" && lost.Bodies.Count == 2,
+            "a text that holds a term and whose translation lost it is asked again, and the second answer is kept when it holds the term", $"{lost.Bodies.Count} requests");
+        var stillShort = new Stub { Reply = "Bonjour le monde" };
+        var kept = LineHandler.Answer("Hello *world*", false, Array.Empty<string>(), LineHandler.JobOf(Context), ProbeOver(stillShort).Chat("http://127.0.0.1:1", "m", null, default), k => k == "Hello *world*" ? "Salut *monde*" : null);
+        Program.Check(kept == "Salut *monde*", "a translation still short of the terms is not taken over an earlier answer that held them", kept);
+        var nobody = new Stub { Status = HttpStatusCode.InternalServerError };
+        var silent = Throw<QuestionNotRecorded>(() => new PassModel(ProbeOver(nobody), server, Chosen(smart), Context).Ask("translation", "Hello"));
+        Program.Check(silent.Message.Contains("NoAnswer", StringComparison.Ordinal), "a text nobody could translate is said, with why, and nothing is recorded", silent.Message.Split('\n')[0]);
 
         // a server that does not take the schema ends the pass, named; nothing is recorded; the ledger spares the questions it holds
         string folder = Path.Combine(Path.GetTempPath(), "ugt-check-passmodel-" + Guid.NewGuid().ToString("N"));

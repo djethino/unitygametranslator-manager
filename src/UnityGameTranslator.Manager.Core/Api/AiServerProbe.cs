@@ -539,11 +539,12 @@ public sealed class AiServerProbe
     /// </summary>
     /// <param name="apiKey">Sent as a bearer token when the server needs one — a cloud provider.</param>
     /// <param name="ceiling">How long one request may take; the bench's two minutes when not said.</param>
-    public ChatSend Chat(string baseUrl, string model, string? apiKey, CancellationToken ct, TimeSpan? ceiling = null) =>
+    /// <param name="effort">The reasoning level asked for the first request: « none » for the bench and the editor, the person's own choice for a pass (null: the model's own).</param>
+    public ChatSend Chat(string baseUrl, string model, string? apiKey, CancellationToken ct, TimeSpan? ceiling = null, string? effort = "none") =>
         (messages, temperature, maxTokens, seed) =>
         {
             var wire = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray();
-            return SendAsync(baseUrl, model, wire, temperature, maxTokens, "none", ct, seed, apiKey, ceiling)
+            return SendAsync(baseUrl, model, wire, temperature, maxTokens, effort, ct, seed, apiKey, ceiling)
                 .GetAwaiter().GetResult();
         };
 

@@ -30,7 +30,7 @@ namespace UnityGameTranslator.Manager.Gui;
 /// ⚠ The way the run is measured is the same code as before the move (AiServerProbe.MeasureAsync /
 /// RunSuiteAsync): this window changes where the bench is shown, not what it measures.
 /// </summary>
-public sealed class ModelTestWindow : Window
+public sealed partial class ModelTestWindow : Window
 {
     private readonly IPlatform _platform;
     private readonly SettingsStore _store;
@@ -104,6 +104,7 @@ public sealed class ModelTestWindow : Window
 
         layout.Children.Add(ServerCard());
         layout.Children.Add(TestCard());
+        layout.Children.Add(SmartCard());
 
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true, Classes = { "primary" } };
         close.Click += (_, _) => Close();
@@ -392,6 +393,8 @@ public sealed class ModelTestWindow : Window
     {
         // While a run is going the same button is "Stop tests", and it must stay pressable.
         if (_suiteStop is not null) return;
+        // …and while the other test is going, this one waits for it (its own button says so).
+        if (_smartStop is not null) return;
 
         var why = string.IsNullOrWhiteSpace(_url.Text) ? "Enter a server address first."
                   : _model.SelectedItem is null ? "Choose a model first."
@@ -399,6 +402,8 @@ public sealed class ModelTestWindow : Window
 
         _testButton.IsEnabled = why is null;
         ToolTip.SetTip(_testButton, why);
+        RefreshSmartButton();
+        ShowSmartCost();
     }
 
     /// <summary>
@@ -689,6 +694,7 @@ public sealed class ModelTestWindow : Window
 
         _suiteStop = new CancellationTokenSource();
         _testButton.Content = "Stop tests";
+        RefreshSmartButton();
         _testOutput.Children.Clear();
 
         // Sits at the bottom of the list, which is where the next result will appear. A model
@@ -831,6 +837,7 @@ public sealed class ModelTestWindow : Window
             _suiteStop = null;
             _testButton.Content = "Test model";
             _testButton.IsEnabled = _model.SelectedItem is not null;
+            RefreshSmartButton();
         }
 
         await Dispatcher.UIThread.InvokeAsync(() =>

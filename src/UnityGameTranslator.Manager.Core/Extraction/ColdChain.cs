@@ -125,7 +125,9 @@ public static class ColdChain
         string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
             ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
 
+        var reading = System.Diagnostics.Stopwatch.StartNew();
         var inv = GameInventory.Read(input.GameFolder, data, GameInventory.MemoryLeft(), progress: (_, _) => guard?.Check("reading the game's files"));
+        input.Phases?.Read(reading.Elapsed, inv.Sources.Count, inv.NotRead);
         var units = GameUnits.Of(inv);
         var world = new SceneObjects(inv);
         steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");

@@ -36,6 +36,16 @@ public static class PassPhases
     public static PassPhase OfStep(string step) => All.First(p => p.Steps.Contains(step));
 
     public static int IndexOf(string id) => All.ToList().FindIndex(p => p.Id == id);
+
+    /// <summary>What a phase's figure counts, as the row says it: « 168 families », « 104 places kept », « 2,365 lines ».</summary>
+    public static string CountWords(string id, int count) => id switch
+    {
+        "families" => Composition.Amount(count, "family", "families"),
+        "filter" => Composition.Amount(count, "place kept", "places kept"),
+        "formatting" => Composition.Amount(count, "unit", "units"),
+        "placeholders" => Composition.Amount(count, "number found", "numbers found"),
+        _ => Composition.Amount(count, "line", "lines"),
+    };
 }
 
 /// <summary>What a phase gives a person to read: columns and rows, as plain words.</summary>
@@ -47,10 +57,23 @@ public sealed record PhaseResult(IReadOnlyList<string> Columns, IReadOnlyList<IR
 /// <param name="Count">The figure the row of the phase shows: families, places kept, units, units with a number, lines.</param>
 public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result);
 
-/// <summary>Told when the chain reaches the end of a phase.</summary>
+/// <summary>Told when the chain reaches the end of a phase, and what the reading of the game's files was.</summary>
 public interface IPhaseSink
 {
     void Reached(PhaseReport report);
+
+    /// <summary>The game's files were read: how long it took, how many sources, and the things it could not read, each with its reason.</summary>
+    void Read(TimeSpan took, int sources, IReadOnlyList<string> notRead);
+}
+
+/// <summary>What the last reading of the game's files was: measured, never estimated.</summary>
+public sealed record ReadingFacts(DateTimeOffset At, double Seconds, int Sources, IReadOnlyList<string> NotRead)
+{
+    /// <summary>The things not read, grouped by their reason: « its script reference is empty (a missing script) ×10 ».</summary>
+    public IReadOnlyList<string> NotReadReasons => NotRead
+        .GroupBy(n => { int at = n.LastIndexOf("): ", StringComparison.Ordinal); return at >= 0 ? n.Substring(at + 3) : n; }, StringComparer.Ordinal)
+        .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count():N0}" : g.Key).ToList();
 }
 
 /// <summary>The chain was asked to stop at the end of a phase and has: not a failure, the way a phase is run alone.</summary>
@@ -89,6 +112,28 @@ public sealed record PhaseRecord(string Id, DateTimeOffset At, string Taken, str
 public static class PhaseStore
 {
     private const string RecordsFile = "phases.json";
+
+    private const string FactsFile = "reading-facts.json";
+
+    public static void WriteFacts(string folder, ReadingFacts facts)
+    {
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, FactsFile), temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(facts));
+        File.Move(temp, path, overwrite: true);
+    }
+
+    public static ReadingFacts? ReadFacts(string folder)
+    {
+        string path = Path.Combine(folder, FactsFile);
+        if (!File.Exists(path)) return null;
+        try { return JsonSerializer.Deserialize<ReadingFacts>(File.ReadAllBytes(path)); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Faults.Say("PhaseStore.ReadFacts", ex, Path.GetFileName(folder));
+            return null;
+        }
+    }
 
     public static string ResultFile(string folder, string phase) => Path.Combine(folder, phase + ".result.json");
 
@@ -144,6 +189,7 @@ public static class PhaseStore
     {
         string records = Path.Combine(folder, RecordsFile);
         if (File.Exists(records)) File.Delete(records);
+        // the facts of the reading are no answer: they stay
         foreach (var phase in PassPhases.All)
             if (File.Exists(ResultFile(folder, phase.Id))) File.Delete(ResultFile(folder, phase.Id));
     }
@@ -161,6 +207,9 @@ public sealed class PhaseWriter : IPhaseSink
 
     /// <param name="modelOf">What is asked for a kind of action now, as « model/level »: written with the phase, so a person can tell which model gave a result.</param>
     public PhaseWriter(string folder, Func<string, string> modelOf) { _folder = folder; _modelOf = modelOf; }
+
+    public void Read(TimeSpan took, int sources, IReadOnlyList<string> notRead) =>
+        PhaseStore.WriteFacts(_folder, new ReadingFacts(DateTimeOffset.Now, Math.Round(took.TotalSeconds, 1), sources, notRead));
 
     public void Reached(PhaseReport report)
     {

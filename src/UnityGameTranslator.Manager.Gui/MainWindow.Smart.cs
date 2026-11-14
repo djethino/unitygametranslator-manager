@@ -132,14 +132,14 @@ public partial class MainWindow
 
         if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
 
-        yield return StepsExpander(report, state, folder, running);
+        yield return StepsExpander(report, decided, held, state, folder, running);
     }
 
     /// <summary>
     /// The detail by step, folded at the bottom like the other tabs fold theirs: whoever wants Start does not read it, whoever wants to look at a step opens it. Its title says where the steps
     /// stand, and it opens by itself when one failed: a failure is not left in a folded block.
     /// </summary>
-    private Control StepsExpander(GameReport report, SmartGameState state, string folder, bool running)
+    private Control StepsExpander(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, string folder, bool running)
     {
         var phases = PhaseStates.Of(folder);
         int done = phases.Count(p => p.State == PhaseState.Done);
@@ -149,7 +149,7 @@ public partial class MainWindow
             : $"Steps — {done} of {phases.Count} done · next: {phases.First(p => p.State != PhaseState.Done).Phase.Label}";
 
         var content = new StackPanel { Spacing = 12 };
-        content.Children.Add(StepsBlock(state));
+        content.Children.Add(StepsRows(report, decided, held, state, folder, running));
         content.Children.Add(AnswersBlock(report, state, folder, running));
         var expander = Remembering(new Expander
         {
@@ -235,6 +235,92 @@ public partial class MainWindow
     }
 
     // ── Steps ────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The model and level a phase's last run asked, as a person reads them: « qwen3:8b », « qwen3:8b (Low) ».</summary>
+    private static string ModelWords(PhaseRecord record) =>
+        string.Join(" + ", record.Models.Select(m => m.Substring(m.IndexOf('=') + 1)).Distinct().Select(v =>
+        {
+            int at = v.LastIndexOf('/');
+            string level = at < 0 ? "recommended" : v.Substring(at + 1);
+            string model = at < 0 ? v : v.Substring(0, at);
+            return level == "recommended" ? model : $"{model} ({SmartEfforts.Label(level == "model" ? SmartEfforts.ModelDefault : level)})";
+        }));
+
+    private static string WhenWords(DateTimeOffset at) =>
+        at.LocalDateTime.Date == DateTime.Today ? "today " + at.LocalDateTime.ToString("HH:mm") : at.LocalDateTime.ToString("yyyy-MM-dd HH:mm");
+
+    /// <summary>
+    /// One row per step: where it stands (done with which model and when, out of date, failed with the fact, not run), what is kept for the models chosen now, and the acts: `Run` (or `Run again`)
+    /// and `Start over`. A control that cannot act says why, in words under the row, and where to go; none is left grey without a reason.
+    /// </summary>
+    private Control StepsRows(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, string folder, bool running)
+    {
+        var inputs = SmartInputs(report, decided, held);
+        var phases = PhaseStates.Of(folder);
+        var panel = new StackPanel { Spacing = 12 };
+        bool known = !Spaces.IsBlank(inputs.From) && !Spaces.IsBlank(inputs.Into);
+        var context = known ? new PassContext(report.Game.Name, inputs.From!, inputs.Into!) : null;
+
+        foreach (var status in phases)
+        {
+            var phase = status.Phase;
+            var record = status.Record;
+            var row = new StackPanel { Spacing = 3 };
+            string said = status.State switch
+            {
+                PhaseState.Done => $"Done · {ModelWords(record!)} · {WhenWords(record!.At)} · {PassPhases.CountWords(phase.Id, record.Count)}",
+                PhaseState.OutOfDate => "Out of date",
+                PhaseState.Failed => "Failed",
+                _ => "Not run",
+            };
+            row.Children.Add(Row(phase.Label, new TextBlock { Text = said, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(status.State is PhaseState.Done ? "TextPrimary" : status.State is PhaseState.NotRun ? "TextMuted" : "StatusWarning") }));
+            if (status.State == PhaseState.OutOfDate)
+                row.Children.Add(Note($"{phases[PassPhases.IndexOf(phase.Id) - 1].Phase.Label} was run again after this step. Last result: {ModelWords(record!)}, {WhenWords(record!.At)}, {PassPhases.CountWords(phase.Id, record.Count)}.", Tone.Warning));
+            if (status.State == PhaseState.Failed)
+                row.Children.Add(Note(record!.Failure + (record.Given.Length > 0 ? $" Last good result: {ModelWords(record)}, {WhenWords(record.At)}, {PassPhases.CountWords(phase.Id, record.Count)}." : ""), Tone.Warning));
+
+            // what is kept for the models chosen now: the same fact the start button gives for the whole game
+            SmartReuse? reuse = context is null ? null : SmartGameState.ReuseFor(folder, context, inputs.ChoiceOf, phase.Steps);
+            if (reuse is { } kept && (kept.Usable > 0 || kept.Other > 0)) row.Children.Add(Note(kept.Line));
+
+            var refusals = SmartPassPlan.Refusals(inputs, phase.Kinds.ToList());
+            string? why = running ? null : refusals.Count > 0 ? refusals[0].Text : status.WhyNotNow;
+            bool canAct = !running && why is null;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var run = new Button { Content = status.State == PhaseState.Done ? "Run again" : "Run", FontSize = 12, IsEnabled = canAct };
+            ToolTip.SetTip(run, running ? "A pass is running." : why ?? "Asks what is not kept for these models, and reads the rest from the answers kept.");
+            run.Click += async (_, _) => await StartSmartAsync(report, phase.Id);
+            buttons.Children.Add(run);
+            if (reuse is { Usable: > 0 } erasable)
+            {
+                var over = new Button { Content = "Start over", FontSize = 12, IsEnabled = canAct };
+                ToolTip.SetTip(over, running ? "A pass is running." : why ?? "Deletes the answers kept for these models in this step, then asks them again.");
+                over.Click += async (_, _) =>
+                {
+                    string models = string.Join(", ", phase.Kinds.Select(k => inputs.ChoiceOf(k).Choice?.Model).Where(m => m is not null).Distinct());
+                    string body = $"{Composition.Amount(erasable.Usable, "answer", "answers")} of {phase.Label} for {models} will be deleted, then the step asks them again. "
+                        + (phase.Id == PassPhases.All[^1].Id ? "" : "Steps after it become out of date. ") + "The game and its translation are not touched.";
+                    if (!await ConfirmAsync($"Start {phase.Label} over?", body, "Start over")) return;
+                    SmartGameState.DeletePhaseAnswers(folder, phase, context!, inputs.ChoiceOf);
+                    await StartSmartAsync(report, phase.Id);
+                };
+                buttons.Children.Add(over);
+            }
+
+            row.Children.Add(buttons);
+            if (!running && why is not null) row.Children.Add(Note(why, Tone.Warning));
+            panel.Children.Add(row);
+        }
+
+        // what the last reading of the game's files was: measured, and what it could not read
+        if (PhaseStore.ReadFacts(folder) is { } facts)
+        {
+            string unread = facts.NotRead.Count == 0 ? "" : $" {Composition.Amount(facts.NotRead.Count, "thing", "things")} not read: {string.Join("; ", facts.NotReadReasons)}.";
+            panel.Children.Add(Note($"Reading the game's files took {PassProgress.Duration(TimeSpan.FromSeconds(facts.Seconds))} last time: {Composition.Amount(facts.Sources, "source", "sources")}.{unread}"));
+        }
+
+        return panel;
+    }
 
     private static Control StepsBlock(SmartGameState state)
     {
@@ -458,6 +544,8 @@ public partial class MainWindow
             FillTrail(finished, PhaseStates.Of(folder), null);
             panel.Children.Add(finished);
             if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
+            else if (outcome.PhaseDone is { } doneId && PhaseStore.Read(folder).TryGetValue(doneId, out var doneRecord))
+                panel.Children.Add(Callout($"{PassPhases.Of(doneId)!.Label}: done. {PassPhases.CountWords(doneId, doneRecord.Count)}.", Tone.Success));
             else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));
             foreach (var (step, asked, reused, unanswered) in outcome.Asked)
                 panel.Children.Add(Note($"{SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step}: {asked} asked, {reused} already answered" + (unanswered > 0 ? $", {unanswered} nobody could answer" : "")));
@@ -466,20 +554,20 @@ public partial class MainWindow
         return panel;
     }
 
-    private async Task StartSmartAsync(GameReport report)
+    private async Task StartSmartAsync(GameReport report, string? through = null)
     {
         string path = report.Game.Path;
         var decided = _preferences.Read(path);
         var held = HeldSmart(path);
         var inputs = SmartInputs(report, decided, held);
-        if (SmartPassPlan.Refusals(inputs).Count > 0) return;
+        if (SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList()).Count > 0) return;
 
         var run = new SmartRun { Running = true };
         _smartRuns[path] = run;
         RedrawSmart(report);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
-            inputs.Server, inputs.ChoiceOf, () => _running.Paths, Progress: run.Pass);
+            inputs.Server, inputs.ChoiceOf, () => _running.Paths, Through: through, Progress: run.Pass);
         run.Pass.Changed = snap =>
         {
             run.Snap = snap;

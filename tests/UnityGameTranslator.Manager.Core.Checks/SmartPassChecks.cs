@@ -109,6 +109,11 @@ internal static class SmartPassChecks
 
             var unreadable = SmartPassRunner.Run(Request(() => Array.Empty<string>(), Path.Combine(game, "nowhere")), null, default);
             Program.Check(unreadable.Result is null && !unreadable.Stopped && unreadable.Said!.Contains("data folder", StringComparison.Ordinal), "a game with no data folder is said, not crashed on", unreadable.Said ?? "");
+
+            // a step is run alone only when the one before it is done: the runner says so before it asks or reads anything
+            var tooEarly = SmartPassRunner.Run(Request(() => Array.Empty<string>()) with { Through = "formatting" }, null, default);
+            Program.Check(tooEarly.Result is null && tooEarly.Said == "Run Text filter first." && silent.Requests == 0,
+                "a step whose previous step is not done is not run: the runner says which to run first, and asks nothing", tooEarly.Said ?? "");
         }
         finally { foreach (var f in new[] { game, folder }) if (Directory.Exists(f)) Directory.Delete(f, true); }
     }

@@ -46,7 +46,8 @@ public static class SmartPassPlan
     public static string MemoryLine(long estimate, long free) => $"About {estimate / 1048576:N0} MB of memory, {free / 1048576:N0} MB free.";
 
     /// <summary>Every reason the pass cannot start now, in the order a person fixes them; empty when it may.</summary>
-    public static IReadOnlyList<SmartRefusal> Refusals(SmartPassInputs i)
+    /// <param name="kinds">The kinds of action the pass will ask a model: all of them for a whole pass, those of a phase for a phase run alone. A kind with no model chosen is a reason only if it is asked.</param>
+    public static IReadOnlyList<SmartRefusal> Refusals(SmartPassInputs i, IReadOnlyCollection<string>? kinds = null)
     {
         var refusals = new List<SmartRefusal>();
         if (WhyUnreadable(i.Runtime, i.GamePath) is { } unreadable) return new[] { new SmartRefusal(unreadable, SmartWayOut.None) };
@@ -60,7 +61,7 @@ public static class SmartPassPlan
         if (i.Server.Source == SmartServerSource.NotSet || Spaces.IsBlank(i.Server.Url))
             refusals.Add(new SmartRefusal(i.Server.Source == SmartServerSource.NotSet ? "No AI server is set. Mod defaults has none yet." : "No AI server is set.", SmartWayOut.OpenModDefaults));
 
-        var unset = PassSteps.All.Select(s => s.Kind).Distinct().Where(k => i.ChoiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();
+        var unset = PassSteps.All.Select(s => s.Kind).Distinct().Where(k => kinds is null || kinds.Contains(k)).Where(k => i.ChoiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();
         if (unset.Count > 0) refusals.Add(new SmartRefusal($"No model is chosen for {string.Join(", ", unset)}.", SmartWayOut.OpenSmartDefaults));
         return refusals;
     }
@@ -100,6 +101,10 @@ public static class SmartPassRunner
         // a pass finished before leaves its number behind; one that was stopped is taken up again under its own
         int last = state.Steps.Select(s => s.LastPass).DefaultIfEmpty(0).Max();
         int pass = state.LastReading is not null ? last + 1 : Math.Max(1, last);
+
+        if (request.Through is { } through && PassPhases.Of(through) is { } target
+            && PhaseStates.Of(request.Folder).First(s => s.Phase.Id == target.Id).WhyNotNow is { } cannot)
+            return new SmartPassOutcome(null, cannot, false, none, null);
 
         var context = new PassContext(request.GameName, request.Source, request.Target);
         var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop);

@@ -70,7 +70,7 @@ public static class SmartPassPlan
 /// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
 /// <param name="RunningGames">The folders of the games running right now, asked again at each question.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
-                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json", string? Through = null);
+                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
@@ -112,17 +112,18 @@ public static class SmartPassRunner
         var guard = new PassGuard(request.RunningGames, PassEstimate.Peak(dataFolder), GameInventory.MemoryLeft(), stop: stop,
             seen: stage => { where = stage; progress?.Invoke(StageLine(stage, answers)); });
         // what the wait for a model is, as it goes: said beside where the pass is
+        model.Progress = request.Progress;
         model.Heard = text => progress?.Invoke(StageLine(where, answers) + " · " + text);
         if (guard.WhyNotNow() is { } why) return new SmartPassOutcome(null, why, false, none, null);
 
-        answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax);
+        answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
         var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
 
         try
         {
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
-                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through);
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress);
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
             SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);

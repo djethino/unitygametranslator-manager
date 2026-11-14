@@ -184,6 +184,7 @@ internal static class Program
         Run("NothingKeptChecks.NoFileWithoutALine", NothingKeptChecks.NoFileWithoutALine);
         Run("PhaseChecks.Phases", PhaseChecks.Phases);
         Run("PhaseChecks.Erasing", PhaseChecks.Erasing);
+        Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

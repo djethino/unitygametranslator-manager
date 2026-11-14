@@ -108,6 +108,9 @@ public sealed class PassModel
     /// </summary>
     public Action<string>? Heard { get; set; }
 
+    /// <summary>Where the questions of a pass are counted and timed (<see cref="PassProgress"/>).</summary>
+    public PassProgress? Progress { get; set; }
+
     /// <summary>The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>): known once the chain has found them, read when a text is asked.</summary>
     public IReadOnlyList<string> Tokens { get; set; } = Array.Empty<string>();
 
@@ -162,7 +165,7 @@ public sealed class PassModel
             // a text of the translation is shown what an earlier pass answered for it: the asker's own ledger, by the bare text
             PassAsker? self = null;
             string? Earlier(string line) => self?.Peek(line);
-            self = new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => AskWith(step, question, Earlier));
+            self = new PassAsker(ledger, step, ModelOf(step), EffortOf(step), RuleOf(step), pass, guard, question => AskWith(step, question, Earlier)) { Progress = Progress };
             return self;
         };
 

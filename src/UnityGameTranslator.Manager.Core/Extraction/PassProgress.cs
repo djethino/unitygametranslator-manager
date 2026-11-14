@@ -1,0 +1,111 @@
+using System.Globalization;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>Where a pass is, at one moment: the phase, the unit counted, how many are done, how many there are when that is known, and the longest the rest can take when it can be said.</summary>
+/// <param name="Unit">What is counted: « question », « place », « container », « unit », « text ».</param>
+/// <param name="Total">How many there are; null when the phase cannot say before it has run (the families' maximum is a total: « at most »).</param>
+/// <param name="Left">At most how long is left at the pace measured in THIS run; null until a question has been sent and answered, and whenever the total is not known.</param>
+public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left)
+{
+    /// <summary>« question 12 of 80 », « text 1,204 of 8,376 », « place 40 »: what is done so far, as the person reads it.</summary>
+    public string Words => Total is { } total ? $"{Unit} {Math.Min(Done + 1, total):N0} of {total:N0}" : $"{Unit} {Done + 1:N0}";
+
+    /// <summary>« up to about 6 min left at this model's pace »; null when nothing measured can be said.</summary>
+    public string? LeftWords => Left is { } left ? "up to about " + PassProgress.Duration(left) + " left at this model's pace" : null;
+}
+
+/// <summary>
+/// WHERE A PASS IS, as the screen shows it: the phase in hand and its question N of M. M is said only where the phase knows it before it runs (a question per place, per unit, per text; the
+/// families' maximum); the time left is said only from a MEASURE of this run — the time the questions really sent took (the ones read from the ledger cost nothing) times the questions that
+/// remain — and is therefore the most the rest can take, never a figure invented. Updated from the pass's own thread; whoever reads it is told through <see cref="Changed"/>.
+/// </summary>
+public sealed class PassProgress
+{
+    private readonly object _lock = new();
+    private string? _phase;
+    private string _unit = "";
+    private int _done, _sentQuestions;
+    private int? _total;
+    private TimeSpan _sentTime, _pending;
+
+    /// <summary>Called, from the pass's thread, whenever the picture changes.</summary>
+    public Action<ProgressSnapshot>? Changed { get; set; }
+
+    /// <summary>A phase begins: its unit, and its total when it is known.</summary>
+    public void Begin(string phase, string unit, int? total = null)
+    {
+        lock (_lock) { _phase = phase; _unit = unit; _total = total; _done = 0; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>The unit of the phase changes (the selection of a phase that routed places): the count begins again, and its total is not known.</summary>
+    public void Unit(string unit)
+    {
+        lock (_lock) { _unit = unit; _total = null; _done = 0; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>The total becomes known (the families' maximum is announced before the first question).</summary>
+    public void SetTotal(int total)
+    {
+        lock (_lock) { _total = total; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>A request really went to the model and came back, in this long.</summary>
+    public void Sent(TimeSpan took)
+    {
+        lock (_lock) { _pending += took; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>One question of the phase is done, asked or read from the ledger.</summary>
+    public void Tick()
+    {
+        lock (_lock)
+        {
+            _done++;
+            if (_pending > TimeSpan.Zero) { _sentQuestions++; _sentTime += _pending; _pending = TimeSpan.Zero; }
+        }
+
+        Changed?.Invoke(Snapshot());
+    }
+
+    public ProgressSnapshot Snapshot()
+    {
+        lock (_lock)
+        {
+            TimeSpan? left = _total is { } total && _sentQuestions > 0 && total > _done ? TimeSpan.FromTicks(_sentTime.Ticks / _sentQuestions * (total - _done)) : null;
+            return new ProgressSnapshot(_phase, _unit, _done, _total, left);
+        }
+    }
+
+    /// <summary>A length of time as a person reads it: « 40 s », « 6 min », « 1 h 20 min ».</summary>
+    public static string Duration(TimeSpan span)
+    {
+        if (span < TimeSpan.FromMinutes(1)) return Math.Max(1, (int)Math.Round(span.TotalSeconds)).ToString(CultureInfo.InvariantCulture) + " s";
+        if (span < TimeSpan.FromHours(1)) return ((int)Math.Round(span.TotalMinutes)).ToString(CultureInfo.InvariantCulture) + " min";
+        int minutes = (int)Math.Round(span.TotalMinutes);
+        return $"{minutes / 60} h {minutes % 60} min";
+    }
+}
+
+/// <summary>An answers door that counts each question of its phase as it is done (asked or read), so the screen can say question N of M.</summary>
+public sealed class CountedAnswers<T> : IAnswers<T>
+{
+    private readonly IAnswers<T> _inner;
+    private readonly PassProgress? _progress;
+    private readonly Action? _first;
+    private bool _begun;
+
+    /// <param name="first">Done once, before the first question: the phase's count moves to another unit.</param>
+    public CountedAnswers(IAnswers<T> inner, PassProgress? progress, Action? first = null) { _inner = inner; _progress = progress; _first = first; }
+
+    public T Get(string question)
+    {
+        if (!_begun) { _begun = true; _first?.Invoke(); }
+        try { return _inner.Get(question); }
+        finally { _progress?.Tick(); }
+    }
+}

@@ -44,9 +44,10 @@ public sealed class PrototypeRecord
 /// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
 /// <param name="Calibration">What the server said a prompt cost (<see cref="ITokenCalibration"/>): with it, the questions are cut by the bound and by that fact, as a product pass does; without, by the prototype's own estimate, as the bench replays it.</param>
 /// <param name="Phases">Told, at the end of each phase, what it took, what it gave and what it found: how a phase is kept and read.</param>
+/// <param name="Progress">Told where the pass is inside a phase (question N of M): the screen shows it.</param>
 /// <param name="StopAfter">The phase to stop at the end of (<see cref="PhaseReachedStop"/>): how one phase is run alone. The phases before it are replayed from the answers kept, and ask what they lack.</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null, PassProgress? Progress = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -141,6 +142,7 @@ public static class ColdChain
         guard?.Check("the families");
         PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
+        input.Progress?.Begin("families", "question");
         if (answered.Windows is null)
         {
             families = RecordedFamilies.Read(record.Families).ToList();
@@ -148,7 +150,7 @@ public static class ColdChain
         }
         else
         {
-            var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => guard?.Check($"the families, at most {most} questions"));
+            var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => { guard?.Check($"the families, at most {most} questions"); input.Progress?.SetTotal(most); });
             families = found.Families.ToList();
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
@@ -158,11 +160,13 @@ public static class ColdChain
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
+        input.Progress?.Begin("filter", "place", toRoute.Count);
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage));
         guard?.Check("the shown form");
+        input.Progress?.Begin("formatting", "unit", kept.Kept.Count);
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
@@ -175,6 +179,7 @@ public static class ColdChain
         steps.Add($"tokens: {tokens.Tokens.Count}; variables the player fills: {variables.Declared.Count}; markup of the code: {markup.Count}");
 
         answered.TokensFound?.Invoke(LineQuestion.Ordered(tokens.Tokens));
+        input.Progress?.Begin("placeholders", "unit", shaped.Units.Count);
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
@@ -192,6 +197,8 @@ public static class ColdChain
 
         if (answered.Main is { } main)
         {
+            var derivedKeys = DerivedLines.Of(extracted.Keys);
+            input.Progress?.Begin("translation", "text", extracted.Keys.Count(k => !derivedKeys.IsDerived(k)));
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
             var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax);
             foreach (var (k, v) in pass.Lines) answers[k] = v;

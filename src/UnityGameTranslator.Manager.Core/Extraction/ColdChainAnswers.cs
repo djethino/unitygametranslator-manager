@@ -248,7 +248,8 @@ public sealed class ColdChainAnswers
     /// <param name="askFamilies">Whether the families are asked too; false reads them from the record's file (a bench that has no model for them).</param>
     /// <param name="mainPass">Whether the translation is asked as the prototype's main pass does (the terms, then each text with its notes, the derived ones following) rather than read as final lines.</param>
     /// <param name="tokensFound">Told the game's tokens once the chain has found them, before any text is asked (a real model's door protects them as slots).</param>
-    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true, bool mainPass = false, Action<IReadOnlyList<string>>? tokensFound = null, Action<TermSyntax>? syntaxFound = null)
+    /// <param name="progress">Told each question as it is done (asked or read from the ledger): how the screen says question N of M.</param>
+    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true, bool mainPass = false, Action<IReadOnlyList<string>>? tokensFound = null, Action<TermSyntax>? syntaxFound = null, PassProgress? progress = null)
     {
         var self = new ColdChainAnswers();
         PassAsker Of(string step)
@@ -267,7 +268,7 @@ public sealed class ColdChainAnswers
         if (mainPass)
             main = new MainPassSource(
                 line => Of("translation").Peek(line),
-                (line, note) => Word("translation", LineQuestion.Key(line, note)),
+                (line, note) => { try { return Word("translation", LineQuestion.Key(line, note)); } finally { progress?.Tick(); } },
                 // a term kept from an earlier pass is not asked again, whatever its note said then: the note carries the names' earlier translations, which change
                 (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)),
                 (name, line) => Word("translation", LineQuestion.RepassKey(name, line)),
@@ -283,14 +284,15 @@ public sealed class ColdChainAnswers
             Main = main,
             TokensFound = tokensFound,
             SyntaxFound = syntaxFound,
-            Windows = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
+            Windows = askFamilies ? new CountedAnswers<string>(new AskedAnswers(Of("hypotheses")), progress) : null,
             WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses-merge")) : null,
-            CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses-code")) : null,
-            Routing = new AskedRoutes(Of("routing")),
-            Selection = new AskedAnswers(Of("selection")),
-            Shaping = new AskedAnswers(Of("shaping")),
+            CodeHolds = askFamilies ? new CountedAnswers<bool>(new AskedFlags(Of("hypotheses-code")), progress) : null,
+            Routing = new CountedAnswers<IReadOnlyList<string>>(new AskedRoutes(Of("routing")), progress),
+            // the selection counts containers, not places: its count begins again when its first question is asked
+            Selection = new CountedAnswers<string>(new AskedAnswers(Of("selection")), progress, () => progress?.Unit("container")),
+            Shaping = new CountedAnswers<string>(new AskedAnswers(Of("shaping")), progress),
             ShapingTransforms = new AskedAnswers(Of("shaping-transforms")),
-            Holes = new AskedAnswers(Of("holes")),
+            Holes = new CountedAnswers<string>(new AskedAnswers(Of("holes")), progress),
             Translation = key => Word("translation", key),
             Glossary = id => Word("glossary", id),
         };

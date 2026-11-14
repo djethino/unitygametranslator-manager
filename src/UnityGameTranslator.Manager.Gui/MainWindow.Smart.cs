@@ -47,6 +47,12 @@ public partial class MainWindow
         public string Progress = "";
         public SmartPassOutcome? Outcome;
 
+        /// <summary>Where the pass is inside a phase (question N of M), and what the page showing it does with each change; coalesced like <see cref="Show"/>.</summary>
+        public PassProgress Pass = new();
+        public ProgressSnapshot? Snap;
+        public Action<ProgressSnapshot>? ShowSnap;
+        public bool SnapPosted;
+
         /// <summary>Writes the progress on the line of the page showing it; coalesced, so a thousand questions are not a thousand redraws.</summary>
         public Action<string>? Show;
         public bool Posted;
@@ -118,15 +124,66 @@ public partial class MainWindow
         foreach (var line in SmartPassPlan.NotDoneYet) notYet.Children.Add(Note(line));
         yield return Card("Not done yet", "A pass today gives a first translation, not a finished one.", notYet);
 
+        // what is set once, then the act, then its result, then the detail: the order it is done in
         yield return Card("Languages", null, LanguagesBlock(report, held));
-        yield return Card("Steps", null, StepsBlock(state));
         yield return Card("AI", null, SmartAiBlock(report, decided, held));
 
         yield return Card("Start", null, StartBlock(report, decided, held, state, run, folder));
 
         if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
 
-        yield return Card(AnswersBlock(report, state, folder, running));
+        yield return StepsExpander(report, state, folder, running);
+    }
+
+    /// <summary>
+    /// The detail by step, folded at the bottom like the other tabs fold theirs: whoever wants Start does not read it, whoever wants to look at a step opens it. Its title says where the steps
+    /// stand, and it opens by itself when one failed: a failure is not left in a folded block.
+    /// </summary>
+    private Control StepsExpander(GameReport report, SmartGameState state, string folder, bool running)
+    {
+        var phases = PhaseStates.Of(folder);
+        int done = phases.Count(p => p.State == PhaseState.Done);
+        var failed = phases.FirstOrDefault(p => p.State == PhaseState.Failed);
+        string summary = failed is not null ? $"Steps — {failed.Phase.Label} failed"
+            : done == phases.Count ? "Steps — all done"
+            : $"Steps — {done} of {phases.Count} done · next: {phases.First(p => p.State != PhaseState.Done).Phase.Label}";
+
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(StepsBlock(state));
+        content.Children.Add(AnswersBlock(report, state, folder, running));
+        var expander = Remembering(new Expander
+        {
+            Header = new TextBlock { Text = summary, FontSize = 12, Foreground = Brush("TextSecondary") },
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Avalonia.Thickness(0, 8, 0, 0),
+        }, "smart-steps");
+        if (failed is not null) expander.IsExpanded = true;
+        return expander;
+    }
+
+    /// <summary>
+    /// The steps in the order they run, on one line, each as it stands: done, the one in hand in bold, not run yet muted, out of date or failed in the warning colour with the word. The short form of
+    /// the detail below, and the only one in view while a pass runs.
+    /// </summary>
+    private void FillTrail(TextBlock trail, IReadOnlyList<PhaseStatus> phases, string? current)
+    {
+        trail.Inlines?.Clear();
+        int at = current is null ? -1 : PassPhases.IndexOf(current);
+        for (int i = 0; i < phases.Count; i++)
+        {
+            var p = phases[i];
+            bool now = i == at;
+            PhaseState state = at >= 0 && i < at ? PhaseState.Done : p.State;
+            string text = p.Phase.Label + (!now && state == PhaseState.OutOfDate ? " (out of date)" : !now && state == PhaseState.Failed ? " (failed)" : "");
+            var run = new Avalonia.Controls.Documents.Run(text)
+            {
+                FontWeight = now ? Avalonia.Media.FontWeight.Bold : Avalonia.Media.FontWeight.Normal,
+                Foreground = Brush(now ? "TextPrimary" : state switch { PhaseState.Done => "TextPrimary", PhaseState.NotRun => "TextMuted", _ => "StatusWarning" }),
+            };
+            if (i > 0) trail.Inlines?.Add(new Avalonia.Controls.Documents.Run("  ›  ") { Foreground = Brush("TextMuted") });
+            trail.Inlines?.Add(run);
+        }
     }
 
     // ── Languages ────────────────────────────────────────────────────────────────────────────
@@ -319,6 +376,7 @@ public partial class MainWindow
         var refusals = SmartPassPlan.Refusals(inputs);
         bool running = run is { Running: true };
         var panel = new StackPanel { Spacing = 10 };
+        var phases = PhaseStates.Of(folder);
 
         panel.Children.Add(Note("Memory: " + SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory)));
 
@@ -358,15 +416,47 @@ public partial class MainWindow
 
         if (running)
         {
-            var progress = new TextBlock { Text = run!.Progress.Length > 0 ? run.Progress : "Starting…", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") };
+            // the step in hand, question N of M, a bar, and at most how long is left at the pace measured in this run (nothing when nothing has been measured, or the total is not known)
+            var trail = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            var where = new TextBlock { FontSize = 12, Foreground = Brush("TextPrimary") };
+            var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsIndeterminate = true };
+            var left = new TextBlock { FontSize = 12, Foreground = Brush("TextMuted") };
+            void Show(ProgressSnapshot snap)
+            {
+                FillTrail(trail, phases, snap.Phase);
+                var label = snap.Phase is null ? null : PassPhases.Of(snap.Phase)?.Label;
+                where.Text = label is null ? "" : $"{label}: {snap.Words}";
+                bar.IsIndeterminate = snap.Total is null;
+                if (snap.Total is { } total && total > 0) bar.Value = Math.Min(1.0, (double)snap.Done / total);
+                left.Text = snap.LeftWords ?? "";
+                left.IsVisible = snap.LeftWords is not null;
+            }
+
+            run!.ShowSnap = Show;
+            Show(run.Snap ?? new ProgressSnapshot(null, "", 0, null, null));
+            var progress = new TextBlock { Text = run.Progress.Length > 0 ? run.Progress : "Starting…", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted") };
             run.Show = text => progress.Text = text;
             var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Left };
             stop.Click += (_, _) => { stop.IsEnabled = false; progress.Text = "Stopping…"; run.Stop.Cancel(); };
-            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SpinningGear(string.Empty, size: 18), progress } });
+            panel.Children.Add(trail);
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SpinningGear(string.Empty, size: 18), where } });
+            panel.Children.Add(bar);
+            panel.Children.Add(left);
+            panel.Children.Add(progress);
             panel.Children.Add(stop);
+        }
+        else if (run?.Outcome is null && phases.Any(p => p.State != PhaseState.NotRun))
+        {
+            // a pass that is not running and has left something: where the steps stand, in order
+            var idle = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            FillTrail(idle, phases, null);
+            panel.Children.Add(idle);
         }
         else if (run?.Outcome is { } outcome)
         {
+            var finished = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            FillTrail(finished, PhaseStates.Of(folder), null);
+            panel.Children.Add(finished);
             if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
             else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));
             foreach (var (step, asked, reused, unanswered) in outcome.Asked)
@@ -389,7 +479,14 @@ public partial class MainWindow
         RedrawSmart(report);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
-            inputs.Server, inputs.ChoiceOf, () => _running.Paths);
+            inputs.Server, inputs.ChoiceOf, () => _running.Paths, Progress: run.Pass);
+        run.Pass.Changed = snap =>
+        {
+            run.Snap = snap;
+            if (run.SnapPosted) return;
+            run.SnapPosted = true;
+            Dispatcher.UIThread.Post(() => { run.SnapPosted = false; if (run.Snap is { } latest) run.ShowSnap?.Invoke(latest); }, DispatcherPriority.Background);
+        };
 
         SmartPassOutcome outcome;
         try
@@ -411,6 +508,7 @@ public partial class MainWindow
         finally
         {
             run.Running = false;
+            run.Pass.Changed = null;
         }
 
         run.Outcome = outcome;

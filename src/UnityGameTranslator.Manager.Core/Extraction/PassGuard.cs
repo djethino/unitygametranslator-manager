@@ -137,6 +137,9 @@ public sealed class PassAsker
     private readonly Func<string, string> _ask;
     private readonly Dictionary<string, string> _held = new(StringComparer.Ordinal);
 
+    /// <summary>Told how long each request that really goes to the model takes: the pace the screen's time left is measured from.</summary>
+    public PassProgress? Progress { get; init; }
+
     /// <param name="rule">The fingerprint of the step's instruction (<see cref="QuestionLedger.RuleOf"/>).</param>
     /// <param name="pass">The pass's number: a pass picked up again keeps it.</param>
     /// <param name="ask">What really asks the model: the question to its answer.</param>
@@ -170,7 +173,9 @@ public sealed class PassAsker
         string q = RecordedAnswers<string>.WithLfLineEnds(question);
         if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
         _guard?.Check(_step);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         answer = _ask(q);
+        Progress?.Sent(clock.Elapsed);
         _ledger.Append(new LedgerEntry(_step, _pass, _model, _effort, _rule, q, answer));
         _held[q] = answer;
         Asked++;

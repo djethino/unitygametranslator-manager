@@ -158,6 +158,7 @@ internal static class Program
         Run("SourceLeftChecks.Reading", SourceLeftChecks.Reading);
         Run("FinalMarkChecks.Marking", FinalMarkChecks.Marking);
         Run("SmartPassChecks.Planning", SmartPassChecks.Planning);
+        Run("SmartPassChecks.Languages", SmartPassChecks.Languages);
         Run("SmartPassChecks.Running", SmartPassChecks.Running);
         Run("SmartPassChecks.NoRealServer", SmartPassChecks.NoRealServer);
         Run("SmartScreenChecks.Reading", SmartScreenChecks.Reading);

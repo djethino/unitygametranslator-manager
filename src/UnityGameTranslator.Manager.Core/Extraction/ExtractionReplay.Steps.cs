@@ -34,7 +34,7 @@ public static partial class ExtractionReplay
     /// shown to the model, which selects the texts; replayed from the recorded answers, by the exact question.
     /// </summary>
     public static SelectionReplay Select(IReadOnlyList<RecordedFamily> families, IReadOnlyList<GameUnit> allUnits, ISet<string> refused, AssetFields assets,
-                                         SceneObjects? world, string sourceLanguage, int contextTokens, RecordedAnswers<string> record)
+                                         SceneObjects? world, string sourceLanguage, int contextTokens, IAnswers<string> record)
     {
         var byContainer = allUnits.GroupBy(u => GameUnits.Container(u.Id)).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var parts = new List<GameUnit>();
@@ -79,7 +79,7 @@ public static partial class ExtractionReplay
     /// selection, whose parts are routed in their turn and replace it.
     /// </summary>
     public static KeptReplay Kept(IReadOnlyList<GameUnit> allUnits, IReadOnlyList<RecordedFamily> families, AssetFields assets, SceneObjects? world, string sourceLanguage,
-                                  int contextTokens, RecordedAnswers<IReadOnlyList<string>> routes, RecordedAnswers<string> selections)
+                                  int contextTokens, IAnswers<IReadOnlyList<string>> routes, IAnswers<string> selections)
     {
         var toRoute = ToRoute(allUnits, families);
         var routed = Route(toRoute, allUnits, world, sourceLanguage, routes);
@@ -106,7 +106,7 @@ public static partial class ExtractionReplay
     /// Every kept unit as the player sees it: the stored form stays, and a shown form is ADDED beside it when the model's recorded
     /// transforms run and write nothing the game does not store. A text whose escapes are written out is also kept decoded.
     /// </summary>
-    public static ShapingReplay Shape(IReadOnlyList<GameUnit> kept, RecordedAnswers<string> record)
+    public static ShapingReplay Shape(IReadOnlyList<GameUnit> kept, IAnswers<string> record)
     {
         var result = new List<GameUnit>();
         var missing = new List<QuestionNotRecorded>();
@@ -115,10 +115,8 @@ public static partial class ExtractionReplay
 
         string? Reply(string question)
         {
-            if (record.TryGet(question, out var reply)) return reply;
-            try { record.Get(question); }
-            catch (QuestionNotRecorded ex) { missing.Add(ex); }
-            return null;
+            try { return record.Get(question); }
+            catch (QuestionNotRecorded ex) { missing.Add(ex); return null; }
         }
         static bool Yes(string? reply)
         {
@@ -183,7 +181,7 @@ public static partial class ExtractionReplay
     /// For each unit, the pieces the game fills with a number (the model's recorded answer), checked here and replaced. The
     /// game's tokens are an INPUT: what the code replaces with a name is no number.
     /// </summary>
-    public static HolesReplay Holes(IReadOnlyList<GameUnit> shown, IReadOnlyList<string> gameTokens, RecordedAnswers<string> record)
+    public static HolesReplay Holes(IReadOnlyList<GameUnit> shown, IReadOnlyList<string> gameTokens, IAnswers<string> record)
     {
         var result = new List<GameUnit>();
         var missing = new List<QuestionNotRecorded>();
@@ -192,10 +190,11 @@ public static partial class ExtractionReplay
         foreach (var u in shown)
         {
             string question = HolesQuestion.Of(u);
-            if (!record.TryGet(question, out var reply))
+            string reply;
+            try { reply = record.Get(question); }
+            catch (QuestionNotRecorded ex)
             {
-                try { record.Get(question); }
-                catch (QuestionNotRecorded ex) { missing.Add(ex); }
+                missing.Add(ex);
                 result.Add(u);
                 continue;
             }

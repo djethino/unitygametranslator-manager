@@ -144,6 +144,7 @@ internal static class Program
         PassGuardChecks.Owing();
         PassGuardChecks.Announcing();
         PassAskerChecks.Resuming();
+        ColdChainAnswersChecks.Asking();
         SmartActionCasesChecks.Cases();
         StructuredAskChecks.Asking();
         SmartActionRunnerChecks.Running();

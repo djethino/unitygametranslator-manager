@@ -86,7 +86,7 @@ public static partial class ExtractionReplay
     /// answered by the majority of the answers recorded for it.
     /// </summary>
     public static RoutingReplay Route(IReadOnlyList<GameUnit> toRoute, IReadOnlyList<GameUnit> allUnits, SceneObjects? world, string sourceLanguage,
-                                      RecordedAnswers<IReadOnlyList<string>> record, int stopAfter = int.MaxValue)
+                                      IAnswers<IReadOnlyList<string>> record, int stopAfter = int.MaxValue)
     {
         var byVersion = RoutingQuestion.VersionsIndex(allUnits);
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);

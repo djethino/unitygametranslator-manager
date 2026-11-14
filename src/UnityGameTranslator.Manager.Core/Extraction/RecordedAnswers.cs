@@ -63,6 +63,17 @@ public sealed class QuestionNotRecorded : Exception
 }
 
 /// <summary>
+/// WHERE A STEP GETS THE ANSWER to a question: from a record (<see cref="RecordedAnswers{T}"/>) or from the one door a real pass asks through
+/// (<see cref="PassAsker"/>, via <see cref="AskedAnswers"/>). A step reads this and never knows which: that is what lets the same step be
+/// replayed from a record and run for real.
+/// </summary>
+public interface IAnswers<T>
+{
+    /// <summary>The answer to a question, or <see cref="QuestionNotRecorded"/> when nobody can give it (nothing is asked beyond that).</summary>
+    T Get(string question);
+}
+
+/// <summary>
 /// The answers a model gave to questions, kept by the exact text of the question and read WITHOUT being changed: the
 /// files the prototype wrote (`*.byquestion.json`). Replaying a step is asking this store instead of the model; a question
 /// it does not hold stops the replay (<see cref="QuestionNotRecorded"/>), it is never asked.
@@ -70,7 +81,7 @@ public sealed class QuestionNotRecorded : Exception
 /// A question is compared with its line ends as LF: the prototype wrote some with the system's (CRLF on Windows), and a
 /// question is written with LF here, the same on every system.
 /// </summary>
-public sealed class RecordedAnswers<T>
+public sealed class RecordedAnswers<T> : IAnswers<T>
 {
     private readonly Dictionary<string, T> _answers = new(StringComparer.Ordinal);
     private readonly string[] _sorted;

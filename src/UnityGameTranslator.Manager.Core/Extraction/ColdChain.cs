@@ -27,6 +27,9 @@ public sealed class PrototypeRecord
     /// <summary>The glossary kept beside it: a term in lower case to its word.</summary>
     public string Glossary => Path.Combine(Folder, "translations-cold.json.glossary.json");
 
+    /// <summary>The family records alone: all a chain run through a model's door (<see cref="ColdChainAnswers.Asked"/>) still reads from files.</summary>
+    public IReadOnlyList<string> MissingFamilies() => new[] { Families }.Where(f => !File.Exists(f)).ToList();
+
     /// <summary>The records a chain cannot start without, those of them that are not there.</summary>
     public IReadOnlyList<string> Missing() => new[] { Families, Routing, Selection, Shaping, Holes, Translations }.Where(f => !File.Exists(f)).ToList();
 }
@@ -34,7 +37,7 @@ public sealed class PrototypeRecord
 /// <summary>What the cold chain was given: the game, where its answers are, who the file is for.</summary>
 /// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -59,7 +62,9 @@ public static class ColdChain
         guard?.Check("the start");
         var steps = new List<string>();
         var record = input.Record;
-        if (record.Missing() is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
+        // ⚠ Answers from a record by default; given, they come from where the caller says (the one door a pass asks through) and only the families are read from files.
+        var answered = input.Answers ?? ColdChainAnswers.Recorded(record);
+        if ((input.Answers is null ? record.Missing() : record.MissingFamilies()) is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
         string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
             ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
 
@@ -72,13 +77,13 @@ public static class ColdChain
         var families = RecordedFamilies.Read(record.Families).ToList();
         if (File.Exists(record.FamiliesAdded)) families.AddRange(RecordedFamilies.Read(record.FamiliesAdded));
         var toRoute = ExtractionReplay.ToRoute(units, families);
-        var routeRecord = RecordedAnswers.ReadAnswers(record.Routing);
+        var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
-        var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, input.ContextTokens, routeRecord, RecordedAnswers.ReadReplies(record.Selection));
+        var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, input.ContextTokens, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         guard?.Check("the shown form");
-        var shaped = ExtractionReplay.Shape(kept.Kept, RecordedAnswers.ReadReplies(record.Shaping));
+        var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
         guard?.Check("the game's code");
@@ -88,16 +93,18 @@ public static class ColdChain
         var markup = GameTokens.MarkupReplacements(facts, shaped.Units, tokens.Tokens);
         steps.Add($"tokens: {tokens.Tokens.Count}; variables the player fills: {variables.Declared.Count}; markup of the code: {markup.Count}");
 
-        var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, RecordedAnswers.ReadReplies(record.Holes));
+        var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
         guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
 
-        var answers = RecordedAnswers.ReadFinalLines(record.Translations);
-        var keptGlossary = File.Exists(record.Glossary) ? RecordedAnswers.ReadGlossary(record.Glossary) : new Dictionary<string, string>();
-        var glossary = GameGlossary.Of(extracted.Keys, keptGlossary);
+        var answers = new Dictionary<string, string>(StringComparer.Ordinal);
+        // the texts, then the templates of whole lines (a template of lists has no line, so no question)
+        foreach (var key in extracted.Keys.Concat(extracted.Recipes.Templates.Where(t => t.Line).Select(t => t.Key)))
+            if (!answers.ContainsKey(key) && answered.Translation(key) is { } translation) answers[key] = translation;
+        var glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary) : GameGlossary.Of(extracted.Keys, answered.Glossary);
         steps.Add($"glossary: {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
 
         var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);

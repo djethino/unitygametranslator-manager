@@ -1,0 +1,194 @@
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>A step reading its answers from the one door a real pass asks through (<see cref="PassAsker"/>): a question already answered is read from the ledger, any other is asked.</summary>
+public sealed class AskedAnswers : IAnswers<string>
+{
+    private readonly PassAsker _asker;
+
+    public AskedAnswers(PassAsker asker) { _asker = asker; }
+
+    public string Get(string question) => _asker.Ask(question);
+}
+
+/// <summary>
+/// The routing question's several draws, asked through the same door. The ledger holds ONE answer per question text, so each draw is a
+/// question of its own — the text, a mark, the number of the draw. Two draws are asked; a third only when the first two differ (what
+/// <see cref="RoutingAnswer.Of"/> reads), so a question the model answers the same twice costs two requests.
+/// </summary>
+public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
+{
+    /// <summary>What separates a question from the number of its draw: a line end and a control character no question holds.</summary>
+    public static readonly string DrawMark = "\n" + (char)0x1F + "draw ";
+
+    private readonly PassAsker _asker;
+
+    public AskedRoutes(PassAsker asker) { _asker = asker; }
+
+    public static string Draw(string question, int number) => question + DrawMark + number;
+
+    /// <summary>Splits a question as the ledger holds it into the question and the number of its draw; false when it is no draw.</summary>
+    public static bool IsDraw(string asked, out string question, out int number)
+    {
+        int at = asked.LastIndexOf(DrawMark, StringComparison.Ordinal);
+        question = asked;
+        number = 0;
+        if (at < 0 || !int.TryParse(asked.AsSpan(at + DrawMark.Length), out number)) return false;
+        question = asked.Substring(0, at);
+        return true;
+    }
+
+    public IReadOnlyList<string> Get(string question)
+    {
+        var answers = new List<string> { _asker.Ask(Draw(question, 1)), _asker.Ask(Draw(question, 2)) };
+        if (answers[0] != answers[1]) answers.Add(_asker.Ask(Draw(question, 3)));
+        return answers;
+    }
+}
+
+/// <summary>
+/// WHAT A MODEL STAND-IN ANSWERS FROM THE RECORD of the prototype, by the exact text of the question: the model of a pass that must not
+/// reach a real one. A question the record does not hold is not answered, it raises <see cref="QuestionNotRecorded"/> (with the nearest
+/// recorded one), and the pass says so at that step.
+///
+/// ⚠ What it can NOT stand for: the translation and the glossary are kept only as their FINAL answer per key (after the prototype's
+/// passes of capitals, final marks and lexicon), so the question here is the key, not the real prompt, and the passes after the first
+/// are never exercised.
+/// </summary>
+public sealed class PrototypeModel
+{
+    private readonly RecordedAnswers<IReadOnlyList<string>> _routing;
+    private readonly RecordedAnswers<string> _selection, _shaping, _holes;
+    private readonly Dictionary<string, string> _lines, _glossary;
+    private readonly string _folder;
+
+    public PrototypeModel(PrototypeRecord record)
+    {
+        _folder = record.Folder;
+        _routing = RecordedAnswers.ReadAnswers(record.Routing);
+        _selection = RecordedAnswers.ReadReplies(record.Selection);
+        _shaping = RecordedAnswers.ReadReplies(record.Shaping);
+        _holes = RecordedAnswers.ReadReplies(record.Holes);
+        _lines = RecordedAnswers.ReadFinalLines(record.Translations);
+        _glossary = File.Exists(record.Glossary) ? RecordedAnswers.ReadGlossary(record.Glossary) : new Dictionary<string, string>();
+    }
+
+    /// <summary>The answer to a question of a step ("routing", "selection", "shaping", "holes", "translation", "glossary").</summary>
+    public string Answer(string step, string question)
+    {
+        switch (step)
+        {
+            case "routing":
+                if (!AskedRoutes.IsDraw(question, out var asked, out int draw)) throw new InvalidOperationException("a routing question is asked by draws");
+                var recorded = _routing.Get(asked);
+                if (draw - 1 < recorded.Count) return recorded[draw - 1];
+                throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {recorded.Count} answers, draw {draw} was asked");
+            case "selection": return _selection.Get(question);
+            case "shaping": return _shaping.Get(question);
+            case "holes": return _holes.Get(question);
+            case "translation": return Keyed(_lines, question, "translations-cold.json");
+            case "glossary": return Keyed(_glossary, question, "the glossary kept beside it");
+            default: throw new ArgumentException("no such step: " + step);
+        }
+    }
+
+    private static string Keyed(Dictionary<string, string> held, string key, string source) =>
+        held.TryGetValue(key, out var word) ? word : throw new QuestionNotRecorded(key, source, null, 0, "");
+}
+
+/// <summary>
+/// WHERE EACH STEP OF THE COLD CHAIN GETS ITS ANSWERS: the record of the prototype (<see cref="Recorded"/>) or the one door a real pass
+/// asks through (<see cref="Asked"/>) — the chain reads the same members either way.
+///
+/// 🔴 A question nobody can answer (<see cref="QuestionNotRecorded"/>) leaves the unit, the line or the term without its answer and is
+/// COUNTED (<see cref="Unanswered"/>); nothing stands in for it.
+/// </summary>
+public sealed class ColdChainAnswers
+{
+    private readonly Dictionary<string, PassAsker> _askers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _unanswered = new(StringComparer.Ordinal);
+
+    public IAnswers<IReadOnlyList<string>> Routing { get; private init; } = null!;
+    public IAnswers<string> Selection { get; private init; } = null!;
+    public IAnswers<string> Shaping { get; private init; } = null!;
+    public IAnswers<string> Holes { get; private init; } = null!;
+
+    /// <summary>The translation of a text (its key), or null when there is none yet.</summary>
+    public Func<string, string?> Translation { get; private init; } = null!;
+
+    /// <summary>The word of a term (in lower case), or null when there is none yet.</summary>
+    public Func<string, string?> Glossary { get; private init; } = null!;
+
+    /// <summary>The glossary as a record keeps it, when it does: a pass has no such list.</summary>
+    public IReadOnlyDictionary<string, string>? GlossaryKept { get; private init; }
+
+    /// <summary>The questions each step asked of the model and read from the ledger, in the order the steps first asked; empty for a record.</summary>
+    public IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Counts() =>
+        _askers.Select(p => (p.Key, p.Value.Asked, p.Value.Reused, _unanswered.GetValueOrDefault(p.Key))).ToList();
+
+    /// <summary>The questions of a step nobody could answer.</summary>
+    public int Unanswered(string step) => _unanswered.GetValueOrDefault(step);
+
+    /// <summary>The chain as it has always run: every answer read from the record's files.</summary>
+    public static ColdChainAnswers Recorded(PrototypeRecord record)
+    {
+        var lines = RecordedAnswers.ReadFinalLines(record.Translations);
+        var kept = File.Exists(record.Glossary) ? RecordedAnswers.ReadGlossary(record.Glossary) : new Dictionary<string, string>();
+        return new ColdChainAnswers
+        {
+            Routing = RecordedAnswers.ReadAnswers(record.Routing),
+            Selection = RecordedAnswers.ReadReplies(record.Selection),
+            Shaping = RecordedAnswers.ReadReplies(record.Shaping),
+            Holes = RecordedAnswers.ReadReplies(record.Holes),
+            Translation = key => lines.TryGetValue(key, out var v) ? v : null,
+            Glossary = id => kept.TryGetValue(id, out var v) ? v : null,
+            GlossaryKept = kept,
+        };
+    }
+
+    /// <summary>
+    /// The chain as a pass runs it: every question goes through the <see cref="PassAsker"/> of its step (the ledger first, then the guard, then
+    /// the model).
+    /// </summary>
+    /// <param name="asker">Gives the asker of a step — "routing", "selection", "shaping", "holes", "translation", "glossary" — once; the pass keeps it.</param>
+    public static ColdChainAnswers Asked(Func<string, PassAsker> asker)
+    {
+        var self = new ColdChainAnswers();
+        PassAsker Of(string step)
+        {
+            if (!self._askers.TryGetValue(step, out var a)) self._askers[step] = a = asker(step);
+            return a;
+        }
+
+        string? Word(string step, string question)
+        {
+            try { return Of(step).Ask(question); }
+            catch (QuestionNotRecorded) when (self.CountUnanswered(step)) { return null; }
+        }
+
+        return new ColdChainAnswers(self)
+        {
+            Routing = new AskedRoutes(Of("routing")),
+            Selection = new AskedAnswers(Of("selection")),
+            Shaping = new AskedAnswers(Of("shaping")),
+            Holes = new AskedAnswers(Of("holes")),
+            Translation = key => Word("translation", key),
+            Glossary = id => Word("glossary", id),
+        };
+    }
+
+    /// <summary>Counts a question nobody could answer — the count IS how it is said (<see cref="Counts"/>), one per question — and says the case is recognised.</summary>
+    private bool CountUnanswered(string step)
+    {
+        _unanswered[step] = _unanswered.GetValueOrDefault(step) + 1;
+        return true;
+    }
+
+    private ColdChainAnswers() { }
+
+    /// <summary>A bundle that shares the counters of the one that builds it, so the asked ones are counted where the pass reads them.</summary>
+    private ColdChainAnswers(ColdChainAnswers counters)
+    {
+        _askers = counters._askers;
+        _unanswered = counters._unanswered;
+    }
+}

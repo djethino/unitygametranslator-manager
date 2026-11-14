@@ -70,7 +70,17 @@ public static class GameGlossary
 
     /// <param name="keys">The extracted texts.</param>
     /// <param name="kept">The kept glossary: a term in lower case to its word in the target language.</param>
-    public static GlossaryReading Of(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> kept)
+    public static GlossaryReading Of(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> kept) =>
+        Build(keys, id => kept.TryGetValue(id, out var word) ? word : null, kept.Keys);
+
+    /// <summary>
+    /// The same reading, the word of each term asked of <paramref name="wordOf"/> (the one door a real pass asks through): null is « no
+    /// word yet ». Nothing is said of the words that no text writes (<see cref="GlossaryReading.NotWritten"/> stays empty): nobody holds a
+    /// list of words to compare with.
+    /// </summary>
+    public static GlossaryReading Of(IReadOnlyList<string> keys, Func<string, string?> wordOf) => Build(keys, wordOf, null);
+
+    private static GlossaryReading Build(IReadOnlyList<string> keys, Func<string, string?> wordOf, IEnumerable<string>? keptIds)
     {
         var spellings = new Dictionary<string, int>(StringComparer.Ordinal);
         var kinds = new Dictionary<string, TermKind>(StringComparer.Ordinal);
@@ -98,11 +108,11 @@ public static class GameGlossary
         var notKept = new List<string>();
         foreach (var id in holders.OrderBy(i => i, StringComparer.Ordinal))
         {
-            if (!kept.TryGetValue(id, out var word)) { notKept.Add(id); continue; }
+            if (wordOf(id) is not { } word) { notKept.Add(id); continue; }
             var spelling = spellings.Where(p => p.Key.ToLowerInvariant() == id).OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).First();
             terms.Add(new GlossaryTerm(spelling.Key, word, kinds[id], spelling.Value));
         }
-        var notWritten = kept.Keys.Where(id => !holders.Contains(id)).OrderBy(i => i, StringComparer.Ordinal).ToList();
+        var notWritten = keptIds is null ? new List<string>() : keptIds.Where(id => !holders.Contains(id)).OrderBy(i => i, StringComparer.Ordinal).ToList();
         return new GlossaryReading(terms, notWritten, notKept);
     }
 }

@@ -12,7 +12,7 @@ public sealed record ColdFileHeader(string GameName, string? SteamId, string Sou
 /// `Field` and `Row` are provenance — where the extraction found it, and which lists are the columns of one table row — tolerated by the
 /// schema and read by nobody once the extraction is done.
 /// </summary>
-public sealed record ColdList(IReadOnlyList<string> Values, string? Join = null, string? Field = null, string? Row = null);
+public sealed record ColdList(IReadOnlyList<string> Values, string? Join = null, string? Field = null, string? Row = null, string? JoinCase = null);
 
 /// <summary>Why a line is not in the file, and which line it is.</summary>
 public sealed record ColdFileSkip(string Key, string Why);
@@ -178,6 +178,7 @@ public static class ColdFile
             {
                 sb.Append("      ").Append(Q(name)).Append(": {\n        \"values\": ").Append(Strings(list.Values, 8));
                 if (list.Join != null) sb.Append(",\n        \"join\": ").Append(Q(list.Join));
+                if (list.JoinCase != null) sb.Append(",\n        \"join_case\": ").Append(Q(list.JoinCase));
                 if (list.Field != null) sb.Append(",\n        \"field\": ").Append(Q(list.Field));
                 if (list.Row != null) sb.Append(",\n        \"row\": ").Append(Q(list.Row));
                 sb.Append("\n      }").Append(++n < lists.Count ? ",\n" : "\n");

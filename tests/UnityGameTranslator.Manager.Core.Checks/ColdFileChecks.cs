@@ -97,6 +97,32 @@ internal static class ColdFileChecks
             new Dictionary<string, ColdList>(), Array.Empty<string>(), Array.Empty<PlayerVariable>(), new List<ColdFileSkip>(), new List<string>());
         Program.Check(badUse.Lines.Count == 0 && badUse.Skipped.Any(x => x.Why.StartsWith("use-form-missing", StringComparison.Ordinal)), "a `use` that names a form the line does not hold is refused by the socle", string.Join(" | ", badUse.Skipped.Select(x => x.Why)));
 
+        // two lists of one template that want two forms: `T` for the first, `T:LIST` for the other; the case rule of the join
+        var perList = new UnityGameTranslator.Common.TranslationLine("maître", "A")
+        {
+            Forms = new[] { new KeyValuePair<string, string>("f1", "des maîtres") },
+            Use = new[]
+            {
+                new KeyValuePair<string, UnityGameTranslator.Common.LineUse>(tid, new UnityGameTranslator.Common.LineUse { Form = "f1" }),
+                new KeyValuePair<string, UnityGameTranslator.Common.LineUse>(UnityGameTranslator.Common.TemplateUses.Key(tid, "Garments"), new UnityGameTranslator.Common.LineUse { Form = "0" }),
+            },
+        };
+        var tpl = new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("[!L*Ranks] [!L*Garments=Ranks]", new UnityGameTranslator.Common.TranslationLine("[!L*Ranks] [!L*Garments=Ranks]", "A") { Oracle = "accepted" });
+        var twoLists = ColdFile.Compose(Header, new[] { new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("master", perList), tpl },
+            new Dictionary<string, ColdList> { ["Ranks"] = new ColdList(new[] { "master" }, " ", null, null, UnityGameTranslator.Common.ListJoin.LowerFirst), ["Garments"] = new ColdList(new[] { "robe" }) },
+            Array.Empty<string>(), Array.Empty<PlayerVariable>(), new List<ColdFileSkip>(), new List<string>());
+        using var tldoc = JsonDocument.Parse(twoLists.Json);
+        var tlUse = tldoc.RootElement.GetProperty("master").GetProperty("use");
+        Program.Check(twoLists.Skipped.Count == 0 && tlUse.GetProperty(tid).GetString() == "f1" && tlUse.GetProperty(tid + ":Garments").GetString() == "0",
+            "an entry that two lists of one template read in two forms keeps `T` and `T:LIST`", twoLists.Json + " | " + string.Join(" | ", twoLists.Skipped.Select(x => x.Why)));
+        Program.Check(tldoc.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("Ranks").GetProperty("join_case").GetString() == "lower-first"
+                      && !tldoc.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("Garments").TryGetProperty("join_case", out _),
+            "a list's case rule of the join is written when there is one, and only then", tldoc.RootElement.GetProperty("_lists").ToString());
+        var noList = ColdFile.Compose(Header, new[] { new KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>("master", new UnityGameTranslator.Common.TranslationLine("maître", "A")
+            { Forms = perList.Forms, Use = new[] { new KeyValuePair<string, UnityGameTranslator.Common.LineUse>(UnityGameTranslator.Common.TemplateUses.Key(tid, "Nowhere"), new UnityGameTranslator.Common.LineUse { Form = "f1" }) } }), tpl },
+            new Dictionary<string, ColdList> { ["Ranks"] = new ColdList(new[] { "master" }) }, Array.Empty<string>(), Array.Empty<PlayerVariable>(), new List<ColdFileSkip>(), new List<string>());
+        Program.Check(noList.Skipped.Any(x => x.Why.StartsWith("slot-list-missing", StringComparison.Ordinal)), "a `T:LIST` whose list the file does not hold is refused by the socle", string.Join(" | ", noList.Skipped.Select(x => x.Why)));
+
         // the record of a game: the chain does not start on one that is not whole, and says which files it lacks
         string folder = Path.Combine(Path.GetTempPath(), "ugt-check-record-" + Guid.NewGuid().ToString("N"));
         try

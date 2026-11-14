@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Manager.Core.GameFiles;
 
@@ -183,10 +184,9 @@ public static class TextTables
             var candidates = new HashSet<char>();
             foreach (char c in l)
             {
-                var g = CharUnicodeInfo.GetUnicodeCategory(c);
+                var g = UnicodeCategories.Of(c);
                 // a letter, a mark, a digit and the quote can never be the separator
-                if (g <= UnicodeCategory.OtherLetter || g == UnicodeCategory.DecimalDigitNumber
-                    || g is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark || c == '"')
+                if (g[0] is 'L' or 'M' || g == "Nd" || c == '"')
                     continue;
                 candidates.Add(c);
             }

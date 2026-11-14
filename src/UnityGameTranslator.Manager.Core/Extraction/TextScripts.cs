@@ -28,8 +28,7 @@ public static class TextScripts
             string? script = Writing.ScriptOfLetter(cp);
             if (script is null)
             {
-                var category = CharUnicodeInfo.GetUnicodeCategory(cp);
-                if (current is null || category is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)) continue;
+                if (current is null || !UnicodeCategories.IsMark(cp)) continue;
                 script = current;
             }
             current = script;

@@ -46,20 +46,20 @@ public static class HolesQuestion
     }
 
     // ─── what a piece is ────────────────────────────────────────────────────────────────────────────
-    // ⚠ The categories come from the runtime's Unicode data (15 on .NET 8), where the prototype's came from the mod's (18).
+    // The categories come from the project's Unicode (the socle's UnicodeCategories), never from the runtime's: the same as the mod's.
 
-    private static UnicodeCategory Category(char c) => CharUnicodeInfo.GetUnicodeCategory(c);
+    private static string Category(char c) => UnicodeCategories.Of(c);
 
     /// <summary>Whether a piece holds a decimal digit (Unicode Nd, any script).</summary>
-    private static bool HasDigit(string piece) => piece.Any(c => Category(c) == UnicodeCategory.DecimalDigitNumber);
+    private static bool HasDigit(string piece) => piece.Any(c => Category(c) == "Nd");
 
     /// <summary>A piece of separators and controls alone (Unicode Z* and Cc).</summary>
     private static bool Blank(string piece) => piece.All(c => Category(c)
-        is UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Control);
+        is "Zs" or "Zl" or "Zp" or "Cc");
 
     /// <summary>A piece that opens and closes with a pair of its own (Unicode Ps … Pe): `{0}`, `[value1]`.</summary>
     private static bool Enclosed(string piece) => piece.Length >= 2
-        && Category(piece[0]) == UnicodeCategory.OpenPunctuation && Category(piece[^1]) == UnicodeCategory.ClosePunctuation;
+        && Category(piece[0]) == "Ps" && Category(piece[^1]) == "Pe";
 
     private static readonly Regex FormatHole = new(@"^\{\d+(?:[:,][^}]*)?\}%?$");
 
@@ -86,7 +86,7 @@ public static class HolesQuestion
             }
             // a piece copied WITHOUT its own pair: `{0}` is whole already, and the pair around it is the text's
             if (start > at && end < t.Length && !Enclosed(piece)
-                && Category(t[start - 1]) == UnicodeCategory.OpenPunctuation && Category(t[end]) == UnicodeCategory.ClosePunctuation)
+                && Category(t[start - 1]) == "Ps" && Category(t[end]) == "Pe")
             { start--; end++; }
             sb.Append(t, at, start - at).Append(FormatMark).Append('0');
             at = end;

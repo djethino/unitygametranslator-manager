@@ -56,6 +56,12 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
 /// </summary>
 public sealed class PrototypeModel
 {
+    /// <summary>The model name its answers are written under in a ledger: no server lists it, and a real pass names its own.</summary>
+    public const string Name = "prototype-record";
+
+    /// <summary>The fingerprint of « instruction » its answers are written under: the record has no instruction, so a real pass's (<see cref="QuestionLedger.RuleOf"/>) never equals it.</summary>
+    public const string Rule = "prototype";
+
     private readonly RecordedAnswers<IReadOnlyList<string>> _routing;
     private readonly RecordedAnswers<string> _selection, _shaping, _holes;
     private readonly Dictionary<string, string> _lines, _glossary;

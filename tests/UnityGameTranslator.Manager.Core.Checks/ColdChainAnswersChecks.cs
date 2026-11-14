@@ -55,6 +55,26 @@ internal static class ColdChainAnswersChecks
             var counts = stopping.Counts().Single(c => c.Step == "translation");
             Program.Check(counts.Asked == 1 && counts.Reused == 1 && counts.Unanswered == 1, "the count of a step says asked, already answered and unanswerable", $"{counts.Asked} {counts.Reused} {counts.Unanswered}");
 
+            // 🔴 a ledger the stand-in wrote is a BENCH's: a real pass is answered nothing from it (the model and the instruction's fingerprint differ, and a
+            // translation asked « by key » is not the real prompt)
+            string bench = NewFolder();
+            try
+            {
+                var benchLedger = new QuestionLedger(bench);
+                var stand = new PassAsker(benchLedger, "translation", PrototypeModel.Name, "none", PrototypeModel.Rule, 1, null, q => "Bonjour");
+                stand.Ask("Hello");
+                foreach (var (modelName, effort, rule) in new[] { ("a-real-model", "none", PrototypeModel.Rule), (PrototypeModel.Name, "none", QuestionLedger.RuleOf("the real instruction")), (PrototypeModel.Name, "low", PrototypeModel.Rule) })
+                {
+                    int realCalls = 0;
+                    var real = new PassAsker(benchLedger, "translation", modelName, effort, rule, 2, null, q => { realCalls++; return "real answer"; });
+                    Program.Check(real.Ask("Hello") == "real answer" && real.Reused == 0 && realCalls == 1,
+                        $"a pass with another model, level or instruction than the bench's is answered nothing from a bench ledger ({modelName} / {effort})", $"reused {real.Reused}");
+                }
+                Program.Check(!SmartGameState.Folder(new SmartSettingsChecks.FolderPlatform(folder), Path.Combine(bench, "Game")).StartsWith(bench, StringComparison.Ordinal),
+                    "and the product keeps its answers in the Manager's own folder, never where a bench left its ledgers", "");
+            }
+            finally { if (Directory.Exists(bench)) Directory.Delete(bench, true); }
+
             // the stand-in of the prototype's record: the exact question, the Nth recorded draw, and it never invents
             Directory.CreateDirectory(record);
             File.WriteAllText(Path.Combine(record, "route-three.byquestion.json"), "{\"is it\":[\"all\",\"some\"]}");

@@ -2,10 +2,44 @@ using System.Text.RegularExpressions;
 
 namespace UnityGameTranslator.Manager.Core.GameFiles;
 
-/// <summary>One text of a source, with where it was and which asset holds it.</summary>
-/// <param name="Path">Where in the source: <c>file/object/id:field.path</c> for a field, the heap offset for a literal of the code.</param>
-/// <param name="Asset">The asset (an index of <see cref="GameInventory.Assets"/>) that holds it; -1 when none.</param>
-public readonly record struct InventoryValue(string Path, string Value, int Asset);
+/// <summary>
+/// One text of a source, with where it was and which asset holds it. Its place is held in TWO halves — what names the asset
+/// (<c>file/object/id</c>, the same for every text of that asset) and the field in it (the same in every asset of that script),
+/// each a pool copy when it is read: kept whole, the paths of one game's millions of texts were all distinct strings.
+/// </summary>
+public readonly struct InventoryValue
+{
+    private readonly string _of;
+    private readonly string? _field;
+
+    /// <param name="path">Where in the source: <c>file/object/id:field.path</c> for a field, the heap offset for a literal of the code; cut at the first colon.</param>
+    /// <param name="asset">The asset (an index of <see cref="GameInventory.Assets"/>) that holds it; -1 when none.</param>
+    /// <param name="pool">When given, the halves and the value are its copies.</param>
+    public InventoryValue(string path, string value, int asset, StringPool? pool = null)
+    {
+        int colon = path.IndexOf(':');
+        _of = colon < 0 ? path : path.Substring(0, colon);
+        _field = colon < 0 ? null : path.Substring(colon + 1);
+        if (pool is not null) { _of = pool.Held(_of); _field = _field is null ? null : pool.Held(_field); value = pool.Held(value); }
+        Value = value;
+        Asset = asset;
+    }
+
+    internal InventoryValue(string of, string? field, string value, int asset)
+    {
+        _of = of;
+        _field = field;
+        Value = value;
+        Asset = asset;
+    }
+
+    public string Path => _field == null ? _of : _of + ":" + _field;
+
+    /// <summary>The place in the source without what names the asset: the field's path for a field, the offset for a literal of the code. The pool's own copy: nothing is built.</summary>
+    public string FieldPath => _field ?? _of;
+    public string Value { get; }
+    public int Asset { get; }
+}
 
 /// <summary>
 /// A place the game keeps texts: a set of values that share a name (a component's field, a code consumer), or one
@@ -57,7 +91,11 @@ public sealed class GameInventory
     /// <summary>Sources in the order the prototype's inventory has them: the code, then each serialized file in turn (its TextAssets, then its MonoBehaviours), the files beside the game, the TextAssets that had to be opened.</summary>
     public IReadOnlyList<InventorySource> Sources { get; }
 
-    /// <summary>The primitives (path to text) of each asset that holds a text; <see cref="InventoryValue.Asset"/> indexes it.</summary>
+    /// <summary>
+    /// The primitives (path to text) of each asset that holds a text, OUTSIDE the arrays of its fields (<see cref="InArray"/>);
+    /// <see cref="InventoryValue.Asset"/> indexes it. What the steps read of an asset is the fields that tell it from another
+    /// asset of its script and the object it sits on, never the elements of its lists, which are nearly all of its primitives.
+    /// </summary>
     public IReadOnlyList<IReadOnlyList<KeyValuePair<string, string>>> Assets { get; }
 
     /// <summary>The scenes' tree: for each serialized file, each object's parent object.</summary>
@@ -72,6 +110,16 @@ public sealed class GameInventory
         : NotRead.Count > 0 ? ReadVerdict.NotRead : ReadVerdict.NothingToRead;
 
     private static readonly Regex Index = new(@"\[\d+\]", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The values serialized in the game's assets for each `Type.field` (the short type name), every source of that owner in
+    /// reading order: what a field the code never writes holds, since Unity loads it.
+    /// </summary>
+    public Dictionary<string, List<string>> SerializedFields() => Sources.Where(s => s.Owner != null)
+        .GroupBy(s => s.Owner!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.SelectMany(s => s.Values.Select(v => v.Value)).ToList(), StringComparer.Ordinal);
+
+    /// <summary>Whether a field's path goes through an array (`items[3].name`): an element of a list, not a field of the object.</summary>
+    public static bool InArray(string path) => Index.IsMatch(path);
 
     /// <summary>A path with each index replaced by `[*]`: the field as the class declares it.</summary>
     public static string Generalize(string path) => Index.Replace(path, "[*]");
@@ -101,9 +149,35 @@ public sealed class GameInventory
         var assets = GameTextAssets.Read(dataFolder, engineVersion);
         foreach (var r in assets.NotRead) notRead.Add("TextAsset: " + r);
 
-        var strings = new List<StringField>();
-        var primitives = new List<AssetPrimitives>();
-        var fields = MonoBehaviourFields.Read(dataFolder, strings.Add, engineVersion, progress, primitives.Add);
+        // The fields are composed as the walk meets them, never kept: a game's texts are millions of records, each with its own
+        // copy of every string. The pool holds ONE copy of each; the order is the prototype's — each serialized file in turn,
+        // its TextAssets, then its MonoBehaviours.
+        var pool = new StringPool();
+        var composer = new Composer(pool);
+        foreach (var l in code.Literals) composer.Value($"code:{l.Dll}|{l.Consumer}", l.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture), l.Text, -1, null);
+        var primitives = new List<AssetFieldValues>();
+        var objects = assets.Objects;
+        int ti = 0;
+        void TextAssetsUpTo(int instance)
+        {
+            for (; ti < objects.Count && objects[ti].Instance <= instance; ti++)
+                if (objects[ti].Kind == TextAssetKind.Text) composer.Blob(objects[ti].SourceId, objects[ti].Text!);
+        }
+
+        // the texts of the object being walked: its primitives follow, once its fields are all given, when it holds a text
+        var walking = new List<StringField>();
+        var fields = MonoBehaviourFields.Read(dataFolder,
+            f => { if (f.Value.Any(char.IsLetter)) walking.Add(f); },   // a text has a letter; an empty path or a number is a primitive, not a text
+            engineVersion, progress,
+            p =>
+            {
+                int asset = primitives.Count;
+                primitives.Add(AssetFieldValues.Of(p.Values.Where(v => !InArray(v.Key)).ToList(), pool));
+                TextAssetsUpTo(p.Instance);
+                foreach (var f in walking)
+                    composer.Value("field:" + f.Class + ":" + Generalize(f.Path), $"{f.File}/{f.ObjectName}/{f.PathId}", f.Path, f.Value, asset, f.Owner + "." + f.Field);
+                walking.Clear();
+            });
         foreach (var r in fields.Refused) notRead.Add("MonoBehaviour: " + r);
         foreach (var r in fields.Walk.NotRead) notRead.Add("MonoBehaviour: " + r);
         foreach (var r in fields.Scripts.Walk.NotRead) notRead.Add("MonoScript: " + r);
@@ -117,44 +191,35 @@ public sealed class GameInventory
             .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).ToList();
         var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor);
 
-        var composer = new Composer();
-        foreach (var l in code.Literals) composer.Value($"code:{l.Dll}|{l.Consumer}", l.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture), l.Text, -1, null);
-
-        // Each serialized file in turn: its TextAssets, then its MonoBehaviours — the order the prototype met them in.
-        // The two readings walked the same files, so an instance number is the same in both.
-        var assetIndex = new Dictionary<(int Instance, long PathId), int>();
-        for (int i = 0; i < primitives.Count; i++) assetIndex[(primitives[i].Instance, primitives[i].PathId)] = i;
-
-        int ti = 0, si = 0;
-        while (ti < assets.Objects.Count || si < strings.Count)
-        {
-            int instance = Math.Min(ti < assets.Objects.Count ? assets.Objects[ti].Instance : int.MaxValue,
-                                    si < strings.Count ? strings[si].Instance : int.MaxValue);
-            for (; ti < assets.Objects.Count && assets.Objects[ti].Instance == instance; ti++)
-                if (assets.Objects[ti].Kind == TextAssetKind.Text) composer.Blob(assets.Objects[ti].SourceId, assets.Objects[ti].Text!);
-
-            for (; si < strings.Count && strings[si].Instance == instance; si++)
-            {
-                var f = strings[si];
-                if (!f.Value.Any(char.IsLetter)) continue;   // a text has a letter; an empty path or a number is a primitive, not a text
-                int asset = assetIndex.TryGetValue((instance, f.PathId), out var a) ? a : -1;
-                composer.Value("field:" + f.Class + ":" + Generalize(f.Path), $"{f.File}/{f.ObjectName}/{f.PathId}:{f.Path}", f.Value, asset, f.Owner + "." + f.Field);
-            }
-        }
+        TextAssetsUpTo(int.MaxValue);   // those of the files whose MonoBehaviours hold no text
 
         foreach (var t in loose.Texts) composer.Blob(t.Id, t.Text);
         foreach (var t in deciphered.Texts) composer.Blob(t.Id, t.Text);
 
-        return new GameInventory(composer.Sources, primitives.Select(p => p.Values).ToList(), tree, notRead, engineVersion);
+        return new GameInventory(composer.Sources, primitives, tree, notRead, engineVersion);
     }
 
     /// <summary>Builds the list of sources: a source is created by its first value, a blob gets a number when its name is taken.</summary>
     private sealed class Composer
     {
+        private readonly StringPool _pool;
         private readonly Dictionary<string, InventorySource> _byId = new(StringComparer.Ordinal);
+        public Composer(StringPool pool) { _pool = pool; }
         public List<InventorySource> Sources { get; } = new();
 
-        public void Value(string id, string path, string value, int asset, string? owner)
+        /// <summary>A literal of the code: its place is the heap offset.</summary>
+        public void Value(string id, string offset, string value, int asset, string? owner) => Add(id, new InventoryValue(_pool.Held(offset), null, _pool.Held(value), asset), owner);
+
+        /// <summary>A field of an asset: the asset's name, then the field's path in it.</summary>
+        public void Value(string id, string of, string field, string value, int asset, string? owner)
+        {
+            // a place is cut at its FIRST colon, as every reader of it cuts it: an object whose name holds a colon moves its tail to the field
+            int colon = of.IndexOf(':');
+            if (colon >= 0) { field = of.Substring(colon + 1) + ":" + field; of = of.Substring(0, colon); }
+            Add(id, new InventoryValue(_pool.Held(of), _pool.Held(field), _pool.Held(value), asset), owner);
+        }
+
+        private void Add(string id, InventoryValue value, string? owner)
         {
             if (!_byId.TryGetValue(id, out var source))
             {
@@ -163,7 +228,7 @@ public sealed class GameInventory
                 Sources.Add(source);
             }
             source.Owner ??= owner;
-            source.Values.Add(new InventoryValue(path, value, asset));
+            source.Values.Add(value);
         }
 
         public void Blob(string id, string text)

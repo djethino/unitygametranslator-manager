@@ -97,13 +97,16 @@ public static class GameUnits
     {
         var units = new Dictionary<string, GameUnit>(StringComparer.Ordinal);
         var order = new List<GameUnit>();
+        // the same few field paths are met by millions of texts: the last index of each is worked out once, its string held once
+        var lastOf = new Dictionary<string, string>(StringComparer.Ordinal);
         void Add(string id, string text, string path, int asset = -1)
         {
             if (string.IsNullOrEmpty(text)) return;
             if (!units.TryGetValue(id, out var u)) { units[id] = u = new GameUnit { Id = id }; order.Add(u); }
             u.Texts.Add(text);
             u.Path.Add(path);
-            u.Last.Add(LastOf(path));
+            if (!lastOf.TryGetValue(path, out var last)) lastOf[path] = last = LastOf(path);
+            u.Last.Add(last);
             u.Asset.Add(asset);
         }
 
@@ -112,7 +115,7 @@ public static class GameUnits
             if (!s.IsBlob)
             {
                 // a value's path is `file/object/id:field.path`: the unit's own path is what follows the colon
-                foreach (var v in s.Values) Add(s.Id, v.Value, v.Path.Substring(v.Path.IndexOf(':') + 1), v.Asset);
+                foreach (var v in s.Values) Add(s.Id, v.Value, v.FieldPath, v.Asset);
                 continue;
             }
 

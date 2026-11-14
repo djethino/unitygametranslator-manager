@@ -15,7 +15,7 @@ public sealed class AssetFields
     public AssetFields(IReadOnlyList<IReadOnlyList<KeyValuePair<string, string>>> assets) { _assets = assets; }
 
     /// <summary>The fields of an asset, in the order the object holds them.</summary>
-    public IEnumerable<string> Keys(int asset) => _assets[asset].Select(p => p.Key);
+    public IEnumerable<string> Keys(int asset) => _assets[asset].Select(p => p.Key);   // outside the arrays: the inventory keeps no others
 
     /// <summary>The value of a field of an asset; null when it has none.</summary>
     public string? Get(int asset, string field)

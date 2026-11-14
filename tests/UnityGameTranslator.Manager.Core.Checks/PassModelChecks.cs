@@ -21,11 +21,13 @@ internal static class PassModelChecks
         /// <summary>When set, the reply to the Nth request (from 0).</summary>
         public Func<int, string>? Sequence { get; set; }
         public string Error { get; set; } = "";
+        /// <summary>When set, the prompt tokens the stand-in server says it counted (`usage.prompt_tokens`).</summary>
+        public int? Usage { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
-            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } } }) : Error;
+            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } }, usage = Usage is { } u ? new { prompt_tokens = u } : null }) : Error;
             return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
@@ -52,6 +54,40 @@ internal static class PassModelChecks
         model.Ask(step, question);
         using var sent = JsonDocument.Parse(stub.Bodies[0]);
         return sent.RootElement.TryGetProperty("reasoning_effort", out var field) ? field.GetString() : null;
+    }
+
+    private sealed class Seen : ITokenCalibration
+    {
+        public double? Ratio { get; private set; }
+        public double? TokensPerByte => Ratio;
+        public void Observe(double tokensPerByte) { Ratio ??= tokensPerByte; }
+    }
+
+    public static void Calibrating()
+    {
+        Program.Section("Calibration: what the families' questions cost, said by the server");
+
+        string instruction = HypothesesQuestion.CodeInstruction;
+        const string question = "some facts about a code assembly";
+        int bytes = System.Text.Encoding.UTF8.GetByteCount(instruction) + System.Text.Encoding.UTF8.GetByteCount(question);
+        var server = new SmartServer("http://127.0.0.1:1", null, SmartServerSource.Own);
+        PassModel Make(Stub stub, ITokenCalibration calibration) => new(ProbeOver(stub), server, k => new SmartChoice(new SmartKindChoice { Model = "m" }, SmartChoiceSource.AllActions), Context) { Calibration = calibration };
+
+        var seen = new Seen();
+        var stub = new Stub { Reply = "{\"answer\":\"no\"}", Usage = 200 };
+        var model = Make(stub, seen);
+        model.Ask("routing", "a routing question");
+        Program.Check(seen.Ratio is null, "a question of another step reports nothing: the figure belongs to the families' questions", seen.Ratio?.ToString() ?? "");
+        model.Ask("hypotheses-code", question);
+        Program.Check(seen.Ratio is { } r && Math.Abs(r - 200.0 / bytes) < 1e-12, "a code question reports the tokens the server counted over the bytes it sent, instruction and question", $"{seen.Ratio} for {bytes} bytes");
+        stub.Usage = 5;
+        model.Ask("hypotheses-code", question);
+        Program.Check(Math.Abs(seen.Ratio!.Value - 200.0 / bytes) < 1e-12, "the first figure stays", "");
+
+        var none = new Seen();
+        Make(new Stub { Reply = "{\"answer\":\"no\"}" }, none).Ask("hypotheses-code", question);
+        Make(new Stub { Reply = "{\"answer\":\"no\"}", Usage = 0 }, none).Ask("hypotheses-code", question);
+        Program.Check(none.Ratio is null, "a server that says nothing, or zero, gives no figure: the questions stay cut at the bound", "");
     }
 
     public static void Reasoning()

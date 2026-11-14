@@ -124,8 +124,10 @@ internal static class ColdChainAnswersChecks
                 "what the last reading found is shown beside the step it belongs to, and a step it said nothing of shows nothing", "");
 
             long before = state.Bytes;
+            new StoredCalibration(StoredCalibration.PathIn(one), "m").Observe(0.3);
             var (answers, bytes) = SmartGameState.DeleteAnswers(one);
             var after = SmartGameState.Read(one);
+            Program.Check(!File.Exists(StoredCalibration.PathIn(one)), "the figure a server gave for the prompts goes with the answers it cut the questions of", "");
             Program.Check(answers == 4 && bytes == before && after.Answers == 0 && after.LastReading is not null && after.Steps.All(s => s.Unreadable.Count == 0),
                 "deleting the answers says how many and how big, removes all of them and keeps the reading of the files (it is no answer)", $"{answers} {bytes} {before}");
         }

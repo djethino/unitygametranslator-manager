@@ -65,12 +65,12 @@ public static partial class ExtractionReplay
     public static CodeReplay Code(HypothesesQuestion.Containers containers, string sourceLanguage, int contextTokens,
                                   RecordedAnswers<bool> record, int stopAfter = int.MaxValue)
     {
-        int room = HypothesesQuestion.Room(contextTokens);
+        PromptBudget budget = contextTokens;
         var holds = new Dictionary<string, bool>(StringComparer.Ordinal);
         var missing = new List<QuestionNotRecorded>();
         foreach (var (name, units) in containers.CodeByUse)
         {
-            string question = HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts(name, units, room, null), sourceLanguage);
+            string question = HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts(name, units, budget.Room, null, budget.Length), sourceLanguage);
             try { holds[name] = record.Get(question); }
             catch (QuestionNotRecorded ex) { missing.Add(ex); if (missing.Count >= stopAfter) break; }
         }

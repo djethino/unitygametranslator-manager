@@ -95,28 +95,48 @@ public static class Families
     /// The whole step. Code assemblies first, each alone (<paramref name="code"/>); then the other containers in windows
     /// (<paramref name="windows"/> holds each window's answer), merged (<paramref name="merge"/>) when the windows cut some apart.
     /// </summary>
-    public static FamiliesReading Of(IEnumerable<GameUnit> units, string sourceLanguage, int contextTokens, SceneObjects? world,
-                                     IAnswers<string> windows, IAnswers<string> merge, IAnswers<bool> code)
+    /// <param name="plan">How the questions are cut: the first at the bound, the others by what the server said it cost (<see cref="PromptPlan"/>).</param>
+    /// <param name="announce">Told, before the first question, the most the step may ask (the windows at the bound, plus the code assemblies): calibration can only make it fewer.</param>
+    public static FamiliesReading Of(IEnumerable<GameUnit> units, string sourceLanguage, PromptPlan plan, SceneObjects? world,
+                                     IAnswers<string> windows, IAnswers<string> merge, IAnswers<bool> code, Action<int>? announce = null)
     {
         var containers = HypothesesQuestion.Of(units);
         var notes = new List<string>();
         var missing = new List<QuestionNotRecorded>();
 
         // each code assembly is asked alone: grouped, they made ONE family answered yes and the whole code went to the routing
-        int room = HypothesesQuestion.Room(contextTokens);
+        bool first = true;
+        PromptBudget Take() { var budget = first ? plan.First : plan.Later; first = false; return budget; }
+        if (plan.IsMeasured && announce is not null) announce(containers.CodeByUse.Count + HypothesesQuestion.Windows(containers.Others, plan.First, world).Count);
         var codeFamilies = new List<RecordedFamily>();
         foreach (var (name, us) in containers.CodeByUse)
         {
-            string question = HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts(name, us, room, null), sourceLanguage);
+            var asked = Take();
+            string question = HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts(name, us, asked.Room, null, asked.Length), sourceLanguage);
             try { codeFamilies.Add(OfCode(name, code.Get(question))); }
             catch (QuestionNotRecorded ex) { missing.Add(ex); codeFamilies.Add(OfCode(name, false)); notes.Add($"{name}: its question was not answered, it is counted as holding no text"); }
         }
 
         var nameOf = containers.Others.Select((g, i) => ("C" + (i + 1), g.Name)).ToDictionary(p => p.Item1, p => p.Name, StringComparer.Ordinal);
-        var shown = HypothesesQuestion.Windows(containers.Others, contextTokens, world);
+        // the windows are cut as they are asked: the first at the bound, the rest by what the server said that first prompt cost, so that a pass resumed with the stored ratio cuts the same ones
+        var shown = new List<List<string>>();
         var families = new List<RecordedFamily>();
-        foreach (var window in shown)
+        var cut = new List<List<string>>();
+        PromptBudget? cutWith = null;
+        int done = 0;
+        while (done < containers.Others.Count)
         {
+            var budget = Take();
+            if (cut.Count == 0 || cutWith is null || !cutWith.IsSameAs(budget))
+            {
+                cut = HypothesesQuestion.Windows(containers.Others.Skip(done).ToList(), budget, world, done + 1);
+                cutWith = budget;
+            }
+
+            var window = cut[0];
+            cut.RemoveAt(0);
+            done += window.Count;
+            shown.Add(window);
             string answer;
             try { answer = windows.Get(HypothesesQuestion.User(window)); }
             catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add($"a window of {window.Count} containers was not answered: its containers are in no family"); continue; }

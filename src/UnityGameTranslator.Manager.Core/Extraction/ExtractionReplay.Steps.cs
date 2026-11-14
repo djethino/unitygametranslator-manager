@@ -34,7 +34,7 @@ public static partial class ExtractionReplay
     /// shown to the model, which selects the texts; replayed from the recorded answers, by the exact question.
     /// </summary>
     public static SelectionReplay Select(IReadOnlyList<RecordedFamily> families, IReadOnlyList<GameUnit> allUnits, ISet<string> refused, AssetFields assets,
-                                         SceneObjects? world, string sourceLanguage, int contextTokens, IAnswers<string> record)
+                                         SceneObjects? world, string sourceLanguage, PromptBudget budget, IAnswers<string> record)
     {
         var byContainer = allUnits.GroupBy(u => GameUnits.Container(u.Id)).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var parts = new List<GameUnit>();
@@ -49,7 +49,7 @@ public static partial class ExtractionReplay
                 if (cut.Count == 0) continue;
                 // the family the container was first found in (a merged family keeps its parts)
                 var own = f.Parts?.FirstOrDefault(p => p.Members.Any(m => m == container)) ?? f;
-                string? prompt = SelectionQuestion.Prompt(own, container, sourceLanguage, us, cut, assets, world, contextTokens);
+                string? prompt = SelectionQuestion.Prompt(own, container, sourceLanguage, us, cut, assets, world, budget);
                 if (prompt is null) { didNotFit++; continue; }
                 containers++;
                 string answer;
@@ -79,7 +79,7 @@ public static partial class ExtractionReplay
     /// selection, whose parts are routed in their turn and replace it.
     /// </summary>
     public static KeptReplay Kept(IReadOnlyList<GameUnit> allUnits, IReadOnlyList<RecordedFamily> families, AssetFields assets, SceneObjects? world, string sourceLanguage,
-                                  int contextTokens, IAnswers<IReadOnlyList<string>> routes, IAnswers<string> selections)
+                                  PromptBudget budget, IAnswers<IReadOnlyList<string>> routes, IAnswers<string> selections)
     {
         var toRoute = ToRoute(allUnits, families);
         var routed = Route(toRoute, allUnits, world, sourceLanguage, routes);
@@ -92,7 +92,7 @@ public static partial class ExtractionReplay
         int byCatalogue = cuttable.Count(u => SelectionQuestion.LanguageCut(u, byContainer.GetValueOrDefault(GameUnits.Container(u.Id)) ?? new List<GameUnit>(), assets) != null);
         var refused = cuttable.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
 
-        var selection = Select(families, allUnits, refused, assets, world, sourceLanguage, contextTokens, selections);
+        var selection = Select(families, allUnits, refused, assets, world, sourceLanguage, budget, selections);
         var partsRouted = Route(selection.Parts, allUnits, world, sourceLanguage, routes);
         // the whole unit is replaced by the parts cut out of it
         foreach (var whole in kept.Where(u => refused.Contains(u.Id) && selection.Parts.Any(p => p.Id.StartsWith(u.Id + "|", StringComparison.Ordinal))).ToList()) kept.Remove(whole);

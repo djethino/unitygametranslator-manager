@@ -665,7 +665,11 @@ public sealed class AiServerProbe
     /// <summary>What a structured question came back with: the reply, or why there is none.</summary>
     /// <param name="Reply">The model's reply, as it came (a JSON text when the server honoured the schema).</param>
     /// <param name="Refusal">Null when there is a reply; otherwise what the server said about our request, or that it said nothing.</param>
-    public sealed record StructuredReply(string? Reply, string? Refusal);
+    /// <param name="PromptTokens">What the server counted for the prompt (<c>usage.prompt_tokens</c>), or null when it did not say or said zero: a fact of this model, read to size the next prompts.</param>
+    public sealed record StructuredReply(string? Reply, string? Refusal, int? PromptTokens = null);
+
+    /// <summary>The prompt tokens the server counted for the last request that came back with a reply; null when it did not say.</summary>
+    public int? LastPromptTokens { get; private set; }
 
     /// <summary>
     /// What the server said when it last refused a request as being about ours (a schema it does not take, a parameter it does not know):
@@ -684,8 +688,9 @@ public sealed class AiServerProbe
                                                           string? effort, CancellationToken ct = default, string? apiKey = null)
     {
         LastRefusal = null;
+        LastPromptTokens = null;
         var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema).ConfigureAwait(false);
-        return reply is not null ? new StructuredReply(reply, null)
+        return reply is not null ? new StructuredReply(reply, null, LastPromptTokens)
             : new StructuredReply(null, LastRefusal is { } said ? "the server refused the request: " + said : "the server gave no answer");
     }
 
@@ -764,6 +769,7 @@ public sealed class AiServerProbe
                 if (response.IsSuccessStatusCode)
                 {
                     var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    LastPromptTokens = ReadPromptTokens(body);
                     return ReadFirstChoice(body);
                 }
 
@@ -1081,6 +1087,24 @@ public sealed class AiServerProbe
         catch (Exception ex) when (Reading.RequestFailed(ex, ct))
         {
             NoteOllamaOnly("/api/ps", baseUrl, ex);
+            return null;
+        }
+    }
+
+    /// <summary>What the server counted for the prompt: <c>usage.prompt_tokens</c>; null when it is absent, not a number, or zero.</summary>
+    public static int? ReadPromptTokens(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
+                   && usage.TryGetProperty("prompt_tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Number && tokens.TryGetInt32(out int n) && n > 0
+                ? n
+                : null;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.ReadPromptTokens", ex, body.Length > 200 ? body[..200] + "…" : body);
             return null;
         }
     }

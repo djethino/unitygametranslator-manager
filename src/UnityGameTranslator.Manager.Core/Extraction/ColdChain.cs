@@ -42,8 +42,9 @@ public sealed class PrototypeRecord
 
 /// <summary>What the cold chain was given: the game, where its answers are, who the file is for.</summary>
 /// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
+/// <param name="Calibration">What the server said a prompt cost (<see cref="ITokenCalibration"/>): with it, the questions are cut by the bound and by that fact, as a product pass does; without, by the prototype's own estimate, as the bench replays it.</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -80,6 +81,7 @@ public static class ColdChain
         steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");
 
         guard?.Check("the families");
+        PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
         if (answered.Windows is null)
         {
@@ -88,7 +90,7 @@ public static class ColdChain
         }
         else
         {
-            var found = Families.Of(units, input.SourceLanguage, input.ContextTokens, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!);
+            var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => guard?.Check($"the families, at most {most} questions"));
             families = found.Families.ToList();
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
@@ -96,7 +98,7 @@ public static class ColdChain
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
-        var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, input.ContextTokens, routeRecord, answered.Selection);
+        var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         guard?.Check("the shown form");

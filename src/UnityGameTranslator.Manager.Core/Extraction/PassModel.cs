@@ -95,6 +95,12 @@ public sealed class PassModel
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
 
+    /// <summary>
+    /// Where the cost a server counts for a prompt is told: the questions of the FAMILIES step (a code assembly asked alone, a window) report their <c>usage.prompt_tokens</c> over the bytes
+    /// sent, the first of them freezes it. No other step's prompt is read: the ratio belongs to the question that was cut by it.
+    /// </summary>
+    public ITokenCalibration? Calibration { get; set; }
+
     /// <summary>The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>): known once the chain has found them, read when a text is asked.</summary>
     public IReadOnlyList<string> Tokens { get; set; } = Array.Empty<string>();
 
@@ -167,6 +173,12 @@ public sealed class PassModel
 
         var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key)
             .GetAwaiter().GetResult();
+        if (Calibration is not null && step is "hypotheses" or "hypotheses-code" && reply.PromptTokens is > 0)
+        {
+            int bytes = System.Text.Encoding.UTF8.GetByteCount(spec.Instruction!(_context)) + System.Text.Encoding.UTF8.GetByteCount(question);
+            Calibration.Observe((double)reply.PromptTokens.Value / bytes);
+        }
+
         return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? "the server gave no answer");
     }
 

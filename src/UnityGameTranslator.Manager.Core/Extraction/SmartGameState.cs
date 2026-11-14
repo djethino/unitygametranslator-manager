@@ -119,6 +119,8 @@ public sealed class SmartGameState
         var ledger = new QuestionLedger(folder);
         foreach (var step in AskedSteps)
             if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
+        string calibration = StoredCalibration.PathIn(folder);
+        if (File.Exists(calibration)) File.Delete(calibration);
         return (state.Answers, state.Bytes);
     }
 }

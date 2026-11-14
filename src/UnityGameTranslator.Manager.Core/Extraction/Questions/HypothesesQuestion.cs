@@ -48,15 +48,10 @@ A container may stay alone in a family of its own.
         $"{facts}\n\nDoes this code hold text written in {sourceLanguage} that a player of the game reads?";
 
     /// <summary>The prompt room in characters: a limit of the machine (its context), not a choice of ours.</summary>
-    public static int Room(int contextTokens) => (int)(contextTokens * 0.35 / 0.36);
+    public static int Room(PromptBudget budget) => budget.Room;
 
     /// <summary>Tokens, estimated: 2.8 characters per token measured on a Latin prompt; CJK counted one per character.</summary>
-    public static double Tokens(string s)
-    {
-        double t = 0;
-        foreach (char c in s) t += c < 0x2E80 ? 0.36 : 1.0;
-        return t;
-    }
+    public static double Tokens(string s) => PromptBudget.Prototype(0).Tokens(s);
 
     /// <summary>A code assembly whose literals are split by what uses them (`code:X.dll|call T::M`).</summary>
     public static bool IsCodeByUse(string container, IReadOnlyList<GameUnit> units) =>
@@ -75,8 +70,9 @@ A container may stay alone in a family of its own.
     /// The facts shown for one container: its units and its first texts, nothing judged; <paramref name="room"/> bounds the
     /// list of its units, in characters.
     /// </summary>
-    public static string Facts(string container, IReadOnlyList<GameUnit> units, int room, SceneObjects? world)
+    public static string Facts(string container, IReadOnlyList<GameUnit> units, int room, SceneObjects? world, Func<string, int>? length = null)
     {
+        int Len(string s) => length?.Invoke(s) ?? s.Length;
         int texts = units.Sum(u => u.Texts.Count);
         var largest = units.OrderByDescending(u => u.Texts.Count).First();
         string Name(GameUnit u) => u.Id.Length > container.Length ? u.Id.Substring(container.Length).TrimStart(':', '|') : "(whole)";
@@ -101,23 +97,22 @@ A container may stay alone in a family of its own.
         foreach (var u in units.OrderByDescending(u => u.Texts.Count))
         {
             string add = $"\n  {Name(u)} ({u.Texts.Count}) [{string.Join(" | ", u.Texts.Distinct().Take(2).Select(Cell))}]";
-            if (line.Length + add.Length > room) { line.Append("\n  …"); break; }
+            if (Len(line.ToString()) + Len(add) > room) { line.Append("\n  …"); break; }
             line.Append(add);
         }
         return line.ToString();
     }
 
     /// <summary>The containers as the model sees them: `C1 | facts`, cut into windows that fit the room a prompt may take.</summary>
-    public static List<List<string>> Windows(IReadOnlyList<(string Name, List<GameUnit> Units)> containers, int contextTokens, SceneObjects? world)
+    public static List<List<string>> Windows(IReadOnlyList<(string Name, List<GameUnit> Units)> containers, PromptBudget budget, SceneObjects? world, int firstNumber = 1)
     {
-        int room = Room(contextTokens);
-        var lines = containers.Select((g, i) => $"C{i + 1} | {Facts(g.Name, g.Units, room, world)}").ToList();
-        double budget = contextTokens * 0.35;
+        int room = budget.Room;
+        var lines = containers.Select((g, i) => $"C{firstNumber + i} | {Facts(g.Name, g.Units, room, world, budget.Length)}").ToList();
         var windows = new List<List<string>>();
         var cur = new List<string>();
         foreach (var l in lines)
         {
-            if (cur.Count > 0 && Tokens(string.Join("\n", cur)) + Tokens(l) > budget) { windows.Add(cur); cur = new List<string>(); }
+            if (cur.Count > 0 && budget.Tokens(string.Join("\n", cur)) + budget.Tokens(l) > budget.Limit) { windows.Add(cur); cur = new List<string>(); }
             cur.Add(l);
         }
         if (cur.Count > 0) windows.Add(cur);

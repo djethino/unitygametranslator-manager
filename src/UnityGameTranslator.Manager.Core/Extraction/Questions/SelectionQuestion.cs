@@ -76,8 +76,9 @@ texts themselves). If you give a reason, a few words.
     }
 
     /// <summary>What is shown of one unit under its short id, with the room a line may take.</summary>
-    public static string Facts(string sid, GameUnit u, AssetFields assets, SceneObjects? world, int room)
+    public static string Facts(string sid, GameUnit u, AssetFields assets, SceneObjects? world, int room, Func<string, int>? length = null)
     {
+        int Len(string s) => length?.Invoke(s) ?? s.Length;
         var sb = new StringBuilder($"{sid} | {GameUnits.Location(u)} | {u.Texts.Count} texts | samples: {Sample(u.Texts, 8)}\n");
         // every array of the paths: its positions, with one text each, while the line has room
         foreach (var g in u.Path.Select((p, i) => (p, i)).SelectMany(x => Arrays(x.p).Select(a => (a.Array, a.Position, x.i))).GroupBy(a => a.Array))
@@ -87,7 +88,7 @@ texts themselves). If you give a reason, a few words.
             foreach (var p in positions)
             {
                 string add = $" [{p.Key}] {Clip(u.Texts[p.First().i], 30)} ({p.Count()} texts);";
-                if (line.Length + add.Length > room) { line.Append(" …"); break; }
+                if (Len(line.ToString()) + Len(add) > room) { line.Append(" …"); break; }
                 line.Append(add);
             }
             sb.Append(line).Append('\n');
@@ -105,7 +106,7 @@ texts themselves). If you give a reason, a few words.
                 foreach (var v in byValue.OrderByDescending(v => v.Count()))
                 {
                     string add = $" {Clip(v.Key, 20)} ({v.Count()} texts);";
-                    if (line.Length + add.Length > room) { line.Append(" …"); break; }
+                    if (Len(line.ToString()) + Len(add) > room) { line.Append(" …"); break; }
                     line.Append(add);
                 }
                 sb.Append(line).Append('\n');
@@ -180,13 +181,13 @@ texts themselves). If you give a reason, a few words.
     /// room shrinks, then the neighbours' facts, until it fits; null when it never does.
     /// </summary>
     public static string? Prompt(RecordedFamily own, string container, string sourceLanguage, IReadOnlyList<GameUnit> units, ISet<string> toCut,
-                                 AssetFields assets, SceneObjects? world, int contextTokens)
+                                 AssetFields assets, SceneObjects? world, PromptBudget budget)
     {
-        int room = (int)(contextTokens * 0.35 / 0.36 / 12);   // a line's share of the prompt room — a limit of the machine
+        int room = budget.Room / 12;   // a line's share of the prompt room — a limit of the machine
         var sid = units.Select((u, i) => ("U" + (i + 1), u)).ToList();
         string family = $"Family: {own.Name}\nHow it stores its texts: {own.How}\nWhere {sourceLanguage} was seen: {own.Where} — {own.WhatTells}";
 
-        string Neighbour(string k, GameUnit u, int level) => level == 0 ? Facts(k, u, assets, world, room)
+        string Neighbour(string k, GameUnit u, int level) => level == 0 ? Facts(k, u, assets, world, room, budget.Length)
             : level == 1 ? $"{k} | {GameUnits.Location(u)} | {u.Texts.Count} texts | samples: {Sample(u.Texts, 3)}\n"
             : $"{k} | {GameUnits.Location(u)}\n";
 
@@ -194,8 +195,8 @@ texts themselves). If you give a reason, a few words.
             for (int lineRoom = room; ; lineRoom = lineRoom * 3 / 4)
             {
                 string prompt = family + $"\n\nContainer: {container}\nUnits:\n" + string.Concat(sid.Select(p =>
-                    toCut.Contains(p.u.Id) ? Facts(p.Item1, p.u, assets, world, lineRoom) : Neighbour(p.Item1, p.u, level)));
-                if (HypothesesQuestion.Tokens(prompt) <= contextTokens * 0.35) return prompt;
+                    toCut.Contains(p.u.Id) ? Facts(p.Item1, p.u, assets, world, lineRoom, budget.Length) : Neighbour(p.Item1, p.u, level)));
+                if (budget.Tokens(prompt) <= budget.Limit) return prompt;
                 if (lineRoom <= 200) break;
             }
         return null;

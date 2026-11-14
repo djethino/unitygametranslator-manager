@@ -102,6 +102,9 @@ public static class SmartPassRunner
 
         var context = new PassContext(request.GameName, request.Source, request.Target);
         var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop);
+        // what the server says a prompt costs is kept with the answers, for the model that was asked: a resumed pass cuts its questions the same way
+        var calibration = new StoredCalibration(StoredCalibration.PathIn(request.Folder), model.ModelOf("hypotheses"));
+        model.Calibration = calibration;
 
         ColdChainAnswers? answers = null;
         var guard = new PassGuard(request.RunningGames, PassEstimate.Peak(dataFolder), GameInventory.MemoryLeft(), stop: stop,
@@ -114,7 +117,7 @@ public static class SmartPassRunner
         try
         {
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
-                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers);
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration);
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
             string written = Path.Combine(request.Folder, request.TranslationFile);

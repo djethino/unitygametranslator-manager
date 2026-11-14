@@ -168,6 +168,10 @@ internal static class Program
         Run("RefusedLineChecks.Repairing", RefusedLineChecks.Repairing);
         Run("NameRealignChecks.Realigning", NameRealignChecks.Realigning);
         Run("TextHoldsChecks.Edges", TextHoldsChecks.Edges);
+        Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);
+        Run("PromptBudgetChecks.Cutting", PromptBudgetChecks.Cutting);
+        Run("PromptBudgetChecks.Reading", PromptBudgetChecks.Reading);
+        Run("PassModelChecks.Calibrating", PassModelChecks.Calibrating);
         Run("GivenBackChecks.Asking", GivenBackChecks.Asking);
         Run("BareTermsChecks.Reading", BareTermsChecks.Reading);
         Run("BareTermsChecks.HeadOfAName", BareTermsChecks.HeadOfAName);

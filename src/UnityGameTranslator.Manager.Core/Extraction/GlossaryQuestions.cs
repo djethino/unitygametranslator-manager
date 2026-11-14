@@ -84,7 +84,7 @@ public static class GlossaryQuestions
                 + $" Give its translation into {targetLanguage}, the one these names use most, between the same asterisks.";
         }
 
-        var samples = holder.Texts.Distinct().Where(l => !string.Equals(l, syntax.Wrap(holder.Term), StringComparison.OrdinalIgnoreCase))
+        var samples = holder.Texts.Distinct().Where(l => !Names.Equals(l, syntax.Wrap(holder.Term)))
             .OrderBy(l => l.Length).ThenBy(l => l, StringComparer.Ordinal).Take(3)
             .Select(l => "«" + Regex.Replace(l, @"\[!v\*\d+\]", "3").Replace("\n", " ") + "»").ToList();
         return $"*{holder.Term}* is a term of the game, the same thing everywhere it is written"

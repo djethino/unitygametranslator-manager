@@ -97,7 +97,7 @@ public static class MainPass
         {
             string read = LineQuestion.ReadNote(targetLanguage);
             foreach (var key in keys.Where(k => !derived.IsDerived(k) && !derived.Bare.ContainsKey(k) && !noteOf.ContainsKey(k) && lines.TryGetValue(k, out var l) && l == k && GameGlossary.IsSentenceText(k)
-                                                && !string.Equals(k, gameName, StringComparison.OrdinalIgnoreCase)))
+                                                && !Names.Equals(k, gameName)))
             {
                 givenBackAsked++;
                 if (askLine(key, read) is { } again) { if (again != lines[key]) givenBackChanged++; lines[key] = again; }

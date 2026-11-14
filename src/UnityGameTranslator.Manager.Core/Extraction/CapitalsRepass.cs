@@ -66,9 +66,22 @@ public static class CapitalsRepass
 
     private static int Runs(string s) => Regex.Matches(s, "[ \t]{2,}").Count;
 
-    internal static Regex WholeWords(string s, TermSyntax? syntax = null) =>
-        new("(?<![" + TextHolds.WordClass + (syntax ?? TermSyntax.None).ClassChars + "])" + string.Join(@"\s+", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + (syntax ?? TermSyntax.None).ClassChars + "])",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>A text's words, in order, as whole words of another text — in any case: both are read as their capitals (<see cref="Names.Fold(string)"/>), the socle's one answer to « the same, case aside ».</summary>
+    internal sealed class WholeWordsMatcher
+    {
+        private readonly Regex _pattern;
+
+        public WholeWordsMatcher(string s, TermSyntax? syntax)
+        {
+            string signs = (syntax ?? TermSyntax.None).ClassChars;
+            _pattern = new("(?<![" + TextHolds.WordClass + signs + "])" + string.Join(@"\s+", Names.Fold(s).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + signs + "])",
+                RegexOptions.CultureInvariant);
+        }
+
+        public bool IsMatch(string text) => _pattern.IsMatch(Names.Fold(text));
+    }
+
+    internal static WholeWordsMatcher WholeWords(string s, TermSyntax? syntax = null) => new(s, syntax);
 
     /// <summary>The words of the game written in small letters somewhere: the proof a one-word text in capitals is a word of the language.</summary>
     public static HashSet<string> SmallWords(IEnumerable<string> keys)

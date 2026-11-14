@@ -80,7 +80,7 @@ public static class LexiconRepass
         var lexLines = keys.Where(k => !isDerived(k) && lines.TryGetValue(k, out var l) && l != k).Select(k => (Key: k, Line: lines[k])).ToList();
         // the words of the whole names each line cites (any case): the names' business, never counted as the word's use
         var nameWords = wholeNames.Select(n => (Name: n, Words: LexiconSplits.Words(n))).Where(n => n.Words.Count > 0).ToList();
-        var ignoredOf = lexLines.Select(l => (IReadOnlySet<string>)nameWords.Where(n => l.Key.Contains(n.Name, StringComparison.OrdinalIgnoreCase)).SelectMany(n => n.Words).ToHashSet(StringComparer.Ordinal)).ToList();
+        var ignoredOf = lexLines.Select(l => (IReadOnlySet<string>)nameWords.Where(n => Names.IndexOf(l.Key, n.Name) >= 0).SelectMany(n => n.Words).ToHashSet(StringComparer.Ordinal)).ToList();
         var splits = LexiconSplits.Of(lexLines, i => ignoredOf[i]);
 
         // THE FORMS OF ONE SOURCE WORD (`room`, `rooms`) splitting between the forms of the same two words are one decision: decided apart, `sigil` kept « sigile » and `sigils` « sceaux ».

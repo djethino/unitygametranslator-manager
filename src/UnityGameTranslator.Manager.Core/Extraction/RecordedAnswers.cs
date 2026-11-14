@@ -98,7 +98,7 @@ public sealed class RecordedAnswers<T> : IAnswers<T>
     {
         Source = source;
         WithCrLf = withCrLf;
-        foreach (var (question, answer) in entries) _answers[Normalize(question)] = answer;
+        foreach (var (question, answer) in entries) _answers[WithLfLineEnds(question)] = answer;
         _sorted = _answers.Keys.ToArray();
         Array.Sort(_sorted, StringComparer.Ordinal);
     }
@@ -114,14 +114,15 @@ public sealed class RecordedAnswers<T> : IAnswers<T>
     /// <summary>The recorded questions, line ends as LF, in ordinal order.</summary>
     public IReadOnlyList<string> Questions => _sorted;
 
-    public static string Normalize(string question) => question.Replace("\r\n", "\n");
+    /// <summary>The question with LF alone, as the socle writes line ends (a lone CR is a line end too).</summary>
+    public static string WithLfLineEnds(string question) => UnityGameTranslator.Common.LineEndings.ToLf(question)!;
 
-    public bool TryGet(string question, out T answer) => _answers.TryGetValue(Normalize(question), out answer!);
+    public bool TryGet(string question, out T answer) => _answers.TryGetValue(WithLfLineEnds(question), out answer!);
 
     /// <summary>The answer recorded for a question, or <see cref="QuestionNotRecorded"/>.</summary>
     public T Get(string question)
     {
-        string q = Normalize(question);
+        string q = WithLfLineEnds(question);
         if (_answers.TryGetValue(q, out var answer)) return answer;
         throw Missing(q);
     }

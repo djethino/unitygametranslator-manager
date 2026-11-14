@@ -71,7 +71,7 @@ public static class MixedWordsRepass
     /// (« पилиग्रिम », Cyrillic inside Hindi).</param>
     public static IEnumerable<string> Of(string key, string answer, IReadOnlyCollection<string> targetScripts)
     {
-        var sourceRuns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sourceRuns = new HashSet<string>(Names.Comparer);
         var sourceScripts = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match m in Words.Matches(Markup.Replace(key, " ")))
             foreach (var (script, text) in Runs(m.Value)) { sourceScripts.Add(script); sourceRuns.Add(text); }

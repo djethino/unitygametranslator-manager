@@ -148,7 +148,7 @@ public sealed class PassAsker
     }
 
     /// <summary>The answer already held for a question, or null: nothing is asked, nothing is counted.</summary>
-    public string? Peek(string question) => _held.TryGetValue(RecordedAnswers<string>.Normalize(question), out var answer) ? answer : null;
+    public string? Peek(string question) => _held.TryGetValue(RecordedAnswers<string>.WithLfLineEnds(question), out var answer) ? answer : null;
 
     /// <summary>The answer already held for the first question that <paramref name="match"/> accepts, or null: how a term kept from an earlier pass is found whatever its note said then.</summary>
     public string? PeekWhere(Func<string, bool> match)
@@ -167,7 +167,7 @@ public sealed class PassAsker
     /// <summary>The answer to a question: from the ledger, or from the model once the guard allows it.</summary>
     public string Ask(string question)
     {
-        string q = RecordedAnswers<string>.Normalize(question);
+        string q = RecordedAnswers<string>.WithLfLineEnds(question);
         if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
         _guard?.Check(_step);
         answer = _ask(q);

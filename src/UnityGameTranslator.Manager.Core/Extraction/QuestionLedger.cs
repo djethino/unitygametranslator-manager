@@ -40,7 +40,7 @@ public sealed class QuestionLedger
     public void Append(LedgerEntry entry)
     {
         Directory.CreateDirectory(_folder);
-        string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.Normalize(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
+        string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.WithLfLineEnds(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
         using var file = new FileStream(FileOf(entry.Step), FileMode.Append, FileAccess.Write, FileShare.Read);
         var bytes = new UTF8Encoding(false).GetBytes(line);
         file.Write(bytes, 0, bytes.Length);
@@ -82,7 +82,7 @@ public sealed class QuestionLedger
     /// <summary>The models and levels a question was answered by: what a replay says when it holds the question for another one.</summary>
     public IReadOnlyList<(string Model, string Effort, string Rule)> AnsweredBy(string step, string question)
     {
-        string q = RecordedAnswers<string>.Normalize(question);
+        string q = RecordedAnswers<string>.WithLfLineEnds(question);
         return Read(step, out _).Where(e => e.Question == q).Select(e => (e.Model, e.Effort, e.Rule)).Distinct().ToList();
     }
 
@@ -91,7 +91,7 @@ public sealed class QuestionLedger
     /// in every line it records; an instruction that changes by one letter is another one, and its old answers are not read as its own.
     /// </summary>
     public static string RuleOf(string instruction) =>
-        UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(RecordedAnswers<string>.Normalize(instruction)))).Substring(0, 16));
+        UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(RecordedAnswers<string>.WithLfLineEnds(instruction)))).Substring(0, 16));
 
     // ── a line, exactly ──────────────────────────────────────────────────────────────────────────
 

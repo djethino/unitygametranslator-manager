@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityGameTranslator.Manager.Core.GameFiles;
@@ -65,7 +66,7 @@ public static class ShapingQuestion
     /// is in the component's text by construction — that is how rich text is written — so it is in the mod's key: a transform
     /// never takes it out.
     /// </summary>
-    private static readonly HashSet<string> EngineTags = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> EngineTags = new(Names.Comparer)
     {
         "b", "i", "size", "color", "material", "quad",
         "align", "allcaps", "alpha", "br", "cspace", "font", "font-weight", "gradient", "indent", "line-height",

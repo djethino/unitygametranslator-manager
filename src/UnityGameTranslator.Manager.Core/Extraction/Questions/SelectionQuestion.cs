@@ -142,9 +142,9 @@ texts themselves). If you give a reason, a few words.
         string first = v.Split('-')[0];
         foreach (string name in Languages.Names())
         {
-            if (string.Equals(name, v, StringComparison.OrdinalIgnoreCase)) return true;
+            if (Names.Equals(name, v)) return true;
             string? tag = Languages.CodeOf(name);
-            if (tag != null && (string.Equals(tag, v, StringComparison.OrdinalIgnoreCase) || string.Equals(tag, first, StringComparison.OrdinalIgnoreCase))) return true;
+            if (tag != null && (Names.Equals(tag, v) || Names.Equals(tag, first))) return true;
         }
         return false;
     }

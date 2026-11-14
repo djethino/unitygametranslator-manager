@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
-                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0);
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -130,6 +130,10 @@ public static class MainPass
             }
         }
 
+        // THE SAME TEXT IN ANOTHER CASE: the variants of a text by case alone are made one translation when most of them agree
+        var caseCounts = new CaseVariantsRepass.Counts(0, 0);
+        if (askAgain is not null) caseCounts = CaseVariantsRepass.Run(keys, derived.IsDerived, lines, targetLanguage, askLine);
+
         // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
         int markAsked = 0, markKept = 0;
         if (askAgain is not null)
@@ -154,6 +158,6 @@ public static class MainPass
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
-        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count);
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept);
     }
 }

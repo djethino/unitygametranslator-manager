@@ -58,7 +58,7 @@ public static class CapitalsRepass
         return sb.Append(upper ? rest.ToUpperInvariant() : rest.ToLowerInvariant()).ToString();
     }
 
-    private static string Fold(string s) => s.Trim().ToLowerInvariant().Replace('’', '\'').Replace('ʼ', '\'');
+    internal static string Fold(string s) => s.Trim().ToLowerInvariant().Replace('’', '\'').Replace('ʼ', '\'');
 
     /// <summary>Each punctuation or symbol of a text, in order, markup aside (the hyphen and the apostrophes are no mark here).</summary>
     private static string Marks(string s) =>
@@ -66,7 +66,7 @@ public static class CapitalsRepass
 
     private static int Runs(string s) => Regex.Matches(s, "[ \t]{2,}").Count;
 
-    private static Regex WholeWords(string s) =>
+    internal static Regex WholeWords(string s) =>
         new("(?<![" + TextHolds.WordClass + "*])" + string.Join(@"\s+", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + "*])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

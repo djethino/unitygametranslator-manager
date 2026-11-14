@@ -62,6 +62,9 @@ public static class GameGlossary
     /// </summary>
     public static bool IsNameText(string k) => IsName(k);
 
+    /// <summary>Three spaces or more between two word characters, outside the markup and the slots: a sentence, not a name.</summary>
+    public static bool IsSentenceText(string k) => Sentence(k);
+
     private static bool IsName(string k)
     {
         if (k.IndexOfAny(new[] { '<', '[', '{', '*', '\n', '\r', '\t' }) >= 0 || Sentence(k) || !k.Any(c => UnicodeCategories.Of(c.ToString(), 0) == "Ll")) return false;

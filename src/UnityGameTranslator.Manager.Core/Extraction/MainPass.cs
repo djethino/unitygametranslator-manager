@@ -11,7 +11,8 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
                                     int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0, int SourceLeftAsked = 0, int SourceLeftWithoutLine = 0, int CaseAsked = 0, int CaseKept = 0,
                                     int LexiconSplits = 0, int LexiconOneThing = 0, int LexiconUnanswered = 0, int LexiconAsked = 0, int LexiconKept = 0,
-                                    int MixedLines = 0, int MixedAsked = 0, int MixedKept = 0, int MixedHadNote = 0);
+                                    int MixedLines = 0, int MixedAsked = 0, int MixedKept = 0, int MixedHadNote = 0,
+                                    int NamesOdd = 0, int NamesKept = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -76,6 +77,17 @@ public static class MainPass
             else unanswered.Add(key);
         }
 
+        // THE GAME'S NAMES (a text of two words or more, its last word in a capital, that the glossary does not hold as a term): whole, with the answers the main pass gave
+        var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(k.ToLowerInvariant())).ToList();
+
+        // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what the main pass answered, before any repass
+        var realigned = new NameRealign.Result(new Dictionary<string, string>(), Array.Empty<NameRealign.Row>(), 0);
+        if (askAgain is not null)
+        {
+            realigned = new NameRealign(keys, new Dictionary<string, string>(lines, StringComparer.Ordinal)).Run(wholeNames, derived.IsDerived, targetLanguage, askLine);
+            foreach (var (name, answer) in realigned.Answers) lines[name] = answer;
+        }
+
         // A TEXT IN CAPITALS asked in small letters: the answer is taken unless it lost the text's form or the game's sentences write the earlier one more often. Decided for
         // every text first, then applied: a decision reads the other texts' answers.
         int capsAsked = 0, capsChanged = 0;
@@ -138,7 +150,6 @@ public static class MainPass
         var lexicon = new LexiconRepass.Counts(0, 0, 0, 0, 0);
         if (askAgain is not null && oneThing is not null)
         {
-            var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(k.ToLowerInvariant())).ToList();
             lexicon = LexiconRepass.Run(keys, derived.IsDerived, wholeNames, lines, string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage, targetLanguage, oneThing, askLine);
         }
 
@@ -176,6 +187,7 @@ public static class MainPass
         foreach (var (key, translation) in followers) lines[key] = translation;
 
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
-            lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote);
+            lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote,
+            realigned.Odd, realigned.Answers.Count);
     }
 }

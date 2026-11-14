@@ -171,6 +171,9 @@ internal static class Program
         Run("WordSequenceChecks.SameAsTheRegularExpression", WordSequenceChecks.SameAsTheRegularExpression);
         Run("WordSequenceChecks.WordsAsLetters", WordSequenceChecks.WordsAsLetters);
         Run("WordSequenceChecks.TagNames", WordSequenceChecks.TagNames);
+        Run("CodeNamesChecks.SameAsTheRegularExpressions", CodeNamesChecks.SameAsTheRegularExpressions);
+        Run("CodeNamesChecks.TheRuleOfTheLanguage", CodeNamesChecks.TheRuleOfTheLanguage);
+        Run("CodeNamesChecks.Identifiers", CodeNamesChecks.Identifiers);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

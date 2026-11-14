@@ -20,9 +20,11 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
 /// one for the terms), in what order (the terms first), and what is made of the answers (the derived texts follow their source).
 ///
-/// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms. What it does NOT port, and a pass over a game says so: the
-/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is,
-/// words half in one script), the notes of the lists' entries (they come with the templates' induction), and the lines of the templates.
+/// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms, with its repairs: a sentence given back as written, the names the lines do not follow, the capitals,
+/// the answers left in the source language, the words split two ways, the same text in another case, the final mark, the words half in two scripts, the terms written bare; a line the socle refused
+/// is repaired in <see cref="LineAsker"/> (<see cref="RefusedLine"/>). What it does NOT port, and a pass over a game says so: the notes of the lists' entries (they come with the templates'
+/// induction), and the lines of the templates. Where the order differs from the prototype's (it repairs inside the loop of the texts, a second run reads the first's answers), the pass runs once and
+/// each repair reads what the texts were answered, as <c>analyse/smart-suivi-manager.md</c> says.
 ///
 /// The model is not here: <paramref name="askLine"/> and <paramref name="askTerm"/> are the one door a pass asks through (the ledger, the guard, then a model),
 /// each returning null when nobody could answer.

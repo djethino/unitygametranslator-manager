@@ -18,8 +18,7 @@ public sealed record GlossaryHolder(string Id, string Term, TermKind Kind, IRead
 /// measured by the prototype on one game, 2026-10-31.
 ///
 /// Port of the prototype's glossary block (`ColdTranslate.Run`): which terms there are, the two notes a term is asked with, the word taken from the
-/// answer. What it does NOT port: keeping a name's word only when more than half of its names already hold it — that reads the answers of the main
-/// pass (it comes with the names' realignment), so on a first pass the words of names are asked and said, not yet verified.
+/// answer. Keeping a name's word only when more than half of its names already hold it reads the answers of the main pass: <see cref="MainPass"/> does it, after the texts.
 /// </summary>
 public static class GlossaryQuestions
 {

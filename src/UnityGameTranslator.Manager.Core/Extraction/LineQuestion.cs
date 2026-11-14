@@ -24,6 +24,24 @@ public static class LineQuestion
     /// <summary>The key an answer is kept under: the line, and its note when it has one.</summary>
     public static string Key(string line, string? note) => note is null ? line : line + NoteMark + note;
 
+    /// <summary>What marks the key of a REPASS: a text asked once more by a pass that checks the answer, kept apart from the text's own answer.</summary>
+    public const char RepassMark = '\u0002';
+
+    /// <summary>The key a repass's answer is kept under: its name and the text, after a mark no text of a game starts with.</summary>
+    public static string RepassKey(string name, string line) => RepassMark + name + NoteMark + line;
+
+    /// <summary>The name and the text of a repass key, or false when the key is no repass's.</summary>
+    public static bool IsRepass(string key, out string name, out string line)
+    {
+        name = line = "";
+        if (key.Length < 3 || key[0] != RepassMark) return false;
+        int at = key.IndexOf(NoteMark, 1);
+        if (at < 0) return false;
+        name = key.Substring(1, at - 1);
+        line = key.Substring(at + 1);
+        return true;
+    }
+
     /// <summary>The line and the note of a key (the note null when there is none).</summary>
     public static (string Line, string? Note) Split(string key)
     {

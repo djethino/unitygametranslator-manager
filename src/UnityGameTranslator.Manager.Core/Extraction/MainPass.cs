@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
-                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped);
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -35,8 +35,9 @@ public static class MainPass
     /// <param name="earlier">What an earlier pass answered for a text (by the bare text): what a text of this pass falls back on, and what the words of names are shown and checked against when this pass has no answer of its own for a name.</param>
     /// <param name="askLine">A text and its note to its translation, or null.</param>
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
+    /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
-                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm)
+                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null)
     {
         var derived = DerivedLines.Of(keys);
 
@@ -49,6 +50,7 @@ public static class MainPass
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
         int asked = 0, termAlone = 0;
+        var withNote = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in keys)
         {
             // a term alone: the glossary's word, between its asterisks
@@ -65,9 +67,19 @@ public static class MainPass
 
             string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
             asked++;
+            if (note is not null) withNote.Add(key);
             if (askLine(key, note) is { } said) lines[key] = said;
             else unanswered.Add(key);
         }
+
+        // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
+        int markAsked = 0, markKept = 0;
+        if (askAgain is not null)
+            foreach (var key in FinalMark.Lost(keys, derived.IsDerived, k => lines.TryGetValue(k, out var t) ? t : null, withNote.Contains))
+            {
+                markAsked++;
+                if (FinalMark.Kept(askAgain(FinalMark.Name, key)) is { } kept) { lines[key] = kept; markKept++; }
+            }
 
         // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
         // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
@@ -84,6 +96,6 @@ public static class MainPass
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
-        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped);
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept);
     }
 }

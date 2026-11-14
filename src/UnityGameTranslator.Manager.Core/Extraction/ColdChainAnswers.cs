@@ -126,7 +126,7 @@ public sealed class PrototypeModel
 }
 
 /// <summary>The door the main pass asks through (see <see cref="MainPass.Run"/>).</summary>
-public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm);
+public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm, Func<string, string, string?> AskAgain);
 
 /// <summary>
 /// WHERE EACH STEP OF THE COLD CHAIN GETS ITS ANSWERS: the record of the prototype (<see cref="Recorded"/>) or the one door a real pass
@@ -221,7 +221,8 @@ public sealed class ColdChainAnswers
                 line => Of("translation").Peek(line),
                 (line, note) => Word("translation", LineQuestion.Key(line, note)),
                 // a term kept from an earlier pass is not asked again, whatever its note said then: the note carries the names' earlier translations, which change
-                (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)));
+                (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)),
+                (name, line) => Word("translation", LineQuestion.RepassKey(name, line)));
 
         return new ColdChainAnswers(self)
         {

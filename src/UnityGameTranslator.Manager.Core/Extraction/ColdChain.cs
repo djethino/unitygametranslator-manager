@@ -120,12 +120,12 @@ public static class ColdChain
         if (answered.Main is { } main)
         {
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
-            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm);
+            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain);
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the templates of whole lines are asked as any text is, with no note (their frame's note comes with the templates' induction)
             foreach (var t in extracted.Recipes.Templates.Where(t => t.Line))
                 if (!answers.ContainsKey(t.Key) && main.AskLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
-            steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names");
+            steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names; final marks: {pass.MarkAsked} asked again, {pass.MarkKept} kept");
             glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null);
         }
         else

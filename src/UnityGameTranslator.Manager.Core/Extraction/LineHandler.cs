@@ -33,6 +33,13 @@ public static class LineHandler
     /// <exception cref="QuestionNotRecorded">Nobody could translate it: the outcome and the requests it cost are in the message.</exception>
     public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier)
     {
+        // a repass asks the text bare, once more, by the same question: no note, and no repair of the terms
+        if (LineQuestion.IsRepass(question, out _, out var again))
+        {
+            var retry = LineAsker.Ask(again, null, tokens, job, send);
+            return retry.Text ?? throw new QuestionNotRecorded(question, $"{retry.Outcome} after {retry.Requests} requests");
+        }
+
         var (line, note) = LineQuestion.Split(question);
         var first = LineAsker.Ask(line, note, isTerm ? Array.Empty<string>() : tokens, job, send);
         string? said = first.Text;

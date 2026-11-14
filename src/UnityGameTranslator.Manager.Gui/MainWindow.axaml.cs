@@ -5048,7 +5048,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Which page of a game's card is showing. Home first, always — see TabStrip.</summary>
-    private enum GameTab { Home, Setup, Assets }
+    private enum GameTab { Home, Setup, Assets, Smart }
 
     private GameTab _gameTab = GameTab.Home;
 
@@ -5083,6 +5083,7 @@ public partial class MainWindow : Window
         new GameTabPage(GameTab.Home, "This game", GameHome),
         new GameTabPage(GameTab.Setup, "Set up", GameSetup),
         new GameTabPage(GameTab.Assets, "Assets", GameAssetsPage, AssetsOffered),
+        new GameTabPage(GameTab.Smart, "Smart", GameSmartPage),
     };
 
     /// <summary>The pages this game has — the list above, less those it is not offered.</summary>

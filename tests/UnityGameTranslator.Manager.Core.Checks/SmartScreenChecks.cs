@@ -1,0 +1,65 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+/// <summary>
+/// The Smart tab and the window of Smart defaults, read as source (the windows cannot be built here, like the neighbours' checks): what manager-ui.md and
+/// name-things-in-ui.md say of every screen, held by the build rather than by a comment.
+/// </summary>
+internal static class SmartScreenChecks
+{
+    private static string Here([CallerFilePath] string path = "") => path;
+
+    private static readonly Regex Literal = new("\"((?:[^\"\\\\\\r\\n]|\\\\.)*)\"", RegexOptions.Compiled);
+    private static readonly Regex Deictic = new(@"\b(my|mine|below|above|here)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    public static void Reading()
+    {
+        Program.Section("Smart screens: what the neighbours' rules ask of every screen");
+
+        string gui = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui"));
+        var files = new[] { "MainWindow.Smart.cs", "SmartDefaultsWindow.cs", "SmartChoicesBlock.cs", "ModelListing.cs" }.Select(f => Path.Combine(gui, f)).ToList();
+        Program.Check(files.All(File.Exists), "the sources of the Smart screens are found", string.Join(", ", files.Where(f => !File.Exists(f)).Select(Path.GetFileName)));
+        if (!files.All(File.Exists)) return;
+
+        string page = File.ReadAllText(files[0]);
+
+        // rule 1: nothing a person chooses on the tab is written but by its Apply (N)
+        Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
+            "the tab writes the game's preference in ONE place, and it is Apply (N)", "");
+
+        // jamais d'impasse: the control that starts is enabled by the absence of refusals and says the first one when it is not
+        Program.Check(page.Contains("start.IsEnabled = refusals.Count == 0;", StringComparison.Ordinal) && page.Contains("refusals[0].Text", StringComparison.Ordinal),
+            "Start is greyed while a refusal stands, and its tooltip says the first one", "");
+
+        // rule 3: an act on the card replaces the page in place, never the whole card with its arrival
+        Program.Check(Regex.Matches(page, @"ShowTabBody\(shown, inPlace: true\)").Count == 1 && !Regex.IsMatch(page, @"ShowTabBody\([^)]*\)(?<!inPlace: true\))\s*;") ,
+            "the page redraws in place, through one method", "");
+
+        // rule 2: the program's own dropdown (a SearchPicker), never Avalonia's
+        Program.Check(files.All(f => !File.ReadAllText(f).Contains("ComboBox", StringComparison.Ordinal)), "no ComboBox in the Smart screens", "");
+
+        // names, never implied: no possessive without a referent, no « below », no « here »
+        var offenders = new List<string>();
+        foreach (var file in files)
+        {
+            int number = 0;
+            foreach (var line in File.ReadLines(file))
+            {
+                number++;
+                string code = line.TrimStart();
+                if (code.StartsWith("//", StringComparison.Ordinal) || code.StartsWith("///", StringComparison.Ordinal) || code.StartsWith("*", StringComparison.Ordinal)) continue;
+                foreach (Match m in Literal.Matches(line))
+                    if (Deictic.IsMatch(m.Groups[1].Value)) offenders.Add($"{Path.GetFileName(file)}:{number} {m.Groups[1].Value}");
+            }
+        }
+
+        Program.Check(offenders.Count == 0, "no sentence of the Smart screens says my, mine, below, above or here", string.Join(" | ", offenders));
+
+        // a button carries a verb, a window its name: the labels the neighbours already use
+        Program.Check(page.Contains("\"Open Smart defaults\"", StringComparison.Ordinal) && page.Contains("\"Open Mod defaults\"", StringComparison.Ordinal) && page.Contains("\"Delete recorded answers\"", StringComparison.Ordinal)
+                      && page.Contains("\"Export...\"", StringComparison.Ordinal),
+            "the buttons use the words their neighbours use: Open …, Delete recorded answers, Export...", "");
+    }
+}

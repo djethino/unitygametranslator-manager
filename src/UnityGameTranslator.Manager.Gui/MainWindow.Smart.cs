@@ -1,0 +1,497 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.Detection;
+using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.Install;
+using UnityGameTranslator.Manager.Core.Model;
+using UnityGameTranslator.Manager.Core.Settings;
+using static UnityGameTranslator.Manager.Gui.Ui;
+
+namespace UnityGameTranslator.Manager.Gui;
+
+/// <summary>
+/// The Smart tab: a translation prepared for a game WITHOUT playing it — its files read, an AI asked, a file left. One tab, a suite of steps whose only
+/// point of departure that changes is where it starts from; every question is kept, so a pass stopped anywhere is taken up again where it stopped.
+///
+/// 🔴 It says, where the eye lands before the click, what the pass does, what it does not do yet, what it needs and what it asks of the machine —
+/// and the Start button that cannot start is greyed with the reason beside it, never found out by clicking (ux-rules, « jamais d'impasse »).
+/// 🔴 Nothing a person chooses here is written until `Apply (N)` (manager-ui.md §1): the checkbox, the models, the two languages are held for the session.
+/// 🔴 A pass asks a REAL model. Only this screen builds the probe it asks through; no check and no bench may (SmartPassChecks refuses it).
+/// Plan and decisions: analyse/smart-suivi-manager.md.
+/// </summary>
+public partial class MainWindow
+{
+    /// <summary>What a person chose on a game's Smart tab and has not applied: held for the session, dropped when it equals what is decided.</summary>
+    private sealed class SmartHeld
+    {
+        public bool? UseDefaults;
+        public SmartKindChoice? OwnAll;
+        public Dictionary<string, SmartKindChoice>? Own;
+        public string? From;
+        public string? Into;
+        public IReadOnlyList<string> Models = Array.Empty<string>();
+        public string ModelsSaid = "";
+    }
+
+    /// <summary>A pass of one game: running, or finished with what it said.</summary>
+    private sealed class SmartRun
+    {
+        public CancellationTokenSource Stop = new();
+        public bool Running;
+        public string Progress = "";
+        public SmartPassOutcome? Outcome;
+
+        /// <summary>Writes the progress on the line of the page showing it; coalesced, so a thousand questions are not a thousand redraws.</summary>
+        public Action<string>? Show;
+        public bool Posted;
+    }
+
+    private readonly Dictionary<string, SmartHeld> _smartHeld = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SmartRun> _smartRuns = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> _smartEstimates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The probe a pass asks through: this screen is the only place that gives it a network of its own.</summary>
+    private readonly AiServerProbe _smartProbe = new();
+
+    private SmartHeld HeldSmart(string gamePath) =>
+        _smartHeld.TryGetValue(gamePath, out var held) ? held : _smartHeld[gamePath] = new SmartHeld();
+
+    // ── What is decided, and what is held on top of it ───────────────────────────────────────
+
+    private bool SmartUsesDefaults(string path, GamePreference decided) => HeldSmart(path).UseDefaults ?? decided.UseSmartDefaults ?? true;
+
+    private SmartKindChoice? SmartOwnAll(string path, GamePreference decided) => HeldSmart(path).OwnAll ?? decided.SmartOwnAll;
+
+    private IReadOnlyDictionary<string, SmartKindChoice> SmartOwn(string path, GamePreference decided) =>
+        HeldSmart(path).Own ?? decided.SmartOwn ?? new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);
+
+    /// <summary>The model chosen for a kind in this game, from what is on screen: the defaults, or this game's own choices.</summary>
+    private SmartChoice SmartChoiceOf(string path, GamePreference decided, string kind) =>
+        SmartResolver.For(kind, _settings.Current.Smart, SmartUsesDefaults(path, decided), SmartOwn(path, decided), SmartOwnAll(path, decided));
+
+    /// <summary>How many things differ from what is decided: the checkbox, this game's All actions, each kind of its own — the number `Apply (N)` shows.</summary>
+    private int SmartPending(string path, GamePreference decided)
+    {
+        int n = 0;
+        if (SmartUsesDefaults(path, decided) != (decided.UseSmartDefaults ?? true)) n++;
+        if (!SmartKindChoice.Same(SmartOwnAll(path, decided), decided.SmartOwnAll)) n++;
+        var shown = SmartOwn(path, decided);
+        var saved = decided.SmartOwn ?? new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);
+        foreach (var kind in SmartKinds.All)
+            if (!SmartKindChoice.Same(shown.GetValueOrDefault(kind.Id), saved.GetValueOrDefault(kind.Id))) n++;
+        return n;
+    }
+
+    // ── The page ─────────────────────────────────────────────────────────────────────────────
+
+    private IEnumerable<Control> GameSmartPage(GameReport report)
+    {
+        string path = report.Game.Path;
+        var held = HeldSmart(path);
+        var decided = _preferences.Read(path);
+        string folder = SmartGameState.Folder(_platform, path);
+        var state = SmartGameState.Read(folder);
+        _smartRuns.TryGetValue(path, out var run);
+        bool running = run is { Running: true };
+        string? unreadable = SmartPassPlan.WhyUnreadable(report.Game.Runtime, path);
+
+        var what = new StackPanel { Spacing = 6 };
+        what.Children.Add(Intro("Prepares a translation of this game without playing it. It reads the game's files, asks an AI, and leaves a translation file."));
+        what.Children.Add(Note("Nothing is written in the game until you apply the file."));
+        yield return Card("Smart", null, what);
+
+        if (unreadable is not null)
+        {
+            yield return Callout(unreadable, Tone.Warning);
+            if (state.Answers > 0) yield return Card(AnswersBlock(report, state, folder, running));
+            yield break;
+        }
+
+        // what a pass leaves out, said here, where the eye is before the click
+        var notYet = new StackPanel { Spacing = 4 };
+        foreach (var line in SmartPassPlan.NotDoneYet) notYet.Children.Add(Note(line));
+        yield return Card("Not done yet", "A pass today gives a first translation, not a finished one.", notYet);
+
+        yield return Card("Languages", null, LanguagesBlock(report, held));
+        yield return Card("Steps", null, StepsBlock(state));
+        yield return Card("AI", null, SmartAiBlock(report, decided, held));
+
+        yield return Card("Start", null, StartBlock(report, decided, held, state, run, folder));
+
+        if (File.Exists(Path.Combine(folder, "translation.json")) && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
+
+        yield return Card(AnswersBlock(report, state, folder, running));
+    }
+
+    // ── Languages ────────────────────────────────────────────────────────────────────────────
+
+    private Control LanguagesBlock(GameReport report, SmartHeld held)
+    {
+        var from = new SearchPicker { Width = 240 };
+        var into = new SearchPicker { Width = 240 };
+        LanguageMark.Fill(from, Languages.All());
+        LanguageMark.Fill(into, Languages.All());
+
+        // what the game says about itself, or nothing: the pass never guesses the language of a game
+        held.From ??= Languages.CodeOf(report.LocalTranslation?.SourceLanguage);
+        held.Into ??= _settings.ResolveTargetLanguage();
+        // Select falls back to the FIRST language when it finds none, which would be a guess: only a language that is known is selected
+        if (Languages.Knows(held.From)) ModSettingControls.Select(from, held.From);
+        if (Languages.Knows(held.Into)) ModSettingControls.Select(into, held.Into);
+
+        from.SelectionChanged += (_, _) => { held.From = ModSettingControls.Tag(from); RedrawSmart(report); };
+        into.SelectionChanged += (_, _) => { held.Into = ModSettingControls.Tag(into); RedrawSmart(report); };
+
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(Row("Game is in", from));
+        panel.Children.Add(Row("Translate into", into));
+        panel.Children.Add(Note("These two aim this pass. They are not saved."));
+        return panel;
+    }
+
+    // ── Steps ────────────────────────────────────────────────────────────────────────────────
+
+    private static Control StepsBlock(SmartGameState state)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        foreach (var kind in SmartKinds.All.Where(k => PassSteps.All.Any(s => s.Kind == k.Id)))
+        {
+            var steps = state.Steps.Where(s => s.Kind == kind.Id).ToList();
+            int answers = steps.Sum(s => s.Answers);
+            string said = answers == 0 ? "Not started" : $"{Composition.Amount(answers, "answer", "answers")} kept";
+            var row = new StackPanel { Spacing = 2 };
+            row.Children.Add(Row(kind.Label, new TextBlock { Text = said, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(answers == 0 ? "TextMuted" : "TextPrimary") }));
+            if (steps.Select(s => s.Found).FirstOrDefault(f => f is not null) is { } found) row.Children.Add(Note(found));
+            foreach (var bad in steps.SelectMany(s => s.Unreadable).Take(1)) row.Children.Add(Note("Unreadable line: " + bad, Tone.Warning));
+            panel.Children.Add(row);
+        }
+
+        panel.Children.Add(state.LastReading is { } reading
+            ? Note($"Last pass finished on {reading.At.LocalDateTime:yyyy-MM-dd HH:mm}.")
+            : Note("The number of questions is known once the game's files are read."));
+        return panel;
+    }
+
+    // ── The AI: Smart defaults, or this game's own choices ───────────────────────────────────
+
+    private Control SmartAiBlock(GameReport report, GamePreference decided, SmartHeld held)
+    {
+        string path = report.Game.Path;
+        var panel = new StackPanel { Spacing = 10 };
+
+        var use = new CheckBox { Content = "Use Smart defaults in this game", FontSize = 12, IsChecked = SmartUsesDefaults(path, decided) };
+        use.IsCheckedChanged += (_, _) =>
+        {
+            bool now = use.IsChecked == true;
+            // held only while it differs from what is decided: going back to it is no change
+            held.UseDefaults = now == (decided.UseSmartDefaults ?? true) ? null : now;
+            RedrawSmart(report);
+        };
+        panel.Children.Add(use);
+
+        var smart = _settings.Current.Smart;
+        var server = SmartServers.For(smart, _settings.Current.AiUrl, _settings.Current.AiApiKey);
+        panel.Children.Add(Note(server.Source switch
+        {
+            SmartServerSource.Own => $"Server: {server.Url}",
+            SmartServerSource.ModDefaults => $"Server: Same as Mod defaults ({server.Url})",
+            _ => "Server: none. Mod defaults has no AI server yet.",
+        }, server.Source == SmartServerSource.NotSet ? Tone.Warning : Tone.Neutral));
+
+        if (SmartUsesDefaults(path, decided))
+        {
+            var all = smart.All is { IsSet: true } a ? $"{a.Model} (Reasoning {SmartEfforts.Label(a.Effort)})" : "Not set";
+            int differ = smart.Kinds.Values.Count(k => k.IsSet);
+            panel.Children.Add(Note($"All actions: {all}" + (differ > 0 ? $". {differ} {(differ == 1 ? "action differs" : "actions differ")}." : "")));
+            var open = new Button { Content = "Open Smart defaults", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left };
+            open.Click += async (_, _) => { await OpenSmartDefaultsAsync(); RedrawSmart(report); };
+            panel.Children.Add(open);
+            panel.Children.Add(ApplyBar(report, decided, held));
+            return panel;
+        }
+
+        // this game's own choices, in the same shape as the window's: All actions, then Per action folded
+        var refresh = new Button { Content = "Refresh", FontSize = 12 };
+        var said = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted"), Text = held.ModelsSaid, IsVisible = held.ModelsSaid.Length > 0 };
+        var gear = new SpinningGear(string.Empty, size: 18) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0), IsVisible = false };
+        var block = new SmartChoicesBlock("All actions of this game", refresh);
+        block.Load(SmartOwnAll(path, decided), id => SmartOwn(path, decided).GetValueOrDefault(id));
+        block.SetModels(held.Models);
+
+        block.Changed += (_, _) =>
+        {
+            var shown = block.Read();
+            held.OwnAll = SmartKindChoice.Same(shown.All, decided.SmartOwnAll) ? null : shown.All ?? new SmartKindChoice();
+            held.Own = SameOwn(shown.Kinds, decided.SmartOwn) ? null : shown.Kinds;
+            RedrawSmart(report);
+        };
+        UnityGameTranslator.Manager.Gui.Busy.OnClick(refresh, async () =>
+        {
+            if (server.Url is null) { Ui.Say(said, "There is no AI server to ask.", Tone.Warning); return; }
+            var models = await new ModelListing(_smartProbe, said, gear).ReadAsync(server.Url, server.Key, asked: true);
+            if (models is null) return;
+            held.Models = models;
+            held.ModelsSaid = $"{Composition.Amount(models.Count, "model", "models")} on this server.";
+            RedrawSmart(report);
+        });
+
+        panel.Children.Add(block);
+        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { gear, said } });
+        panel.Children.Add(ApplyBar(report, decided, held));
+        return panel;
+    }
+
+    private static bool SameOwn(IReadOnlyDictionary<string, SmartKindChoice> shown, IReadOnlyDictionary<string, SmartKindChoice>? saved)
+    {
+        saved ??= new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);
+        return SmartKinds.All.All(k => SmartKindChoice.Same(shown.GetValueOrDefault(k.Id), saved.GetValueOrDefault(k.Id)));
+    }
+
+    /// <summary>`Apply (N)`: greyed and with no number when nothing waits; the only thing that writes what was chosen here.</summary>
+    private Control ApplyBar(GameReport report, GamePreference decided, SmartHeld held)
+    {
+        string path = report.Game.Path;
+        int pending = SmartPending(path, decided);
+        var apply = new Button { Content = pending > 0 ? $"Apply ({pending})" : "Apply", IsEnabled = pending > 0, Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTip.SetTip(apply, pending > 0 ? "Keeps these choices for this game." : "Nothing to apply.");
+        apply.Click += (_, _) =>
+        {
+            var preference = _preferences.Read(path);
+            preference.UseSmartDefaults = SmartUsesDefaults(path, decided);
+            preference.SmartOwnAll = SmartOwnAll(path, decided) is { IsSet: true } all ? all.Copy() : null;
+            var own = SmartOwn(path, decided).Where(p => p.Value.IsSet).ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal);
+            preference.SmartOwn = own.Count == 0 ? null : own;
+            _preferences.Set(path, preference);
+            held.UseDefaults = null; held.OwnAll = null; held.Own = null;
+            RedrawSmart(report);
+        };
+        return apply;
+    }
+
+    // ── Start ────────────────────────────────────────────────────────────────────────────────
+
+    private SmartPassInputs SmartInputs(GameReport report, GamePreference decided, SmartHeld held)
+    {
+        string path = report.Game.Path;
+        if (!_smartEstimates.TryGetValue(path, out long estimate))
+        {
+            string? data = SmartPassPlan.DataFolder(path);
+            _smartEstimates[path] = estimate = data is null ? 0 : PassEstimate.Peak(data);
+        }
+
+        return new SmartPassInputs(report.Game.Runtime, path, _running.Paths, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(),
+            SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind),
+            Languages.NameOf(held.From), Languages.NameOf(held.Into));
+    }
+
+    private Control StartBlock(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, SmartRun? run, string folder)
+    {
+        string path = report.Game.Path;
+        var inputs = SmartInputs(report, decided, held);
+        var refusals = SmartPassPlan.Refusals(inputs);
+        bool running = run is { Running: true };
+        var panel = new StackPanel { Spacing = 10 };
+
+        panel.Children.Add(Note("Memory: " + SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory)));
+
+        var start = new Button { Content = state.Started ? "Continue" : "Start", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = !running };
+        start.IsEnabled = refusals.Count == 0;
+        ToolTip.SetTip(start, refusals.Count == 0 ? "Reads the game's files and asks the AI. What is answered is kept." : refusals[0].Text);
+        start.Click += async (_, _) => await StartSmartAsync(report);
+        panel.Children.Add(start);
+
+        // each reason, with the way out: a control that cannot act says why, and where to go
+        foreach (var refusal in refusals)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            line.Children.Add(new TextBlock { Text = refusal.Text, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Foreground = Brush("StatusWarning"), VerticalAlignment = VerticalAlignment.Center });
+            if (refusal.WayOut != SmartWayOut.None)
+            {
+                var way = new Button { Content = refusal.WayOut == SmartWayOut.OpenSmartDefaults ? "Open Smart defaults" : "Open Mod defaults", FontSize = 12 };
+                way.Click += async (_, _) =>
+                {
+                    if (refusal.WayOut == SmartWayOut.OpenSmartDefaults) await OpenSmartDefaultsAsync(); else await OpenSettingsAsync();
+                    RedrawSmart(report);
+                };
+                line.Children.Add(way);
+            }
+            panel.Children.Add(line);
+        }
+
+        if (running)
+        {
+            var progress = new TextBlock { Text = run!.Progress.Length > 0 ? run.Progress : "Starting…", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") };
+            run.Show = text => progress.Text = text;
+            var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Left };
+            stop.Click += (_, _) => { stop.IsEnabled = false; progress.Text = "Stopping after the question in hand…"; run.Stop.Cancel(); };
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SpinningGear(string.Empty, size: 18), progress } });
+            panel.Children.Add(stop);
+        }
+        else if (run?.Outcome is { } outcome)
+        {
+            if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
+            else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));
+            foreach (var (step, asked, reused, unanswered) in outcome.Asked)
+                panel.Children.Add(Note($"{SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step}: {asked} asked, {reused} already answered" + (unanswered > 0 ? $", {unanswered} nobody could answer" : "")));
+        }
+
+        return panel;
+    }
+
+    private async Task StartSmartAsync(GameReport report)
+    {
+        string path = report.Game.Path;
+        var decided = _preferences.Read(path);
+        var held = HeldSmart(path);
+        var inputs = SmartInputs(report, decided, held);
+        if (SmartPassPlan.Refusals(inputs).Count > 0) return;
+
+        var run = new SmartRun { Running = true };
+        _smartRuns[path] = run;
+        RedrawSmart(report);
+
+        var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
+            inputs.Server, inputs.ChoiceOf, () => _running.Paths);
+
+        SmartPassOutcome outcome;
+        try
+        {
+            outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
+            {
+                run.Progress = line;
+                if (run.Posted) return;
+                run.Posted = true;
+                Dispatcher.UIThread.Post(() => { run.Posted = false; run.Show?.Invoke(run.Progress); }, DispatcherPriority.Background);
+            }, run.Stop.Token));
+        }
+        catch (Exception ex)
+        {
+            // the boundary of a pass run off this thread: whatever broke is said to the person and kept in the journal; what was answered stays
+            Faults.Say("MainWindow.StartSmartAsync", ex, report.Game.Name);
+            outcome = new SmartPassOutcome(null, "The pass failed: " + ex.Message + " " + Journal.DetailsIn, false, Array.Empty<(string, int, int, int)>(), null);
+        }
+        finally
+        {
+            run.Running = false;
+        }
+
+        run.Outcome = outcome;
+        RedrawSmart(report);
+    }
+
+    /// <summary>The page again where the person is, when it is the one on screen: an act on the card replaces it in place.</summary>
+    private void RedrawSmart(GameReport report)
+    {
+        if (_shownReport is { } shown && shown.Game.Path == report.Game.Path && _gameTab == GameTab.Smart) ShowTabBody(shown, inPlace: true);
+    }
+
+    // ── The file a pass leaves, and the only act that puts it in the game ────────────────────
+
+    private Control ResultBlock(GameReport report, SmartGameState state, string folder)
+    {
+        string file = Path.Combine(folder, "translation.json");
+        var panel = new StackPanel { Spacing = 10 };
+        string? fileLine = state.LastReading?.Lines.FirstOrDefault(l => l.StartsWith("file:", StringComparison.Ordinal));
+        panel.Children.Add(Note(fileLine is null ? "A translation file is ready." : "A translation file is ready (" + fileLine.Substring("file: ".Length) + ")."));
+        panel.Children.Add(Note("It starts a translation line of its own: it is not linked to a published one."));
+
+        var descriptor = InstalledDescriptor(report);
+        var standing = ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl);
+        bool running = _running.IsRunning(report.Game);
+        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally;
+
+        var apply = ScopeMark.Marked(EditSide.Local, "Apply (1)", ready);
+        apply.Classes.Add("primary");
+        ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
+            : running ? GameWrites.RunningRefusal
+            : standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
+        apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
+        panel.Children.Add(apply);
+
+        var export = new Button { Content = "Export...", HorizontalAlignment = HorizontalAlignment.Left };
+        export.Click += async (_, _) =>
+        {
+            var target = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export translation",
+                SuggestedFileName = "translations.json",
+                DefaultExtension = "json",
+                FileTypeChoices = [new FilePickerFileType("Translation") { Patterns = ["*.json"] }],
+            });
+            if (target?.TryGetLocalPath() is not { } destination) return;
+            File.Copy(file, destination, overwrite: true);
+        };
+        panel.Children.Add(export);
+        return panel;
+    }
+
+    private async Task ApplySmartFileAsync(GameReport report, string file)
+    {
+        var descriptor = InstalledDescriptor(report);
+        if (descriptor is null) return;
+
+        string json = await File.ReadAllTextAsync(file);
+        var body = new StackPanel { Spacing = 6 };
+        if (report.LocalTranslation is { } local)
+        {
+            if (report.LinesAtStake is > 0 and var atStake)
+                body.Children.Add(new TextBlock
+                {
+                    Text = $"This game has {Composition.Amount(atStake, "unpublished line", "unpublished lines")}. They are backed up, but this game will stop using them.",
+                    TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"),
+                });
+            else if (local.EntryCount > 0)
+                body.Children.Add(new TextBlock
+                {
+                    Text = $"The {Composition.Amount(local.EntryCount, "line", "lines")} in this game will be replaced. The current file is backed up.",
+                    TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"),
+                });
+        }
+
+        body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
+        var configured = LocalTranslationProbe.ReadTargetLanguage(report.Game.Path, descriptor);
+        var held = HeldSmart(report.Game.Path);
+        if (!string.IsNullOrWhiteSpace(configured) && held.Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))
+            body.Children.Add(new TextBlock { Text = $"This game is set to {configured}, and this translation is in {Languages.NameOf(into)}. Change the game's language in Set up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
+
+        string verb = report.LocalTranslation is not null ? "Replace" : "Apply";
+        string title = report.LocalTranslation is not null ? $"Replace the translation in {report.Game.Name}?" : $"Put this translation in {report.Game.Name}?";
+        if (!await ConfirmAsync(title, body, verb)) return;
+
+        var installer = new TranslationInstaller(_platform);
+        var written = installer.Install(report.Game, descriptor, json, serverHash: null, installedFrom: "UGT Manager (Smart)",
+                                        languages: (Languages.CodeOf(held.From), Languages.CodeOf(held.Into)));
+        await MessageAsync("Translation", written.Written
+            ? (written.KeptPrevious ? "Done. The previous translation is under Backups." : "Done.")
+            : "Nothing was changed. " + (written.Failure ?? ""));
+        await ShowSelectedAsync();
+    }
+
+    // ── What is kept, and the one act that deletes it ────────────────────────────────────────
+
+    private Control AnswersBlock(GameReport report, SmartGameState state, string folder, bool running)
+    {
+        string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(Note(state.Answers == 0 ? "No answer is kept for this game." : $"{Composition.Amount(state.Answers, "answer", "answers")} kept ({size}). They stay on this computer and are never sent."));
+
+        var delete = new Button { Content = "Delete recorded answers", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = state.Answers > 0 && !running };
+        ToolTip.SetTip(delete, state.Answers == 0 ? "No answer is kept." : running ? "A pass is running." : "Deletes the answers kept for this game.");
+        delete.Click += async (_, _) =>
+        {
+            var body = $"{Composition.Amount(state.Answers, "answer", "answers")} ({size}) will be deleted. The game and its translation are not touched. The next pass asks every question again.";
+            if (!await ConfirmAsync("Delete recorded answers?", body, "Delete")) return;
+            SmartGameState.DeleteAnswers(folder);
+            _smartRuns.Remove(report.Game.Path);
+            RedrawSmart(report);
+        };
+        panel.Children.Add(delete);
+        return panel;
+    }
+}

@@ -24,7 +24,6 @@ public static class SmartPassPlan
     public static readonly IReadOnlyList<string> NotDoneYet = new[]
     {
         "Words half in one script and half in another are not asked again.",
-        "Texts in columns or in paragraphs that the model broke again are kept as it broke them.",
         "Names a game builds from its lists have no line.",
         "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
     };

@@ -160,6 +160,7 @@ internal static class Program
         Run("LexiconQuestionChecks.Asking", LexiconQuestionChecks.Asking);
         Run("LexiconRepassChecks.Asking", LexiconRepassChecks.Asking);
         Run("MixedWordsChecks.Asking", MixedWordsChecks.Asking);
+        Run("RefusedLineChecks.Repairing", RefusedLineChecks.Repairing);
         Run("SourceLeftChecks.Reading", SourceLeftChecks.Reading);
         Run("FinalMarkChecks.Marking", FinalMarkChecks.Marking);
         Run("SmartPassChecks.Planning", SmartPassChecks.Planning);

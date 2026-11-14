@@ -52,6 +52,7 @@ public static class PassSteps
         new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
         new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
+        new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
         // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
         new("translation", "translation", TranslationWords, null, false, Free: true),
         new("glossary", "glossary", TranslationWords, null, false, Free: true),
@@ -162,12 +163,20 @@ public sealed class PassModel
         // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
         if (spec.Free)
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context),
-                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier);
+                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier, SentenceGoesOn);
 
         var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key)
             .GetAwaiter().GetResult();
         return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? "the server gave no answer");
     }
+
+    /// <summary>Whether a sentence of a text goes on across its line breaks, as the model says: null when its answer is neither yes nor no. Asked once per text, when a refused line needs it.</summary>
+    private bool? SentenceGoesOn(string text) => YesNo.Of(Ask("wrap", WrapQuestion.Of(text))) switch
+    {
+        ShapingAnswer.Yes => true,
+        ShapingAnswer.No => false,
+        _ => null,
+    };
 
     private static PassStep Known(string step) => PassSteps.Of(step) ?? throw new ArgumentException("no such step: " + step);
 

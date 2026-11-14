@@ -109,7 +109,8 @@ public static class LineAsker
 {
     /// <summary>One line with its note: the tokens protected, the note added to the instructions, the answer restored.</summary>
     /// <param name="job">How a line is asked (instructions, temperatures, attempts): the game's own settings.</param>
-    public static LineResult Ask(string line, string? note, IReadOnlyList<string> tokens, ModelJob job, ChatSend send)
+    /// <param name="repairs">What a line the socle refused may lean on (<see cref="RefusedLine"/>); null: no repair is tried, the line has no answer.</param>
+    public static LineResult Ask(string line, string? note, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, LineRepairs? repairs = null)
     {
         var asking = note is null ? job : new ModelJob
         {
@@ -125,6 +126,26 @@ public static class LineAsker
         string? said = answer.Outcome == LineOutcome.Translated ? LineQuestion.Unprotect(answer.Text ?? "", map)
             : answer.Outcome == LineOutcome.Declined ? line
             : null;
-        return new LineResult(said, answer.Outcome, answer.Requests);
+        int requests = answer.Requests;
+
+        // a line the socle refused is tried again in the three ways of RefusedLine, none of which loosens a check
+        if (said is null && repairs is not null)
+        {
+            var (bracketed, bracketRequests) = RefusedLine.Brackets(sent, asking, job, send, repairs.Answered);
+            requests += bracketRequests;
+            if (bracketed is not null) said = LineQuestion.Unprotect(bracketed, map);
+            if (said is null && answer.Outcome is LineOutcome.Refused or LineOutcome.Unusable)
+            {
+                if (RefusedLine.Rewrapped(line, sent, answer, repairs.SentenceGoesOn) is { } rewrapped) said = LineQuestion.Unprotect(rewrapped, map);
+                else
+                {
+                    var (paragraphed, paragraphRequests) = RefusedLine.Paragraphed(sent, job, send);
+                    requests += paragraphRequests;
+                    if (paragraphed is not null) said = LineQuestion.Unprotect(paragraphed, map);
+                }
+            }
+        }
+
+        return new LineResult(said, answer.Outcome, requests);
     }
 }

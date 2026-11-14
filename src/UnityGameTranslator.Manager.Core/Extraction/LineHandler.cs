@@ -31,7 +31,8 @@ public static class LineHandler
     /// <param name="isTerm">The question is a term of the glossary, asked alone.</param>
     /// <param name="earlier">What an earlier pass answered for a text (by the bare text), or null.</param>
     /// <exception cref="QuestionNotRecorded">Nobody could translate it: the outcome and the requests it cost are in the message.</exception>
-    public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier)
+    /// <param name="repairs">What a text the socle refused may lean on (<see cref="RefusedLine"/>): the other texts' answers and the wrap question; a term is never repaired.</param>
+    public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier, Func<string, bool?>? sentenceGoesOn = null)
     {
         // a repass asks its text once more as it is given, with its own note when it has one, and no repair of the terms: the final mark asks the text bare;
         // the capitals ask it already in small letters, its tokens protected
@@ -43,7 +44,7 @@ public static class LineHandler
         }
 
         var (line, note) = LineQuestion.Split(question);
-        var first = LineAsker.Ask(line, note, isTerm ? Array.Empty<string>() : tokens, job, send);
+        var first = LineAsker.Ask(line, note, isTerm ? Array.Empty<string>() : tokens, job, send, isTerm || sentenceGoesOn is null ? null : new LineRepairs(earlier, sentenceGoesOn));
         string? said = first.Text;
 
         int termsHere = isTerm ? 0 : GameGlossary.TermsOf(line).Count;

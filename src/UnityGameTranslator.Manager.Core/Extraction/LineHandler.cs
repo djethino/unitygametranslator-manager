@@ -32,7 +32,7 @@ public static class LineHandler
     /// <param name="earlier">What an earlier pass answered for a text (by the bare text), or null.</param>
     /// <exception cref="QuestionNotRecorded">Nobody could translate it: the outcome and the requests it cost are in the message.</exception>
     /// <param name="repairs">What a text the socle refused may lean on (<see cref="RefusedLine"/>): the other texts' answers and the wrap question; a term is never repaired.</param>
-    public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier, Func<string, bool?>? sentenceGoesOn = null)
+    public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier, Func<string, bool?>? sentenceGoesOn = null, TermSyntax? syntax = null)
     {
         // a repass asks its text once more as it is given, with its own note when it has one, and no repair of the terms: the final mark asks the text bare;
         // the capitals ask it already in small letters, its tokens protected
@@ -47,8 +47,9 @@ public static class LineHandler
         var first = LineAsker.Ask(line, note, isTerm ? Array.Empty<string>() : tokens, job, send, isTerm || sentenceGoesOn is null ? null : new LineRepairs(earlier, sentenceGoesOn));
         string? said = first.Text;
 
-        int termsHere = isTerm ? 0 : GameGlossary.TermsOf(line).Count;
-        if (said is not null && termsHere > 0 && GameGlossary.TermsOf(said).Count != termsHere)
+        var terms = syntax ?? TermSyntax.None;
+        int termsHere = isTerm ? 0 : terms.TermsOf(line).Count;
+        if (said is not null && termsHere > 0 && terms.TermsOf(said).Count != termsHere)
         {
             var repairJob = new ModelJob
             {
@@ -56,8 +57,8 @@ public static class LineHandler
                 RepairTemperature = job.RepairTemperature, RepairSeed = job.RepairSeed, Attempts = job.Attempts, OnAttempt = job.OnAttempt,
             };
             string? second = LineAsker.Ask(line, note, tokens, repairJob, send).Text;
-            if (second is not null && GameGlossary.TermsOf(second).Count == termsHere) said = second;
-            else if (earlier(line) is { } before && GameGlossary.TermsOf(before).Count == termsHere) said = before;
+            if (second is not null && terms.TermsOf(second).Count == termsHere) said = second;
+            else if (earlier(line) is { } before && terms.TermsOf(before).Count == termsHere) said = before;
         }
 
         return said ?? throw new QuestionNotRecorded(question, $"{first.Outcome} after {first.Requests} requests");

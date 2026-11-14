@@ -23,7 +23,7 @@ public static class CaseVariantsRepass
 
     /// <param name="lines">The translations; the ones kept are written into it as the groups go, so a later group reads what an earlier one changed.</param>
     /// <param name="ask">A text and its note to the answer, or null.</param>
-    public static Counts Run(IReadOnlyList<string> keys, Func<string, bool> isDerived, Dictionary<string, string> lines, string targetLanguage, Func<string, string, string?> ask)
+    public static Counts Run(IReadOnlyList<string> keys, Func<string, bool> isDerived, Dictionary<string, string> lines, string targetLanguage, Func<string, string, string?> ask, TermSyntax? syntax = null)
     {
         int asked = 0, kept = 0;
         string? Line(string k) => lines.TryGetValue(k, out var t) ? t : null;
@@ -35,10 +35,10 @@ public static class CaseVariantsRepass
                 .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
             if (votes.Count == 0) continue;
 
-            var citingRegex = CapitalsRepass.WholeWords(group.Key);
+            var citingRegex = CapitalsRepass.WholeWords(group.Key, syntax);
             var citingLines = keys.Where(k => CapitalsRepass.Fold(k) != group.Key && citingRegex.IsMatch(k)).Select(Line).Where(t => t is not null)
                 .Select(t => t!.Replace('’', '\'').Replace('ʼ', '\'')).ToList();
-            var heldBy = votes.ToDictionary(g => g.Key, g => { var r = CapitalsRepass.WholeWords(g.Key); return citingLines.Count(t => r.IsMatch(t)); }, StringComparer.Ordinal);
+            var heldBy = votes.ToDictionary(g => g.Key, g => { var r = CapitalsRepass.WholeWords(g.Key, syntax); return citingLines.Count(t => r.IsMatch(t)); }, StringComparer.Ordinal);
             int HeldOf(string? answer) => answer is not null && heldBy.TryGetValue(CapitalsRepass.Fold(answer), out int n) ? n : 0;
 
             IGrouping<string, (string Key, string? Answer)> winner;

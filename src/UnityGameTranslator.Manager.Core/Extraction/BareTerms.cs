@@ -20,7 +20,6 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// </summary>
 public sealed class BareTerms
 {
-    private static readonly Regex Delimited = new(@"\*([^*{}\[\]<>\n]+)\*", RegexOptions.CultureInvariant);
     private static readonly Regex Slots = new(@"\[![^\]]*\]", RegexOptions.CultureInvariant);
     private static readonly Regex Tags = new(@"<[^<>]*>", RegexOptions.CultureInvariant);
     private static readonly Regex SourceWordMarkup = new(@"<[^<>]*>|\[![^\]]*\]", RegexOptions.CultureInvariant);
@@ -34,6 +33,7 @@ public sealed class BareTerms
     private readonly IReadOnlyDictionary<string, string> _nameAnswers;
     private readonly IReadOnlyDictionary<string, string> _mainAnswers;
     private readonly NameRealign _realign;
+    private readonly TermSyntax _syntax;
     private readonly HashSet<string> _establishedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _establishedHeads = new(StringComparer.Ordinal);
     private readonly List<string> _spellings;
@@ -46,8 +46,9 @@ public sealed class BareTerms
     /// <param name="mainAnswers">The main pass's answer to each text, before any repass.</param>
     /// <param name="nameAnswers">What a name was asked again and kept as (<see cref="NameRealign.Result.Answers"/>).</param>
     public BareTerms(IReadOnlyList<string> keys, IReadOnlyCollection<string> wholeNames, IReadOnlyDictionary<string, string> terms, IReadOnlySet<string> nameWords,
-                     IEnumerable<string> spellings, IReadOnlyDictionary<string, string> mainAnswers, IReadOnlyDictionary<string, string> nameAnswers, NameRealign realign)
+                     IEnumerable<string> spellings, IReadOnlyDictionary<string, string> mainAnswers, IReadOnlyDictionary<string, string> nameAnswers, NameRealign realign, TermSyntax? syntax = null)
     {
+        _syntax = syntax ?? TermSyntax.None;
         _keys = keys;
         _wholeNames = wholeNames;
         _wholeNameSet = new HashSet<string>(wholeNames, StringComparer.Ordinal);
@@ -97,6 +98,9 @@ public sealed class BareTerms
         ? (NameAnswer(s) is { } t && t.Trim() != s ? t.Trim() : null)
         : _terms.TryGetValue(Casing.Lower(s)!, out var w) ? w : null;
 
+    /// <summary>The pair of signs the game writes its terms between (none for a game with none).</summary>
+    public TermSyntax Syntax => _syntax;
+
     public bool IsEstablished(string name) => _establishedNames.Contains(name);
     public bool IsEstablishedHead(string head) => _establishedHeads.Contains(head);
 
@@ -109,8 +113,8 @@ public sealed class BareTerms
     public List<string> Of(string k)
     {
         // the terms between asterisks and the slots held as content (\0), the tags as nothing (\u0001)
-        var rest = Tags.Replace(Slots.Replace(Delimited.Replace(k, "\0"), "\0"), m => new string('\u0001', m.Length)).ToCharArray();
-        bool Edge(int i) => i < 0 || i >= rest.Length || !(InWord(rest[i]) || rest[i] == '*');
+        var rest = Tags.Replace(Slots.Replace(_syntax.Replace(k, "\0"), "\0"), m => new string('\u0001', m.Length)).ToCharArray();
+        bool Edge(int i) => i < 0 || i >= rest.Length || !(InWord(rest[i]) || _syntax.IsDelimiter(rest[i]));
         // the start of the text, of a line, or after a punctuation (`.`, `:`, `,`… Unicode Po): a capital asked by the position
         bool SentenceStart(int at)
         {

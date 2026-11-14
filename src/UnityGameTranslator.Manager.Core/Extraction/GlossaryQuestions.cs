@@ -24,14 +24,20 @@ public sealed record GlossaryHolder(string Id, string Term, TermKind Kind, IRead
 public static class GlossaryQuestions
 {
     /// <summary>The terms of an extraction, in the order they are asked (by their lower-case form).</summary>
-    public static IReadOnlyList<GlossaryHolder> Holders(IReadOnlyList<string> keys)
+    /// <summary>
+    /// The mark OUR questions put around the glossary entry they ask about, and read back around the word the model gives: a protocol of the questions, written in the notes to the model, not a fact of the
+    /// game (the game's own signs are its <see cref="TermSyntax"/>).
+    /// </summary>
+    public static readonly TermSyntax Asked = TermSyntax.Between('*', '*');
+
+    public static IReadOnlyList<GlossaryHolder> Holders(IReadOnlyList<string> keys, TermSyntax syntax)
     {
         var spellings = new Dictionary<string, int>(StringComparer.Ordinal);
         var textsOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var kinds = new Dictionary<string, TermKind>(StringComparer.Ordinal);
 
         foreach (var k in keys)
-            foreach (string t in GameGlossary.TermsOf(k))
+            foreach (string t in syntax.TermsOf(k))
             {
                 string id = Casing.Lower(t)!;
                 if (!textsOf.TryGetValue(id, out var l)) textsOf[id] = l = new List<string>();
@@ -61,14 +67,14 @@ public static class GlossaryQuestions
     }
 
     /// <summary>What is asked of the model: the term between the game's own delimiters, alone.</summary>
-    public static string Question(GlossaryHolder holder) => "*" + holder.Term + "*";
+    public static string Question(GlossaryHolder holder) => Asked.Wrap(holder.Term);
 
     /// <summary>
     /// What the question carries after the instructions. For the word of names: the names it ends (at most eight, the shortest, each with the translation
     /// the main pass gave it when there is one and it differs from the name). For a term: up to three texts that use it, the number slots read as « 3 ».
     /// </summary>
     /// <param name="mainPass">What the main pass answered for a text, or null: the answers of an earlier pass.</param>
-    public static string Note(GlossaryHolder holder, string targetLanguage, Func<string, string?> mainPass)
+    public static string Note(GlossaryHolder holder, string targetLanguage, Func<string, string?> mainPass, TermSyntax syntax)
     {
         if (holder.Kind == TermKind.WordOfNames)
         {
@@ -78,7 +84,7 @@ public static class GlossaryQuestions
                 + $" Give its translation into {targetLanguage}, the one these names use most, between the same asterisks.";
         }
 
-        var samples = holder.Texts.Distinct().Where(l => !string.Equals(l, "*" + holder.Term + "*", StringComparison.OrdinalIgnoreCase))
+        var samples = holder.Texts.Distinct().Where(l => !string.Equals(l, syntax.Wrap(holder.Term), StringComparison.OrdinalIgnoreCase))
             .OrderBy(l => l.Length).ThenBy(l => l, StringComparer.Ordinal).Take(3)
             .Select(l => "«" + Regex.Replace(l, @"\[!v\*\d+\]", "3").Replace("\n", " ") + "»").ToList();
         return $"*{holder.Term}* is a term of the game, the same thing everywhere it is written"
@@ -90,14 +96,14 @@ public static class GlossaryQuestions
     /// The word the model gives a term, asked through <paramref name="ask"/> (the question and its note to the answer, null when there is none — see
     /// <see cref="LineAsker"/>). A term is asked once: the caller does not ask one the glossary already holds.
     /// </summary>
-    public static string? Ask(GlossaryHolder holder, string targetLanguage, Func<string, string?> mainPass, Func<string, string, string?> ask) =>
-        WordOf(ask(Question(holder), Note(holder, targetLanguage, mainPass)));
+    public static string? Ask(GlossaryHolder holder, string targetLanguage, Func<string, string?> mainPass, Func<string, string, string?> ask, TermSyntax syntax) =>
+        WordOf(ask(Question(holder), Note(holder, targetLanguage, mainPass, syntax)));
 
     /// <summary>The word an answer gives the term: the first term between asterisks it holds, else the answer bare of its asterisks; null when it is empty.</summary>
     public static string? WordOf(string? given)
     {
         if (given is null) return null;
-        string word = GameGlossary.TermsOf(given).FirstOrDefault() ?? given.Trim().Trim('*').Trim();
+        string word = Asked.TermsOf(given).FirstOrDefault() ?? given.Trim().Trim(Asked.Open, Asked.Close).Trim();
         return word.Length > 0 ? word : null;
     }
 }

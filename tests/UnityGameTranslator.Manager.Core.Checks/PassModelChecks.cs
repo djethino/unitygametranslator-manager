@@ -190,11 +190,11 @@ internal static class PassModelChecks
 
         // a text holding terms whose translation lost them is asked once more at the repair temperature, and a translation still short is not taken over an earlier one that held them
         var lost = new Stub { Sequence = n => n == 0 ? "Bonjour le monde" : "Bonjour *le* monde" };
-        var repairing = new PassModel(ProbeOver(lost), server, Chosen(smart), Context);
+        var repairing = new PassModel(ProbeOver(lost), server, Chosen(smart), Context) { TermSyntax = TestSyntax.Star };
         Program.Check(repairing.Ask("translation", "Hello *world*") == "Bonjour *le* monde" && lost.Bodies.Count == 2,
             "a text that holds a term and whose translation lost it is asked again, and the second answer is kept when it holds the term", $"{lost.Bodies.Count} requests");
         var stillShort = new Stub { Reply = "Bonjour le monde" };
-        var kept = LineHandler.Answer("Hello *world*", false, Array.Empty<string>(), LineHandler.JobOf(Context), ProbeOver(stillShort).Chat("http://127.0.0.1:1", "m", null, default), k => k == "Hello *world*" ? "Salut *monde*" : null);
+        var kept = LineHandler.Answer("Hello *world*", false, Array.Empty<string>(), LineHandler.JobOf(Context), ProbeOver(stillShort).Chat("http://127.0.0.1:1", "m", null, default), k => k == "Hello *world*" ? "Salut *monde*" : null, syntax: TestSyntax.Star);
         Program.Check(kept == "Salut *monde*", "a translation still short of the terms is not taken over an earlier answer that held them", kept);
         var nobody = new Stub { Status = HttpStatusCode.InternalServerError };
         var silent = Throw<QuestionNotRecorded>(() => new PassModel(ProbeOver(nobody), server, Chosen(smart), Context).Ask("translation", "Hello"));

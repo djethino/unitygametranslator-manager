@@ -122,25 +122,30 @@ public static class ColdChain
 
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
         GlossaryReading glossary;
+        // how THIS game writes its terms, measured on its own texts (never assumed): the pair of signs around texts it also writes alone, its tokens aside
+        var delimiter = TermDelimiters.Find(extracted.Keys, tokens.Tokens);
+        var syntax = delimiter?.Syntax ?? TermSyntax.None;
+        answered.SyntaxFound?.Invoke(syntax);
+
         if (answered.Main is { } main)
         {
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
-            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain, input.SourceLanguage, main.OneThing, input.GameName);
+            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax);
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the templates of whole lines are asked as any text is, with no note (their frame's note comes with the templates' induction)
             foreach (var t in extracted.Recipes.Templates.Where(t => t.Line))
                 if (!answers.ContainsKey(t.Key) && main.AskLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
             steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names; sentences given back as written: {pass.GivenBackAsked} asked again, {pass.GivenBackChanged} changed; terms written bare: {pass.BareLines} lines lack a word, {pass.BareAsked} asked again, {pass.BareChanged} changed; names the lines do not follow: {pass.NamesOdd} asked again, {pass.NamesKept} kept; texts in capitals: {pass.CapsAsked} asked in small letters, {pass.CapsChanged} answers changed; words split two ways: {pass.LexiconSplits} found, {pass.LexiconOneThing} named one thing, {pass.LexiconUnanswered} unanswered, {pass.LexiconAsked} lines asked again, {pass.LexiconKept} kept; texts in another case: {pass.CaseAsked} asked again, {pass.CaseKept} kept; answers still in the game's language: {pass.SourceLeftAsked} asked again, {pass.SourceLeftWithoutLine} left without a line; words half in two scripts: {pass.MixedLines} lines, {pass.MixedAsked} asked again, {pass.MixedKept} kept, {pass.MixedHadNote} had a note; final marks: {pass.MarkAsked} asked again, {pass.MarkKept} kept");
-            glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null);
+            glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null, syntax);
         }
         else
         {
             // the texts, then the templates of whole lines (a template of lists has no line, so no question)
             foreach (var key in extracted.Keys.Concat(extracted.Recipes.Templates.Where(t => t.Line).Select(t => t.Key)))
                 if (!answers.ContainsKey(key) && answered.Translation(key) is { } translation) answers[key] = translation;
-            glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary) : GameGlossary.Of(extracted.Keys, answered.Glossary);
+            glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary, syntax) : GameGlossary.Of(extracted.Keys, answered.Glossary, syntax);
         }
-        steps.Add($"glossary: {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
+        steps.Add($"glossary: {(delimiter is null ? "No term is written between signs in this game." : $"Terms are written between {delimiter.Syntax.Pair} in this game: {glossary.Terms.Count(t => t.Kind == TermKind.BetweenDelimiters)} found.")} {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
 
         var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);
         var file = ColdFile.Assemble(header, extracted.Keys, answers, glossary.Terms, extracted.Recipes.Templates, tokens.Tokens, variables.Declared);

@@ -24,11 +24,13 @@ public sealed class NameRealign
     private readonly Dictionary<string, Regex> _regexes = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<string> _keys;
     private readonly IReadOnlyDictionary<string, string> _answers;
+    private readonly TermSyntax _syntax;
 
     /// <param name="keys">The texts of the game.</param>
     /// <param name="answers">The main pass's answer to each text it asked: what the names are measured against.</param>
-    public NameRealign(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> answers)
+    public NameRealign(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> answers, TermSyntax? syntax = null)
     {
+        _syntax = syntax ?? TermSyntax.None;
         _keys = keys;
         _answers = answers;
     }
@@ -48,7 +50,7 @@ public sealed class NameRealign
         if (!_regexes.TryGetValue(name, out var r))
         {
             var words = name.Split(' ');
-            _regexes[name] = r = new Regex("(?<![" + TextHolds.WordClass + "*])" + string.Join(" ", words.Select((w, i) => i == 0 ? EitherCase(w) : WordForms(w))) + "(?![" + TextHolds.WordClass + "*])", RegexOptions.CultureInvariant);
+            _regexes[name] = r = new Regex("(?<![" + TextHolds.WordClass + _syntax.ClassChars + "])" + string.Join(" ", words.Select((w, i) => i == 0 ? EitherCase(w) : WordForms(w))) + "(?![" + TextHolds.WordClass + _syntax.ClassChars + "])", RegexOptions.CultureInvariant);
         }
 
         return r;

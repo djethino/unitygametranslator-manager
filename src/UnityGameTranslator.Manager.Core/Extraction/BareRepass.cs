@@ -32,8 +32,8 @@ public static class BareRepass
         if (missing.Count == 0) return given;
         string note = (entryNote is null ? "" : entryNote + "\n") + bare.Note(missing, targetLanguage);
         var marks = LexiconRepass.Punctuation(given);
-        int terms = GameGlossary.TermsOf(key).Count;
-        bool HoldsAll(string? answer) => answer is not null && GameGlossary.TermsOf(answer).Count == terms && bare.Missing(key, answer).Count == 0 && LexiconRepass.Punctuation(answer).SequenceEqual(marks);
+        int terms = bare.Syntax.TermsOf(key).Count;
+        bool HoldsAll(string? answer) => answer is not null && bare.Syntax.TermsOf(answer).Count == terms && bare.Missing(key, answer).Count == 0 && LexiconRepass.Punctuation(answer).SequenceEqual(marks);
 
         // the line as the last file wrote it, when it already holds every term with the same marks: kept, never asked again — a note worded otherwise asked the aligned lines once more, and the model's second
         // try lost what the first had (`[Multiplication]` back to `[Multiply]`, « unité entièrement chargée » to « surchargée »)

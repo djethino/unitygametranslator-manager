@@ -104,6 +104,9 @@ public sealed class PassModel
     /// <summary>The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>): known once the chain has found them, read when a text is asked.</summary>
     public IReadOnlyList<string> Tokens { get; set; } = Array.Empty<string>();
 
+    /// <summary>How the game writes its terms, known once the chain has measured it: a line that held terms must hold as many in its translation.</summary>
+    public TermSyntax TermSyntax { get; set; } = TermSyntax.None;
+
     /// <param name="choiceOf">What is chosen for a kind of action in this game (<see cref="SmartResolver.For"/>).</param>
     public PassModel(AiServerProbe probe, SmartServer server, Func<string, SmartChoice> choiceOf, PassContext context, CancellationToken stop = default)
     {
@@ -169,7 +172,7 @@ public sealed class PassModel
         // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
         if (spec.Free)
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context),
-                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier, SentenceGoesOn);
+                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier, SentenceGoesOn, TermSyntax);
 
         var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key)
             .GetAwaiter().GetResult();

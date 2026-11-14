@@ -19,6 +19,14 @@ public static class TextChars
         return false;
     }
 
+    /// <summary>Whether a text holds a character a word is made of: a letter, a mark that belongs to one, a private-use letter (Lu Ll Lt Lm Lo Mn Mc Co).</summary>
+    public static bool HasWordCharacter(string text)
+    {
+        for (int i = 0; i < text.Length; i += Width(text, i))
+            if (UnicodeCategories.Of(text, i) is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Mn" or "Mc" or "Co") return true;
+        return false;
+    }
+
     /// <summary>Whether a text is nothing but white space and control characters (Cc), tags aside: a layout, no text.</summary>
     public static bool IsLayout(string text)
     {

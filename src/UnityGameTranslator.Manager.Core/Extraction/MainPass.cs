@@ -31,12 +31,12 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
 /// </summary>
 public static class MainPass
 {
-    private static string? TermNote(string key, string target, IReadOnlyDictionary<string, string> terms)
+    private static string? TermNote(string key, string target, IReadOnlyDictionary<string, string> terms, TermSyntax syntax)
     {
-        var pairs = GameGlossary.TermsOf(key).Distinct().Where(t => terms.ContainsKey(Casing.Lower(t)!)).Select(t => $"*{t}* is *{terms[Casing.Lower(t)!]}*").ToList();
+        var pairs = syntax.TermsOf(key).Distinct().Where(t => terms.ContainsKey(Casing.Lower(t)!)).Select(t => $"{syntax.Wrap(t)} is {syntax.Wrap(terms[Casing.Lower(t)!])}").ToList();
         return pairs.Count == 0 ? null
             : "The game names its terms the same way everywhere: " + string.Join(", ", pairs)
-              + $". Use these names, between their asterisks; an adjective or a verb among them still agrees with this sentence (gender, number, person, mood), as {target} grammar requires.";
+              + $". Use these names, between their {syntax.Name}; an adjective or a verb among them still agrees with this sentence (gender, number, person, mood), as {target} grammar requires.";
     }
 
     /// <param name="tokens">The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>).</param>
@@ -46,15 +46,16 @@ public static class MainPass
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
-                                     Func<string, bool?>? oneThing = null, string? gameName = null)
+                                     Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null)
     {
         var derived = DerivedLines.Of(keys);
+        var syntax = termSyntax ?? TermSyntax.None;
 
         // the terms the game writes between its own delimiters first: a text that holds one is asked with its word
-        var holders = GlossaryQuestions.Holders(keys);
+        var holders = GlossaryQuestions.Holders(keys, syntax);
         var terms = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var holder in holders.Where(h => h.Kind == TermKind.BetweenDelimiters))
-            if (GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm) is { } word) terms[holder.Id] = word;
+            if (GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm, syntax) is { } word) terms[holder.Id] = word;
 
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
@@ -64,9 +65,9 @@ public static class MainPass
         foreach (var key in keys)
         {
             // a term alone: the glossary's word, between its asterisks
-            if (GameGlossary.TermsOf(key) is { Count: 1 } alone && key == "*" + alone[0] + "*" && terms.TryGetValue(Casing.Lower(alone[0])!, out var termWord))
+            if (syntax.TermsOf(key) is { Count: 1 } alone && key == syntax.Wrap(alone[0]) && terms.TryGetValue(Casing.Lower(alone[0])!, out var termWord))
             {
-                lines[key] = "*" + termWord + "*";
+                lines[key] = syntax.Wrap(termWord);
                 termAlone++;
                 continue;
             }
@@ -75,7 +76,7 @@ public static class MainPass
             // the braced shape of a text whose formatted shape an earlier pass answered: derived from that answer
             if (derived.Bare.TryGetValue(key, out var bareKey) && earlier(key) is null && earlier(bareKey) is not null) continue;
 
-            string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
+            string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms, syntax));
             asked++;
             if (note is not null) { withNote.Add(key); noteOf[key] = note; }
             if (askLine(key, note) is { } said) lines[key] = said;
@@ -87,7 +88,7 @@ public static class MainPass
 
         // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what the main pass answered, before any repass
         var mainAnswers = new Dictionary<string, string>(lines, StringComparer.Ordinal);
-        var realign = new NameRealign(keys, mainAnswers);
+        var realign = new NameRealign(keys, mainAnswers, syntax);
         // A SENTENCE GIVEN BACK AS IT IS (declined): asked once more, saying it is a line the player reads. A name or a title declined again is kept as it is. A sentence is told by its spaces between
         // letters, no language involved; never the game's own name, however the file capitalises it (asked again, « Back To The Dawn » came back « Retour à l'aube »). A text asked with a note is not
         // one: its note already said what it is; nor a braced shape that has an unbraced twin (the prototype's later runs derive it from the twin's answer, never ask it)
@@ -122,13 +123,13 @@ public static class MainPass
                 string before = lines[key];
                 if (CapitalsRepass.NoSmallUse(key, smallWords)) continue;
 
-                string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
+                string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms, syntax));
                 string sent = CapitalsRepass.CaseOutsideMarkup(LineQuestion.Protect(key, tokens, out var map), upper: false);
                 capsAsked++;
                 string? small = askAgain(CapitalsRepass.Name, CapitalsRepass.Payload(sent, note));
                 string? fromSmall = small is null ? null : LineQuestion.Unprotect(CapitalsRepass.CaseOutsideMarkup(small, upper: true), map);
 
-                var citing = CapitalsRepass.Citing(key, keys, k => lines.TryGetValue(k, out var t) ? t : null);
+                var citing = CapitalsRepass.Citing(key, keys, k => lines.TryGetValue(k, out var t) ? t : null, syntax);
                 string now = CapitalsRepass.WhyNot(key, before, fromSmall, citing, out _) is null ? fromSmall! : before;
                 if (!CapitalsRepass.SameAnswer(now, before)) decided[key] = now.Trim();
             }
@@ -177,7 +178,7 @@ public static class MainPass
 
         // THE SAME TEXT IN ANOTHER CASE: the variants of a text by case alone are made one translation when most of them agree
         var caseCounts = new CaseVariantsRepass.Counts(0, 0);
-        if (askAgain is not null) caseCounts = CaseVariantsRepass.Run(keys, derived.IsDerived, lines, targetLanguage, askLine);
+        if (askAgain is not null) caseCounts = CaseVariantsRepass.Run(keys, derived.IsDerived, lines, targetLanguage, askLine, syntax);
 
         // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
         int markAsked = 0, markKept = 0;
@@ -200,7 +201,7 @@ public static class MainPass
         var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
         {
-            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm) is not { } word) continue;
+            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm, syntax) is not { } word) continue;
             int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
             if (holding * 2 <= holder.Texts.Count) dropped++;
             else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
@@ -211,7 +212,7 @@ public static class MainPass
         var bareCounts = new BareRepass.Counts(0, 0, 0);
         if (askAgain is not null)
         {
-            var bare = new BareTerms(keys, wholeNames, terms, nameWordIds, holders.SelectMany(h => h.Spellings ?? Array.Empty<string>()), mainAnswers, realigned.Answers, realign);
+            var bare = new BareTerms(keys, wholeNames, terms, nameWordIds, holders.SelectMany(h => h.Spellings ?? Array.Empty<string>()), mainAnswers, realigned.Answers, realign, syntax);
             bareCounts = BareRepass.Run(bare, keys, derived.IsDerived, k => noteOf.GetValueOrDefault(k), earlier, lines, targetLanguage, askLine);
         }
 

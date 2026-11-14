@@ -35,16 +35,10 @@ public sealed record GlossaryReading(IReadOnlyList<GlossaryTerm> Terms, IReadOnl
 public static class GameGlossary
 {
     /// <summary>The game's delimiters around a term, as the display reads them.</summary>
-    private static readonly Regex Delimited = new(@"\*([^*{}\[\]<>\n]+)\*", RegexOptions.Compiled);
-
     /// <summary>A word character: a letter, a mark, a private-use character — never a digit or a sign.</summary>
     private static bool IsWord(string text, int i) => UnicodeCategories.Of(text, i) is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Mn" or "Mc" or "Co";
 
     private static bool IsWord(char c) => IsWord(c.ToString(), 0);
-
-    /// <summary>The terms a text writes between the game's asterisks, in order: words, never a tag or a slot.</summary>
-    public static List<string> TermsOf(string text) =>
-        Delimited.Matches(text).Select(m => m.Groups[1].Value).Where(t => t.Trim() == t && t.Any(IsWord)).ToList();
 
     /// <summary>Three spaces or more between two word characters, outside the markup and the slots: a sentence, not a name.</summary>
     private static bool Sentence(string k)
@@ -67,7 +61,7 @@ public static class GameGlossary
 
     private static bool IsName(string k)
     {
-        if (k.IndexOfAny(new[] { '<', '[', '{', '*', '\n', '\r', '\t' }) >= 0 || Sentence(k) || !k.Any(c => UnicodeCategories.Of(c.ToString(), 0) == "Ll")) return false;
+        if (k.IndexOfAny(new[] { '<', '[', '{', '\n', '\r', '\t' }) >= 0 || Sentence(k) || !k.Any(c => UnicodeCategories.Of(c.ToString(), 0) == "Ll")) return false;
         var words = k.Split(' ');
         if (words.Length < 2 || words.Any(w => w.Length == 0 || !w.All(c => IsWord(c) || c == '-' || c == '\''))) return false;
         return UnicodeCategories.Of(words[^1], 0) is "Lu" or "Lt";
@@ -75,23 +69,23 @@ public static class GameGlossary
 
     /// <param name="keys">The extracted texts.</param>
     /// <param name="kept">The kept glossary: a term in lower case to its word in the target language.</param>
-    public static GlossaryReading Of(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> kept) =>
-        Build(keys, id => kept.TryGetValue(id, out var word) ? word : null, kept.Keys);
+    public static GlossaryReading Of(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> kept, TermSyntax syntax) =>
+        Build(keys, id => kept.TryGetValue(id, out var word) ? word : null, kept.Keys, syntax);
 
     /// <summary>
     /// The same reading, the word of each term asked of <paramref name="wordOf"/> (the one door a real pass asks through): null is « no
     /// word yet ». Nothing is said of the words that no text writes (<see cref="GlossaryReading.NotWritten"/> stays empty): nobody holds a
     /// list of words to compare with.
     /// </summary>
-    public static GlossaryReading Of(IReadOnlyList<string> keys, Func<string, string?> wordOf) => Build(keys, wordOf, null);
+    public static GlossaryReading Of(IReadOnlyList<string> keys, Func<string, string?> wordOf, TermSyntax syntax) => Build(keys, wordOf, null, syntax);
 
-    private static GlossaryReading Build(IReadOnlyList<string> keys, Func<string, string?> wordOf, IEnumerable<string>? keptIds)
+    private static GlossaryReading Build(IReadOnlyList<string> keys, Func<string, string?> wordOf, IEnumerable<string>? keptIds, TermSyntax syntax)
     {
         var spellings = new Dictionary<string, int>(StringComparer.Ordinal);
         var kinds = new Dictionary<string, TermKind>(StringComparer.Ordinal);
         var holders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var k in keys)
-            foreach (string t in TermsOf(k))
+            foreach (string t in syntax.TermsOf(k))
             {
                 string id = Casing.Lower(t)!;
                 holders.Add(id);

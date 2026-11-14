@@ -66,8 +66,8 @@ public static class CapitalsRepass
 
     private static int Runs(string s) => Regex.Matches(s, "[ \t]{2,}").Count;
 
-    internal static Regex WholeWords(string s) =>
-        new("(?<![" + TextHolds.WordClass + "*])" + string.Join(@"\s+", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + "*])",
+    internal static Regex WholeWords(string s, TermSyntax? syntax = null) =>
+        new("(?<![" + TextHolds.WordClass + (syntax ?? TermSyntax.None).ClassChars + "])" + string.Join(@"\s+", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)) + "(?![" + TextHolds.WordClass + (syntax ?? TermSyntax.None).ClassChars + "])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The words of the game written in small letters somewhere: the proof a one-word text in capitals is a word of the language.</summary>
@@ -123,9 +123,9 @@ public static class CapitalsRepass
     }
 
     /// <summary>The answers of the other texts of the game that hold this text as whole words, in any case.</summary>
-    public static IReadOnlyList<string> Citing(string key, IReadOnlyList<string> keys, Func<string, string?> line)
+    public static IReadOnlyList<string> Citing(string key, IReadOnlyList<string> keys, Func<string, string?> line, TermSyntax? syntax = null)
     {
-        var citing = WholeWords(key.Trim());
+        var citing = WholeWords(key.Trim(), syntax);
         return keys.Where(k => Fold(k) != Fold(key) && citing.IsMatch(k)).Select(line).Where(t => t is not null).Select(t => t!.Replace('’', '\'')).ToList();
     }
 

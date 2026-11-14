@@ -185,6 +185,9 @@ public sealed class ColdChainAnswers
     /// <summary>Told the game's tokens as soon as the chain has found them.</summary>
     public Action<IReadOnlyList<string>>? TokensFound { get; private init; }
 
+    /// <summary>Told how the game writes its terms once the chain has measured it, before any text is asked.</summary>
+    public Action<TermSyntax>? SyntaxFound { get; private init; }
+
     /// <summary>Where the main pass of the translation asks, when it is run as a pass (<see cref="MainPass"/>); null when the translation is read from the record's final lines.</summary>
     public MainPassSource? Main { get; private init; }
 
@@ -237,7 +240,7 @@ public sealed class ColdChainAnswers
     /// <param name="askFamilies">Whether the families are asked too; false reads them from the record's file (a bench that has no model for them).</param>
     /// <param name="mainPass">Whether the translation is asked as the prototype's main pass does (the terms, then each text with its notes, the derived ones following) rather than read as final lines.</param>
     /// <param name="tokensFound">Told the game's tokens once the chain has found them, before any text is asked (a real model's door protects them as slots).</param>
-    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true, bool mainPass = false, Action<IReadOnlyList<string>>? tokensFound = null)
+    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true, bool mainPass = false, Action<IReadOnlyList<string>>? tokensFound = null, Action<TermSyntax>? syntaxFound = null)
     {
         var self = new ColdChainAnswers();
         PassAsker Of(string step)
@@ -271,6 +274,7 @@ public sealed class ColdChainAnswers
         {
             Main = main,
             TokensFound = tokensFound,
+            SyntaxFound = syntaxFound,
             Windows = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
             WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses-merge")) : null,
             CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses-code")) : null,

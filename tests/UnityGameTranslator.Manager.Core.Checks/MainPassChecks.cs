@@ -22,7 +22,7 @@ internal static class MainPassChecks
 
         var result = MainPass.Run(keys, "French", tokens, _ => null,
             (line, note) => { lineCalls.Add((line, note)); return Said(line); },
-            (term, note) => { termCalls.Add(term); termNotes.Add(note ?? ""); return term == "*Overclock*" ? "*Surcadence*" : "*Cœur*"; });
+            (term, note) => { termCalls.Add(term); termNotes.Add(note ?? ""); return term == "*Overclock*" ? "*Surcadence*" : "*Cœur*"; }, termSyntax: TestSyntax.Star);
 
         Program.Check(termCalls.SequenceEqual(new[] { "*Overclock*", "*Core*" }), "a term the game writes between its delimiters is asked before the texts, the word of names after them, each once and as the term alone", string.Join(", ", termCalls));
         Program.Check(termNotes[1].Contains("«Basic Core» → «Cœur de base»") && !termNotes[0].Contains("→"),
@@ -43,7 +43,7 @@ internal static class MainPassChecks
             "a text nobody could translate is said, never invented", string.Join(", ", result.Unanswered));
 
         // a word of names that most of its names do not hold is dropped, and said
-        var notHeld = MainPass.Run(keys, "French", tokens, _ => null, (line, note) => "T:" + line, (term, note) => term == "*Overclock*" ? "*Surcadence*" : "*Cœur*");
+        var notHeld = MainPass.Run(keys, "French", tokens, _ => null, (line, note) => "T:" + line, (term, note) => term == "*Overclock*" ? "*Surcadence*" : "*Cœur*", termSyntax: TestSyntax.Star);
         Program.Check(notHeld.Glossary.Count == 1 && notHeld.Glossary.ContainsKey("overclock") && notHeld.NameWordsDropped == 1,
             "a word of names that most of its names do not hold is asked and dropped", notHeld.NameWordsDropped.ToString());
         // …or held by an earlier pass's answers, when this pass has none of its own for a name

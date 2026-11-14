@@ -17,7 +17,7 @@ internal static class GameGlossaryChecks
             "Only One", "Start the next game now Please", "Open the next door now Please", "A PAIR OF", "Tool <b>Core</b>", "Fire bolt", "Ice bolt",   // one name; two sentences; all capitals; a tag; names ending in lower case
         };
         var kept = new Dictionary<string, string>(StringComparer.Ordinal) { ["core"] = "Cœur", ["overclock"] = "Surcadence", ["gone"] = "x" };
-        var read = GameGlossary.Of(keys, kept);
+        var read = GameGlossary.Of(keys, kept, TestSyntax.Star);
 
         Program.Check(read.Terms.Select(t => t.Key).SequenceEqual(new[] { "Core", "overclock" }), "the word that ends several names and the word between delimiters are terms, each under its most written spelling",
             string.Join(" | ", read.Terms.Select(t => $"{t.Key}:{t.Kind}:{t.Uses}")));

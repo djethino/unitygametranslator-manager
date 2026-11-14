@@ -10,7 +10,7 @@ internal static class BareTermsChecks
     {
         var wholeNames = keys.Where(GameGlossary.IsNameText).ToList();
         terms ??= new Dictionary<string, string> { ["overclock"] = "Surcadence" };
-        return new BareTerms(keys, wholeNames, terms, nameWords ?? new HashSet<string>(), spellings ?? new[] { "Overclock" }, answers, nameAnswers ?? new Dictionary<string, string>(), new NameRealign(keys, answers));
+        return new BareTerms(keys, wholeNames, terms, nameWords ?? new HashSet<string>(), spellings ?? new[] { "Overclock" }, answers, nameAnswers ?? new Dictionary<string, string>(), new NameRealign(keys, answers), TestSyntax.Star);
     }
 
     public static void Reading()
@@ -33,7 +33,7 @@ internal static class BareTermsChecks
 
         // a longer term met first holds its place
         var two = new BareTerms(Array.Empty<string>(), Array.Empty<string>(), new Dictionary<string, string> { ["attack unit"] = "Unité d'attaque", ["attack units"] = "Unités d'attaque" }, new HashSet<string>(),
-            new[] { "Attack Unit", "Attack Units" }, none, none, new NameRealign(Array.Empty<string>(), none));
+            new[] { "Attack Unit", "Attack Units" }, none, none, new NameRealign(Array.Empty<string>(), none), TestSyntax.Star);
         Program.Check(two.Of("Send Attack Units and one Attack Unit").SequenceEqual(new[] { "Attack Units", "Attack Unit" }), "a longer term met first holds the place, so its shorter form is not read in it", string.Join("|", two.Of("Send Attack Units and one Attack Unit")));
 
         // a whole name of the file: read in sentences, when its translation is the established one
@@ -79,7 +79,7 @@ internal static class BareTermsChecks
             ["Use the Sync Core"] = "Utilisez le noyau synchro", ["Break the Sync Core now"] = "Cassez le noyau synchro", ["Hold the Sync Core"] = "Tenez le noyau synchro", ["Drop the Sync Core now"] = "Lâchez le noyau synchro",
         };
         var wholeNames = keys.Where(GameGlossary.IsNameText).ToList();
-        var bare = new BareTerms(keys, wholeNames, new Dictionary<string, string> { ["core"] = "noyau" }, new HashSet<string> { "core" }, new[] { "Core" }, answers, new Dictionary<string, string>(), new NameRealign(keys, answers));
+        var bare = new BareTerms(keys, wholeNames, new Dictionary<string, string> { ["core"] = "noyau" }, new HashSet<string> { "core" }, new[] { "Core" }, answers, new Dictionary<string, string>(), new NameRealign(keys, answers), TestSyntax.Star);
         Program.Check(bare.IsEstablished("Sync Core") && !bare.IsEstablished("Copy Core") && bare.IsEstablishedHead("core"), "the name its sentences write is established, the odd one is not, and the word of names its sentences write is an established head",
             $"{bare.IsEstablished("Sync Core")} {bare.IsEstablished("Copy Core")} {bare.IsEstablishedHead("core")}");
         Program.Check(bare.Of("Take a Copy Core home").SequenceEqual(new[] { "Core" }) && bare.Of("Take a Sync Core home").SequenceEqual(new[] { "Sync Core" }),
@@ -96,7 +96,7 @@ internal static class BareTermsChecks
         {
             ["Sync Core"] = "Noyau synchro", ["Use the Sync Core"] = "Utilisez le noyau synchro", ["Break the Sync Core now"] = "Cassez le noyau synchro", ["Hold the Sync Core"] = "Tenez le cœur", ["Drop the Sync Core now"] = "Lâchez le cœur",
         };
-        var half = new BareTerms(keys, keys.Where(GameGlossary.IsNameText).ToList(), new Dictionary<string, string>(), new HashSet<string>(), Array.Empty<string>(), answers, new Dictionary<string, string>(), new NameRealign(keys, answers));
+        var half = new BareTerms(keys, keys.Where(GameGlossary.IsNameText).ToList(), new Dictionary<string, string>(), new HashSet<string>(), Array.Empty<string>(), answers, new Dictionary<string, string>(), new NameRealign(keys, answers), TestSyntax.Star);
         Program.Check(!half.IsEstablished("Sync Core") && half.Of("Take a Sync Core home").Count == 0, "a name held by exactly half of the lines citing it is not established", "");
 
         // and the same for a word of names: held by one sentence of two, it is not an established head, so a name not established does not give it
@@ -105,11 +105,11 @@ internal static class BareTermsChecks
         {
             ["Copy Core"] = "Noyau copié", ["Sync Core"] = "Noyau synchro", ["Use the Copy Core"] = "Utilisez le noyau copié", ["Break the Sync Core now"] = "Cassez le cœur synchro",
         };
-        var one = new BareTerms(heads, heads.Where(GameGlossary.IsNameText).ToList(), new Dictionary<string, string> { ["core"] = "noyau" }, new HashSet<string> { "core" }, new[] { "Core" }, headAnswers, new Dictionary<string, string>(), new NameRealign(heads, headAnswers));
+        var one = new BareTerms(heads, heads.Where(GameGlossary.IsNameText).ToList(), new Dictionary<string, string> { ["core"] = "noyau" }, new HashSet<string> { "core" }, new[] { "Core" }, headAnswers, new Dictionary<string, string>(), new NameRealign(heads, headAnswers), TestSyntax.Star);
         Program.Check(!one.IsEstablishedHead("core") && !one.IsEstablished("Sync Core") && one.Of("Take a Sync Core home").Count == 0, "a word of names held by exactly half of the sentences citing its names is not an established head", "");
 
         // a text all in capitals has no capital to read, even where its words are the spelling's
-        var caps = new BareTerms(Array.Empty<string>(), Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "OVERCLOCK" }, new Dictionary<string, string>(), new Dictionary<string, string>(), new NameRealign(Array.Empty<string>(), new Dictionary<string, string>()));
+        var caps = new BareTerms(Array.Empty<string>(), Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "OVERCLOCK" }, new Dictionary<string, string>(), new Dictionary<string, string>(), new NameRealign(Array.Empty<string>(), new Dictionary<string, string>()), TestSyntax.Star);
         Program.Check(caps.Of("RAISE THE OVERCLOCK LEVEL").Count == 0 && caps.Of("Raise the OVERCLOCK level").Count == 1, "a text written all in capitals is never read bare; the same spelling in a text that also writes small letters is", "");
     }
 
@@ -118,7 +118,7 @@ internal static class BareTermsChecks
         Program.Section("Bare terms: the line asked again, kept only when better");
 
         var none = new Dictionary<string, string>();
-        var bare = new BareTerms(Array.Empty<string>(), Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "Overclock" }, none, none, new NameRealign(Array.Empty<string>(), none));
+        var bare = new BareTerms(Array.Empty<string>(), Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "Overclock" }, none, none, new NameRealign(Array.Empty<string>(), none), TestSyntax.Star);
         string key = "Raise the Overclock level ([!v*0]) now.";
         string given = "Augmentez le niveau de surcharge ([!v*0]) maintenant.";
         var calls = new List<string>();
@@ -146,7 +146,7 @@ internal static class BareTermsChecks
         // in the pass
         var keys = new[] { "Raise the Overclock level", "Plain text", "Raise the Overclock", "Same" };
         var lines = new Dictionary<string, string> { ["Raise the Overclock level"] = "Augmentez le niveau de surcharge", ["Plain text"] = "Texte", ["Raise the Overclock"] = "Augmentez la surcharge", ["Same"] = "Same" };
-        var bare2 = new BareTerms(keys, Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "Overclock" }, lines, none, new NameRealign(keys, lines));
+        var bare2 = new BareTerms(keys, Array.Empty<string>(), new Dictionary<string, string> { ["overclock"] = "Surcadence" }, new HashSet<string>(), new[] { "Overclock" }, lines, none, new NameRealign(keys, lines), TestSyntax.Star);
         var noted = new List<string>();
         var counts = BareRepass.Run(bare2, keys, k => k == "Raise the Overclock", k => k == "Same" ? "x" : null, _ => null, lines, "French", (t, n) => { noted.Add(t); return t == "Raise the Overclock level" ? "Augmentez le niveau de Surcadence" : null; });
         Program.Check(counts == new BareRepass.Counts(1, 1, 1) && lines["Raise the Overclock level"] == "Augmentez le niveau de Surcadence" && lines["Raise the Overclock"] == "Augmentez la surcharge" && noted.Count == 1,

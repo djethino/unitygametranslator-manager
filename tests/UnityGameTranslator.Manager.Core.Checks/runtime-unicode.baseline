@@ -13,7 +13,6 @@ ExtractionReplay.Steps.cs	Trim()	1
 Families.cs	Trim()	1
 FinalMark.cs	Trim()	1
 GameExtraction.cs	regex class (d s w b)	3
-GameGlossary.cs	Trim()	1
 GameRecipes.cs	Trim()	2
 GameRecipes.cs	parse without a culture	4
 GameRecipes.cs	regex class (d s w b)	18

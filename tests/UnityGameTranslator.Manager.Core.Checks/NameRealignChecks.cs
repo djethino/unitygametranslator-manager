@@ -10,7 +10,7 @@ internal static class NameRealignChecks
         Program.Section("Names: a name the lines citing it write another way");
 
         var none = new Dictionary<string, string>();
-        var cites = new NameRealign(Array.Empty<string>(), none);
+        var cites = new NameRealign(Array.Empty<string>(), none, TestSyntax.Star);
         Program.Check(cites.Cites("Pick up Star Coins now", "Star Coin") && cites.Cites("star coins", "Star Coins") == false && cites.Cites("Get the star Coin", "Star Coin") && !cites.Cites("Star Coinage", "Star Coin"),
             "a name is cited by its words in order, each a word's form (an ending of half the word at most); its first letter is read in either case, the others are its own", "");
         Program.Check(!cites.Cites("Patio Key Dug Today", "Key D") && !cites.Cites("Security Terminal", "Security T") && cites.Cites("Use Key Cards", "Key Card") && !cites.Cites("*Star Coin*", "Star Coin"),

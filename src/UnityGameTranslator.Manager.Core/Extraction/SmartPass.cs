@@ -111,7 +111,7 @@ public static class SmartPassRunner
             seen: stage => progress?.Invoke(StageLine(stage, answers)));
         if (guard.WhyNotNow() is { } why) return new SmartPassOutcome(null, why, false, none, null);
 
-        answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens);
+        answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax);
         using var lowered = PassGuard.Lowered(out _);
 
         try

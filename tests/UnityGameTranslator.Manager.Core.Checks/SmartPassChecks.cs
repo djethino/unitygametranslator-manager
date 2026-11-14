@@ -92,7 +92,7 @@ internal static class SmartPassChecks
             Directory.CreateDirectory(Path.Combine(game, "Some_Data"));
             File.WriteAllText(Path.Combine(game, "Some_Data", "globalgamemanagers"), "");
             var silent = new Silent();
-            var probe = new AiServerProbe(new HttpClient(silent, false), _ => new HttpClient(silent, false));
+            var probe = new AiServerProbe(new HttpClient(silent, false), () => new HttpClient(silent, false));
             SmartPassRequest Request(Func<IReadOnlyCollection<string>> running, string? gamePath = null) =>
                 new(gamePath ?? game, "Some", null, "English", "French", folder, probe, new SmartServer("http://127.0.0.1:1", null, SmartServerSource.Own),
                     k => new SmartChoice(new SmartKindChoice { Model = "m" }, SmartChoiceSource.AllActions), running);

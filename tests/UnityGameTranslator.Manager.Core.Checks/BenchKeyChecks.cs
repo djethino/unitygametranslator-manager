@@ -52,7 +52,7 @@ internal static class BenchKeyChecks
 
     private static AiServerProbe ProbeOver(Recording handler) =>
         new(new HttpClient(handler, disposeHandler: false),
-            _ => new HttpClient(handler, disposeHandler: false));
+            () => new HttpClient(handler, disposeHandler: false));
 
     public static void EveryBenchRequestCarriesTheKey()
     {

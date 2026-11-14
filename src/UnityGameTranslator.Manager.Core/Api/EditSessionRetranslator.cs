@@ -172,7 +172,7 @@ public sealed class EditSessionRetranslator
             Attempts = _ai.AttemptsAllowed,
         };
 
-        var answer = LineTranslation.AskModel(key, job, _models.Chat(_ai.AiUrl, _ai.AiModel, _ai.AiApiKey, ct, GameAiSettings.RequestCeiling));
+        var answer = LineTranslation.AskModel(key, job, _models.Chat(_ai.AiUrl, _ai.AiModel, _ai.AiApiKey, ct));
         return answer.Outcome is LineOutcome.Translated or LineOutcome.Declined ? answer.Text : null;
     }
 

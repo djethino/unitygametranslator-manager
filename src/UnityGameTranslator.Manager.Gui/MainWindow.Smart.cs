@@ -351,7 +351,7 @@ public partial class MainWindow
             var progress = new TextBlock { Text = run!.Progress.Length > 0 ? run.Progress : "Starting…", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") };
             run.Show = text => progress.Text = text;
             var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Left };
-            stop.Click += (_, _) => { stop.IsEnabled = false; progress.Text = "Stopping after the question in hand…"; run.Stop.Cancel(); };
+            stop.Click += (_, _) => { stop.IsEnabled = false; progress.Text = "Stopping…"; run.Stop.Cancel(); };
             panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SpinningGear(string.Empty, size: 18), progress } });
             panel.Children.Add(stop);
         }

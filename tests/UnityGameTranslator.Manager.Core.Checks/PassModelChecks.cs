@@ -23,16 +23,29 @@ internal static class PassModelChecks
         public string Error { get; set; } = "";
         /// <summary>When set, the prompt tokens the stand-in server says it counted (`usage.prompt_tokens`).</summary>
         public int? Usage { get; set; }
+        /// <summary>When set, only a request that asks for a response schema is answered with <see cref="Status"/>: the loading of a model is answered as usual.</summary>
+        public bool OnlyWithSchema { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
-            string body = Status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } }, usage = Usage is { } u ? new { prompt_tokens = u } : null }) : Error;
-            return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            var status = OnlyWithSchema && !Bodies[^1].Contains("response_format", StringComparison.Ordinal) ? HttpStatusCode.OK : Status;
+            string body = status == HttpStatusCode.OK ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Sequence?.Invoke(Bodies.Count - 1) ?? Reply } } }, usage = Usage is { } u ? new { prompt_tokens = u } : null }) : Error;
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
     }
 
-    private static AiServerProbe ProbeOver(Stub stub) => new(new HttpClient(stub, false), _ => new HttpClient(stub, false));
+    /// <summary>The requests of a stub that are questions: the one-token request that loads the model, sent before a model's first question, is not.</summary>
+    private static List<string> Asked(Stub stub) => stub.Bodies.Where(b => !IsLoading(b)).ToList();
+
+    private static bool IsLoading(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        return root.TryGetProperty("max_tokens", out var max) && max.GetInt32() == 1 && root.GetProperty("messages").GetArrayLength() == 1;
+    }
+
+    private static AiServerProbe ProbeOver(Stub stub) => new(new HttpClient(stub, false), () => new HttpClient(stub, false));
 
     private static readonly PassContext Context = new("A Game", "English", "French");
 
@@ -121,8 +134,8 @@ internal static class PassModelChecks
         LineTranslation.AskModel("Hello", LineHandler.JobOf(Context), ProbeOver(asMod).Chat(server.Url!, "m", null, default, effort: "none"));
         var asPass = new Stub { Reply = "Bonjour" };
         new PassModel(ProbeOver(asPass), server, k => new SmartChoice(new SmartKindChoice { Model = "m" }, SmartChoiceSource.AllActions), Context).Ask("translation", "Hello");
-        Program.Check(asMod.Bodies.Count >= 1 && asPass.Bodies.Count >= 1 && asMod.Bodies[0] == asPass.Bodies[0],
-            "Recommended for a line of the translation is exactly the first request the mod's own way sends for the same line", asPass.Bodies.FirstOrDefault() ?? "");
+        Program.Check(asMod.Bodies.Count >= 1 && Asked(asPass).Count >= 1 && asMod.Bodies[0] == Asked(asPass)[0],
+            "Recommended for a line of the translation is exactly the first request the mod's own way sends for the same line", Asked(asPass).FirstOrDefault() ?? "");
     }
 
     public static void Asking()
@@ -147,7 +160,7 @@ internal static class PassModelChecks
 
         // routing: its instruction, its schema, ITS model and level, the key of the server
         var answer = model.Ask("routing", "How many of these texts are written in English?");
-        using var sent = JsonDocument.Parse(stub.Bodies[0]);
+        using var sent = JsonDocument.Parse(Asked(stub)[0]);
         var root = sent.RootElement;
         Program.Check(answer == "{\"answer\":\"all\"}" && root.GetProperty("model").GetString() == "route-model" && root.GetProperty("reasoning_effort").GetString() == "none"
                       && root.GetProperty("messages")[0].GetProperty("content").GetString() == RoutingInstruction.Of("A Game", "English", "French")
@@ -158,7 +171,7 @@ internal static class PassModelChecks
 
         // every other kind takes All actions, and the two shaping questions have two schemas under one instruction
         model.Ask("shaping-transforms", "q");
-        using var second = JsonDocument.Parse(stub.Bodies[1]);
+        using var second = JsonDocument.Parse(Asked(stub)[1]);
         Program.Check(second.RootElement.GetProperty("model").GetString() == "all-model" && second.RootElement.GetProperty("reasoning_effort").GetString() == "low"
                       && second.RootElement.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties").TryGetProperty("transforms", out _),
             "a kind with no choice of its own takes All actions; the transformations are asked under their own schema", "");
@@ -170,14 +183,14 @@ internal static class PassModelChecks
         var noModel = new Stub();
         var bare = new PassModel(ProbeOver(noModel), server, Chosen(new SmartSettings()), Context);
         var refused = Throw<PassRefused>(() => bare.Ask("holes", "q"));
-        Program.Check(noModel.Bodies.Count == 0 && refused.Reason.Contains("Placeholders", StringComparison.Ordinal) && stub.Bodies.Count == 2,
+        Program.Check(noModel.Bodies.Count == 0 && refused.Reason.Contains("Placeholders", StringComparison.Ordinal) && Asked(stub).Count == 2,
             "a kind with no model refuses BEFORE any request", refused.Reason);
 
         // a line of the game: asked the way the mod asks (free text, the socle's checks), at the level chosen, the tokens as slots, the note after the instructions
         var line = new Stub { Reply = "Bonjour [!STR*0]" };
         var translating = new PassModel(ProbeOver(line), server, Chosen(smart), Context) { Tokens = LineQuestion.Ordered(new[] { "#P#" }) };
         string translated = translating.Ask("translation", LineQuestion.Key("Hi #P#", "In this text, [!STR*0] stands for the game's #P#."));
-        using var lineSent = JsonDocument.Parse(line.Bodies[0]);
+        using var lineSent = JsonDocument.Parse(Asked(line)[0]);
         var lineRoot = lineSent.RootElement;
         Program.Check(translated == "Bonjour #P#" && lineRoot.GetProperty("model").GetString() == "all-model" && lineRoot.GetProperty("reasoning_effort").GetString() == "low"
                       && !lineRoot.TryGetProperty("response_format", out _) && lineRoot.GetProperty("messages")[1].GetProperty("content").GetString() == "Hi [!STR*0]"
@@ -185,20 +198,21 @@ internal static class PassModelChecks
             "a line is asked as free text through the socle, at the level chosen for its kind, its tokens as slots and its note after the instructions", translated);
         var term = new PassModel(ProbeOver(line), server, Chosen(smart), Context) { Tokens = LineQuestion.Ordered(new[] { "Core" }) };
         line.Reply = "*Cœur*";
-        Program.Check(term.Ask("glossary", LineQuestion.Key("*Core*", "A note.")) == "*Cœur*" && JsonDocument.Parse(line.Bodies[^1]).RootElement.GetProperty("messages")[1].GetProperty("content").GetString() == "*Core*",
+        Program.Check(term.Ask("glossary", LineQuestion.Key("*Core*", "A note.")) == "*Cœur*" && JsonDocument.Parse(Asked(line)[^1]).RootElement.GetProperty("messages")[1].GetProperty("content").GetString() == "*Core*",
             "a term is asked alone, with its note, and no token is protected in it", "");
 
         // a text holding terms whose translation lost them is asked once more at the repair temperature, and a translation still short is not taken over an earlier one that held them
-        var lost = new Stub { Sequence = n => n == 0 ? "Bonjour le monde" : "Bonjour *le* monde" };
+        var lost = new Stub { Sequence = n => n <= 1 ? "Bonjour le monde" : "Bonjour *le* monde" };
         var repairing = new PassModel(ProbeOver(lost), server, Chosen(smart), Context) { TermSyntax = TestSyntax.Star };
-        Program.Check(repairing.Ask("translation", "Hello *world*") == "Bonjour *le* monde" && lost.Bodies.Count == 2,
-            "a text that holds a term and whose translation lost it is asked again, and the second answer is kept when it holds the term", $"{lost.Bodies.Count} requests");
+        Program.Check(repairing.Ask("translation", "Hello *world*") == "Bonjour *le* monde" && Asked(lost).Count == 2,
+            "a text that holds a term and whose translation lost it is asked again, and the second answer is kept when it holds the term", $"{Asked(lost).Count} requests");
         var stillShort = new Stub { Reply = "Bonjour le monde" };
         var kept = LineHandler.Answer("Hello *world*", false, Array.Empty<string>(), LineHandler.JobOf(Context), ProbeOver(stillShort).Chat("http://127.0.0.1:1", "m", null, default), k => k == "Hello *world*" ? "Salut *monde*" : null, syntax: TestSyntax.Star);
         Program.Check(kept == "Salut *monde*", "a translation still short of the terms is not taken over an earlier answer that held them", kept);
         var nobody = new Stub { Status = HttpStatusCode.InternalServerError };
-        var silent = Throw<QuestionNotRecorded>(() => new PassModel(ProbeOver(nobody), server, Chosen(smart), Context).Ask("translation", "Hello"));
-        Program.Check(silent.Message.Contains("NoAnswer", StringComparison.Ordinal), "a text nobody could translate is said, with why, and nothing is recorded", silent.Message.Split('\n')[0]);
+        var silent = Throw<PassRefused>(() => new PassModel(ProbeOver(nobody), server, Chosen(smart), Context).Ask("translation", "Hello"));
+        Program.Check(silent.Message == "Translation: The AI server answered 500." && nobody.Bodies.Count == 1,
+            "a server that answers with an error ends the pass at once, said as a fact, at the request that loads the model", silent.Message);
 
         // a server that does not take the schema ends the pass, named; nothing is recorded; the ledger spares the questions it holds
         string folder = Path.Combine(Path.GetTempPath(), "ugt-check-passmodel-" + Guid.NewGuid().ToString("N"));
@@ -208,15 +222,15 @@ internal static class PassModelChecks
             var ok = new Stub { Reply = "{\"answer\":\"some\"}" };
             var door = new PassModel(ProbeOver(ok), server, Chosen(smart), Context);
             var asker = door.Askers(ledger, 1, null)("routing");
-            Program.Check(asker.Ask("q1") == "{\"answer\":\"some\"}" && asker.Ask("q1") == "{\"answer\":\"some\"}" && ok.Bodies.Count == 1 && asker.Asked == 1 && asker.Reused == 1,
-                "through the ledger, a question is asked once; the second time it is read", $"requests {ok.Bodies.Count}");
+            Program.Check(asker.Ask("q1") == "{\"answer\":\"some\"}" && asker.Ask("q1") == "{\"answer\":\"some\"}" && Asked(ok).Count == 1 && asker.Asked == 1 && asker.Reused == 1,
+                "through the ledger, a question is asked once; the second time it is read", $"requests {Asked(ok).Count}");
             var stored = ledger.Read("routing", out _).Single();
             Program.Check(stored.Model == "route-model" && stored.Effort == "none" && stored.Rule == door.RuleOf("routing"), "the ledger names the model, the level and the fingerprint the answer came from", $"{stored.Model} {stored.Effort}");
 
-            var strict = new Stub { Status = HttpStatusCode.BadRequest, Error = "{\"error\":{\"message\":\"Unsupported parameter: response_format\"}}" };
+            var strict = new Stub { OnlyWithSchema = true, Status = HttpStatusCode.BadRequest, Error = "{\"error\":{\"message\":\"Unsupported parameter: response_format\"}}" };
             var refusing = new PassModel(ProbeOver(strict), server, Chosen(smart), Context).Askers(ledger, 2, null)("holes");
             var said = Throw<PassRefused>(() => refusing.Ask("a holes question"));
-            Program.Check(said.Reason.Contains("response_format", StringComparison.Ordinal) && strict.Bodies.Count == 1 && ledger.Read("holes", out _).Count == 0,
+            Program.Check(said.Reason.Contains("response_format", StringComparison.Ordinal) && Asked(strict).Count == 1 && ledger.Read("holes", out _).Count == 0,
                 "a server that does not take the schema ends the pass with its own words after ONE request, and nothing is recorded for it", said.Reason);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

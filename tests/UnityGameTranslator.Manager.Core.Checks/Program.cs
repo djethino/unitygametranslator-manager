@@ -174,6 +174,8 @@ internal static class Program
         Run("CodeNamesChecks.SameAsTheRegularExpressions", CodeNamesChecks.SameAsTheRegularExpressions);
         Run("CodeNamesChecks.TheRuleOfTheLanguage", CodeNamesChecks.TheRuleOfTheLanguage);
         Run("CodeNamesChecks.Identifiers", CodeNamesChecks.Identifiers);
+        Run("StreamedAnswerChecks.Waiting", StreamedAnswerChecks.Waiting);
+        Run("StreamedAnswerChecks.Failures", StreamedAnswerChecks.Failures);
         Run("TermDelimitersChecks.Finding", TermDelimitersChecks.Finding);
         Run("TermDelimitersChecks.Syntax", TermDelimitersChecks.Syntax);
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);

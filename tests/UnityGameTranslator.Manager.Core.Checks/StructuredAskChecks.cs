@@ -31,7 +31,7 @@ internal static class StructuredAskChecks
         Program.Section("Structured ask: the schema and the level go to the server, a refusal is said");
 
         var stub = new Stub();
-        var probe = new AiServerProbe(new HttpClient(stub, false), _ => new HttpClient(stub, false));
+        var probe = new AiServerProbe(new HttpClient(stub, false), () => new HttpClient(stub, false));
         string schema = SmartActionCases.Build()[0].Schema;
 
         var ok = probe.AskStructuredAsync("http://127.0.0.1:1", "m", "the instruction", "the question", schema, "low").GetAwaiter().GetResult();
@@ -48,18 +48,18 @@ internal static class StructuredAskChecks
 
         // a server that does not take the schema: said once, with its words, and nothing walked down
         var refusing = new Stub { Status = () => HttpStatusCode.BadRequest, Error = "{\"error\":{\"message\":\"Unsupported parameter: response_format\"}}" };
-        var probe2 = new AiServerProbe(new HttpClient(refusing, false), _ => new HttpClient(refusing, false));
+        var probe2 = new AiServerProbe(new HttpClient(refusing, false), () => new HttpClient(refusing, false));
         var said = probe2.AskStructuredAsync("http://127.0.0.1:1", "m", "i", "q", schema, "low").GetAwaiter().GetResult();
         Program.Check(said.Reply is null && said.Refusal!.Contains("refused the request") && said.Refusal.Contains("response_format"), "a server that does not take the schema is said to, with its own words", said.Refusal ?? "");
         Program.Check(refusing.Bodies.Count == 1, "…after ONE request: the refusal of a schema is not walked down the reasoning ladder", refusing.Bodies.Count.ToString());
 
         var silent = new Stub { Status = () => HttpStatusCode.InternalServerError };
-        var none = new AiServerProbe(new HttpClient(silent, false), _ => new HttpClient(silent, false)).AskStructuredAsync("http://127.0.0.1:1", "m", "i", "q", schema, null).GetAwaiter().GetResult();
-        Program.Check(none.Reply is null && none.Refusal == "the server gave no answer", "a server that fails says nothing of our request: no answer, named so", none.Refusal ?? "");
+        var none = new AiServerProbe(new HttpClient(silent, false), () => new HttpClient(silent, false)).AskStructuredAsync("http://127.0.0.1:1", "m", "i", "q", schema, null).GetAwaiter().GetResult();
+        Program.Check(none.Reply is null && none.Refusal == "The AI server answered 500.", "a server that fails with an error says so, as a fact, not as a refusal of our request", none.Refusal ?? "");
 
         // an ordinary ask sends no schema
         var plain = new Stub();
-        new AiServerProbe(new HttpClient(plain, false), _ => new HttpClient(plain, false)).AskAsync("http://127.0.0.1:1", "m", "rules", "text").GetAwaiter().GetResult();
+        new AiServerProbe(new HttpClient(plain, false), () => new HttpClient(plain, false)).AskAsync("http://127.0.0.1:1", "m", "rules", "text").GetAwaiter().GetResult();
         Program.Check(!plain.Bodies[0].Contains("response_format"), "an ordinary question sends no response format", "");
     }
 }

@@ -28,7 +28,7 @@ internal static class SmartActionRunnerChecks
 
     private static Task<IReadOnlyList<SmartActionResult>> Run(Server s, Func<string, string?> effort, List<SmartCaseResult>? told = null)
     {
-        var probe = new AiServerProbe(new HttpClient(s, false), _ => new HttpClient(s, false));
+        var probe = new AiServerProbe(new HttpClient(s, false), () => new HttpClient(s, false));
         return SmartActionRunner.RunAsync(probe, "http://127.0.0.1:1", "m", SmartActionCases.Build(), effort, progress: r => told?.Add(r));
     }
 

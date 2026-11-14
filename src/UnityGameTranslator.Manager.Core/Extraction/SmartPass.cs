@@ -107,8 +107,11 @@ public static class SmartPassRunner
         model.Calibration = calibration;
 
         ColdChainAnswers? answers = null;
+        string where = "";
         var guard = new PassGuard(request.RunningGames, PassEstimate.Peak(dataFolder), GameInventory.MemoryLeft(), stop: stop,
-            seen: stage => progress?.Invoke(StageLine(stage, answers)));
+            seen: stage => { where = stage; progress?.Invoke(StageLine(stage, answers)); });
+        // what the wait for a model is, as it goes: said beside where the pass is
+        model.Heard = text => progress?.Invoke(StageLine(where, answers) + " · " + text);
         if (guard.WhyNotNow() is { } why) return new SmartPassOutcome(null, why, false, none, null);
 
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax);

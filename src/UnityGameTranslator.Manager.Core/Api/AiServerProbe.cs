@@ -147,17 +147,17 @@ public sealed class AiServerProbe
     private readonly HttpClient _http;
 
     /// <summary>How each chat request gets its client; replaced only by checks, which must not open a socket.</summary>
-    private readonly Func<TimeSpan, HttpClient> _chatClients;
+    private readonly Func<HttpClient> _chatClients;
 
     /// <param name="http">The client for lists, discovery and Ollama's own endpoints.</param>
     /// <param name="chatClients">
-    /// The client of one chat request, given its ceiling. Null is the real one (<see cref="Http.Create"/>).
+    /// The client of one chat request. Null is the real one: no timeout, because a question put to a model is as long as it is (<see cref="SendAsync"/>).
     /// A check passes a client over an in-memory handler to see what the bench sends, with no network
     /// and no listening socket (a listener is what the Windows firewall asks about).
     /// </param>
-    public AiServerProbe(HttpClient? http = null, Func<TimeSpan, HttpClient>? chatClients = null)
+    public AiServerProbe(HttpClient? http = null, Func<HttpClient>? chatClients = null)
     {
-        _chatClients = chatClients ?? Http.Create;
+        _chatClients = chatClients ?? (() => Http.Create(Timeout.InfiniteTimeSpan));
         // Short timeout: this runs against a closed port most of the time, and a settings screen
         // that takes ten seconds to say "nothing found" is a settings screen nobody opens twice.
         _http = http ?? Http.Create(TimeSpan.FromSeconds(2));
@@ -538,13 +538,13 @@ public sealed class AiServerProbe
     /// <see cref="SendAsync"/>.
     /// </summary>
     /// <param name="apiKey">Sent as a bearer token when the server needs one — a cloud provider.</param>
-    /// <param name="ceiling">How long one request may take; the bench's two minutes when not said.</param>
+    /// <param name="heard">Told what the wait is, as it goes: the model asked, then how much of its answer has come.</param>
     /// <param name="effort">The reasoning level asked for the first request: « none » for the bench and the editor, the person's own choice for a pass (null: the model's own).</param>
-    public ChatSend Chat(string baseUrl, string model, string? apiKey, CancellationToken ct, TimeSpan? ceiling = null, string? effort = "none") =>
+    public ChatSend Chat(string baseUrl, string model, string? apiKey, CancellationToken ct, string? effort = "none", Action<string>? heard = null) =>
         (messages, temperature, maxTokens, seed) =>
         {
             var wire = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray();
-            return SendAsync(baseUrl, model, wire, temperature, maxTokens, effort, ct, seed, apiKey, ceiling)
+            return SendAsync(baseUrl, model, wire, temperature, maxTokens, effort, ct, seed, apiKey, heard: heard)
                 .GetAwaiter().GetResult();
         };
 
@@ -636,7 +636,7 @@ public sealed class AiServerProbe
     /// </summary>
     private async Task<string?> AskOnceAsync(string baseUrl, string model, string systemPrompt,
                                              string? userContent, string? effort,
-                                             CancellationToken ct, string? apiKey, string? schema = null)
+                                             CancellationToken ct, string? apiKey, string? schema = null, Action<string>? heard = null)
     {
         // Two messages, split exactly as the mod splits them: the rules go in the system turn
         // and only the text to translate goes in the user turn.
@@ -658,24 +658,28 @@ public sealed class AiServerProbe
         // a single word of the answer.
         var maxTokens = Math.Max(200, (userContent ?? systemPrompt).Length * 2);
 
-        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey, schema: schema)
+        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard)
             .ConfigureAwait(false);
     }
 
     /// <summary>What a structured question came back with: the reply, or why there is none.</summary>
     /// <param name="Reply">The model's reply, as it came (a JSON text when the server honoured the schema).</param>
-    /// <param name="Refusal">Null when there is a reply; otherwise what the server said about our request, or that it said nothing.</param>
+    /// <param name="Failure">Null when there is a reply; otherwise what went wrong, as a fact (<see cref="AiFailure"/>).</param>
     /// <param name="PromptTokens">What the server counted for the prompt (<c>usage.prompt_tokens</c>), or null when it did not say or said zero: a fact of this model, read to size the next prompts.</param>
-    public sealed record StructuredReply(string? Reply, string? Refusal, int? PromptTokens = null);
+    public sealed record StructuredReply(string? Reply, AiFailure? Failure, int? PromptTokens = null)
+    {
+        /// <summary>The failure as the sentence a person reads, or null.</summary>
+        public string? Refusal => Failure?.Sentence;
+    }
 
     /// <summary>The prompt tokens the server counted for the last request that came back with a reply; null when it did not say.</summary>
     public int? LastPromptTokens { get; private set; }
 
     /// <summary>
-    /// What the server said when it last refused a request as being about ours (a schema it does not take, a parameter it does not know):
-    /// its words, cut short. Null when the last request was not refused.
+    /// Why the last request got no answer, as a fact (<see cref="AiFailure"/>): the server is not there, it said no to the request, it answered with an error, it cut the answer off, it sent
+    /// something that is not an answer. Null when the last request came back with one.
     /// </summary>
-    public string? LastRefusal { get; private set; }
+    public AiFailure? LastFailure { get; private set; }
 
     /// <summary>
     /// One question of the smart's chain, as its step puts it: the instruction in the system turn, the question in the user turn, the
@@ -685,13 +689,15 @@ public sealed class AiServerProbe
     /// text, and a reply that only looks like the shape asked for would be read as a model that holds the action.
     /// </summary>
     public async Task<StructuredReply> AskStructuredAsync(string baseUrl, string model, string instruction, string question, string schema,
-                                                          string? effort, CancellationToken ct = default, string? apiKey = null)
+                                                          string? effort, CancellationToken ct = default, string? apiKey = null, Action<string>? heard = null)
     {
-        LastRefusal = null;
+        LastFailure = null;
         LastPromptTokens = null;
-        var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema).ConfigureAwait(false);
+        var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema, heard).ConfigureAwait(false);
+        // 🔴 An empty reply is no answer: nothing of it may reach a ledger, where it would be read again at every resume
+        if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model); reply = null; }
         return reply is not null ? new StructuredReply(reply, null, LastPromptTokens)
-            : new StructuredReply(null, LastRefusal is { } said ? "the server refused the request: " + said : "the server gave no answer");
+            : new StructuredReply(null, LastFailure ?? throw new InvalidOperationException("a request with no answer must say why"));
     }
 
     /// <summary>
@@ -713,9 +719,11 @@ public sealed class AiServerProbe
     private async Task<string?> SendAsync(string baseUrl, string model, object messages,
                                           double temperature, int maxTokens, string? effort,
                                           CancellationToken ct, int? seed = null, string? apiKey = null,
-                                          TimeSpan? ceiling = null, string? schema = null)
+                                          string? schema = null, Action<string>? heard = null, bool loading = false)
     {
         _negotiation.ForgetIfChanged($"{baseUrl}|{model}");
+        LastFailure = null;
+        string address = Sanitize.Url(baseUrl);
 
         for (var attempt = 0; attempt < Negotiation.MaxAttempts; attempt++)
         {
@@ -725,7 +733,10 @@ public sealed class AiServerProbe
             {
                 ["model"] = model,
                 ["messages"] = messages,
-                ["stream"] = false,
+                // ⚠ ALWAYS a stream, and no limit on how long it takes: a model that loads, reads a long question and thinks takes the time it takes, and the only signal that it is
+                // still working is what it sends. The mod asks for the whole answer at once (5 minutes, `timeout_ms`): the QUESTION and the checks of the answer are the same, the transport is
+                // not (analyse/smart-suivi-manager.md, « la passe coupée à 120 s »).
+                ["stream"] = true,
                 [_negotiation.TokenField] = maxTokens,
             };
 
@@ -743,7 +754,7 @@ public sealed class AiServerProbe
             if (rung is not null) fields["reasoning_effort"] = rung;
 
             // The answer's shape, asked of the server (a smart action's reply is one closed object). The same field for every provider that
-            // follows the OpenAI chat surface; one that does not will say so and the caller says it too (LastRefusal).
+            // follows the OpenAI chat surface; one that does not will say so and the caller says it too (LastFailure).
             if (schema is not null)
                 fields["response_format"] = new Dictionary<string, object?>
                 {
@@ -755,8 +766,9 @@ public sealed class AiServerProbe
 
             try
             {
+                heard?.Invoke(loading ? $"Loading the model {model}…" : $"Waiting for the model {model}…");
                 using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                using var client = _chatClients(ceiling ?? TimeSpan.FromMinutes(2));
+                using var client = _chatClients();
                 using var request = new HttpRequestMessage(HttpMethod.Post, Endpoints.Chat(baseUrl)) { Content = content };
 
                 // The same header the mod sends. Local servers take none; a cloud provider refuses
@@ -764,44 +776,170 @@ public sealed class AiServerProbe
                 if (!string.IsNullOrEmpty(apiKey))
                     request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 
-                var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+                // The headers are enough: the answer is read as it comes, a fragment at a time
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
-                if (response.IsSuccessStatusCode)
+                if (response.IsSuccessStatusCode) return await ReadAnswerAsync(response, address, model, heard, ct).ConfigureAwait(false);
+
+                int status = (int)response.StatusCode;
+                string error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                string said = SaidIn(error);
+                if (!Negotiation.IsAboutOurRequest(status))
                 {
-                    var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    LastPromptTokens = ReadPromptTokens(body);
-                    return ReadFirstChoice(body);
+                    LastFailure = status is 401 or 403
+                        ? new AiFailure(AiFailureKind.NotAccepted, address, model, said, status)
+                        : new AiFailure(AiFailureKind.Answered, address, model, said, status);
+                    return null;
                 }
 
-                if (!Negotiation.IsAboutOurRequest((int)response.StatusCode)) return null;
-
-                var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                LastRefusal = error.Length > 300 ? error.Substring(0, 300) : error;
+                LastFailure = new AiFailure(AiFailureKind.Refused, address, model, said, status);
                 // ⚠ A refusal of the SHAPE of the answer is the socle's to name (Negotiation.Concede): nothing is given up and nothing is
-                // remembered, so the caller says the server does not take the schema (LastRefusal) and the next question asks again.
+                // remembered, so the caller says the server does not take the schema (LastFailure) and the next question asks again.
                 var concession = _negotiation.Concede(error, schema is not null, out _);
                 if (concession != Concession.Made) return null;
             }
             // 🔴 An abandoned request is not a server that went quiet, and this catch used to
             // swallow both. Reported as "no answer", a cancellation let the suite carry calmly on
             // to the next case and mark all of them failed — the opposite of stopping.
-            //
-            // ⚠ Guarded on the token: HttpClient raises the same exception when its own timeout
-            // runs out, and that one really is a server that did not answer in time.
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
+            // Before any answer: nothing is there to talk to (refused, no such host, a connection that never opened)
+            catch (HttpRequestException ex)
+            {
+                Faults.Say("AiServerProbe.Ask", ex, address);
+                LastFailure = new AiFailure(AiFailureKind.Unreachable, address, model);
+                return null;
+            }
             catch (Exception ex) when (Reading.RequestFailed(ex, ct))
             {
-                // Reported upward as "no answer"; what the server or the network actually did is
-                // kept here, where a report on a translation that never came can find it.
-                Faults.Say("AiServerProbe.Ask", ex, Sanitize.Url(baseUrl));
+                // What the server or the network actually did is kept here, where a report on a translation that never came can find it.
+                Faults.Say("AiServerProbe.Ask", ex, address);
+                LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
                 return null;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// What a successful answer says, read as it arrives. A server that streams sends `data:` lines, each a fragment (the words, or the thinking before them: either one is the sign that it
+    /// is working); one that sends the whole answer at once is read as it always was. The failure of an answer that began and did not end is <see cref="AiFailureKind.Cut"/>.
+    /// </summary>
+    private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string address, string model, Action<string>? heard, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
+        {
+            string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            LastPromptTokens = ReadPromptTokens(body);
+            var whole = ReadFirstChoice(body);
+            if (whole is null) LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
+            return whole;
+        }
+
+        var text = new StringBuilder();
+        int received = 0;
+        bool ended = false;
+        try
+        {
+            using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            string? line;
+            while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) is not null)
+            {
+                // `event:` and `:` comment lines carry nothing of the answer
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                string data = line.Substring(5).Trim();
+                if (data.Length == 0) continue;
+                if (data == "[DONE]") { ended = true; break; }
+
+                using var chunk = JsonDocument.Parse(data);
+                var root = chunk.RootElement;
+                if (root.TryGetProperty("error", out var error))
+                {
+                    LastFailure = new AiFailure(AiFailureKind.Refused, address, model, SaidIn(root.GetRawText()));
+                    return null;
+                }
+
+                if (PromptTokensOf(root) is { } tokens) LastPromptTokens = tokens;
+                if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
+                var choice = choices[0];
+                if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
+                {
+                    if (delta.TryGetProperty("content", out var words) && words.ValueKind == JsonValueKind.String)
+                    {
+                        string piece = words.GetString() ?? "";
+                        text.Append(piece);
+                        received += piece.Length;
+                    }
+
+                    foreach (var thinking in new[] { "reasoning_content", "reasoning" })
+                        if (delta.TryGetProperty(thinking, out var thought) && thought.ValueKind == JsonValueKind.String) received += thought.GetString()?.Length ?? 0;
+                }
+
+                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) ended = true;
+                heard?.Invoke($"{model}: {received:N0} characters received");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or ObjectDisposedException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            Faults.Say("AiServerProbe.Read", ex, address);
+            LastFailure = new AiFailure(AiFailureKind.Cut, address, model, Characters: received);
+            return null;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.Read", ex, address);
+            LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
+            return null;
+        }
+
+        // the stream closed with neither its last mark nor a reason to stop: the server went away in the middle of the answer
+        if (!ended)
+        {
+            LastFailure = new AiFailure(AiFailureKind.Cut, address, model, Characters: received);
+            return null;
+        }
+
+        return text.ToString().Trim();
+    }
+
+    /// <summary>What a server said when it refused: the message of its error when it is a JSON error, else its words, cut short.</summary>
+    private static string SaidIn(string body)
+    {
+        string said = body.Trim();
+        if (!said.StartsWith('{')) return said.Length > 300 ? said.Substring(0, 300) : said;
+        try
+        {
+            using var doc = JsonDocument.Parse(said);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error))
+            {
+                if (error.ValueKind == JsonValueKind.String) said = error.GetString() ?? said;
+                else if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String) said = message.GetString() ?? said;
+            }
+            else if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("message", out var plain) && plain.ValueKind == JsonValueKind.String) said = plain.GetString() ?? said;
+        }
+        catch (JsonException ex)
+        {
+            // it looked like JSON and was not: its own words are the message, and what it was is kept
+            Faults.Say("AiServerProbe.Said", ex, said.Length > 200 ? said[..200] + "…" : said);
+        }
+
+        return said.Length > 300 ? said.Substring(0, 300) : said;
+    }
+
+    /// <summary>
+    /// Loads a model through the same door every question goes through: one token asked, as the mod does when it starts, so the loading is not counted in a question and the
+    /// person sees it for what it is. Null when it went well; the failure otherwise.
+    /// </summary>
+    public async Task<AiFailure?> LoadModelAsync(string baseUrl, string model, string? effort, CancellationToken ct, string? apiKey = null, Action<string>? heard = null)
+    {
+        var messages = new[] { new { role = "user", content = "Hi" } };
+        await SendAsync(baseUrl, model, messages, 0.0, 1, effort, ct, apiKey: apiKey, heard: heard, loading: true).ConfigureAwait(false);
+        return LastFailure;
     }
 
     private async Task<AiTrial> TryOnceAsync(string baseUrl, string model, string? effort,
@@ -1097,10 +1235,7 @@ public sealed class AiServerProbe
         try
         {
             using var document = JsonDocument.Parse(body);
-            return document.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
-                   && usage.TryGetProperty("prompt_tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Number && tokens.TryGetInt32(out int n) && n > 0
-                ? n
-                : null;
+            return PromptTokensOf(document.RootElement);
         }
         catch (JsonException ex)
         {
@@ -1108,6 +1243,13 @@ public sealed class AiServerProbe
             return null;
         }
     }
+
+    /// <summary>The prompt tokens a body or a fragment counts, or null when it does not say (or says zero).</summary>
+    private static int? PromptTokensOf(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object
+        && usage.TryGetProperty("prompt_tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Number && tokens.TryGetInt32(out int n) && n > 0
+            ? n
+            : null;
 
     private static string? ReadFirstChoice(string body)
     {

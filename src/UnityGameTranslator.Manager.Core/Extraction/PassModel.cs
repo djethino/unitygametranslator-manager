@@ -73,7 +73,7 @@ public static class PassSteps
 /// <summary>A pass could not ask: the kind has no model chosen, the server refused the request, or the step's question is not written. Said whole; nothing is recorded for it.</summary>
 public sealed class PassRefused : Exception
 {
-    public PassRefused(string step, string reason) : base($"The pass cannot ask the {step} step: {reason}") { Step = step; Reason = reason; }
+    public PassRefused(string step, string reason) : base($"{SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step}: {reason}") { Step = step; Reason = reason; }
 
     public string Step { get; }
     public string Reason { get; }
@@ -94,12 +94,19 @@ public sealed class PassModel
     private readonly Func<string, SmartChoice> _choiceOf;
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
+    private readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Where the cost a server counts for a prompt is told: the questions of the FAMILIES step (a code assembly asked alone, a window) report their <c>usage.prompt_tokens</c> over the bytes
     /// sent, the first of them freezes it. No other step's prompt is read: the ratio belongs to the question that was cut by it.
     /// </summary>
     public ITokenCalibration? Calibration { get; set; }
+
+    /// <summary>
+    /// Told what the wait is, as it goes: « Waiting for the model … », « Loading the model … », then how many characters of its answer have come. The only sign a question put to a model is still
+    /// alive, since a question has no time limit: the person sees it and stops it when they choose.
+    /// </summary>
+    public Action<string>? Heard { get; set; }
 
     /// <summary>The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>): known once the chain has found them, read when a text is asked.</summary>
     public IReadOnlyList<string> Tokens { get; set; } = Array.Empty<string>();
@@ -169,20 +176,47 @@ public sealed class PassModel
         var choice = Choice(step);
         if (Spaces.IsBlank(_server.Url)) throw new PassRefused(step, "no AI server is set");
 
+        EnsureLoaded(step, choice);
+
         // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
         if (spec.Free)
-            return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context),
-                                      _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, effort: FieldOf(step, choice)), earlier, SentenceGoesOn, TermSyntax);
+        {
+            var chat = _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, FieldOf(step, choice), Heard);
+            // a server that is not there, or cut an answer off, is no verdict on THIS line: the pass stops there and says so, the lines answered stay in the ledger
+            ChatSend guarded = (messages, temperature, maxTokens, seed) =>
+            {
+                var answer = chat(messages, temperature, maxTokens, seed);
+                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw new PassRefused(step, failure.Sentence);
+                return answer;
+            };
+            return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
+        }
 
-        var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key)
+        var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key, Heard)
             .GetAwaiter().GetResult();
+        // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, which the socle's Negotiation must be able to give up for a server that refuses it: asked of
+        // smart-socle). Until then no server's stream says what it counted, nothing is observed, and the prompts stay cut by the bound (PromptPlan): longer in questions, never wrong.
         if (Calibration is not null && step is "hypotheses" or "hypotheses-code" && reply.PromptTokens is > 0)
         {
             int bytes = System.Text.Encoding.UTF8.GetByteCount(spec.Instruction!(_context)) + System.Text.Encoding.UTF8.GetByteCount(question);
             Calibration.Observe((double)reply.PromptTokens.Value / bytes);
         }
 
-        return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? "the server gave no answer");
+        return reply.Reply ?? throw new PassRefused(step, reply.Refusal ?? throw new InvalidOperationException("a question with no answer must say why"));
+    }
+
+    /// <summary>
+    /// Loads the model before its first question of the pass, through the same door as every question (one token, as the mod does when it starts): the loading is then said for what it
+    /// is, and not counted in a question. A server that is not there says so here, at once. What the loading itself is refused, the question will say in its own words.
+    /// </summary>
+    private void EnsureLoaded(string step, SmartKindChoice choice)
+    {
+        if (!_loaded.Add(choice.Model)) return;
+        var failure = _probe.LoadModelAsync(_server.Url!, choice.Model, FieldOf(step, choice), _stop, _server.Key, Heard).GetAwaiter().GetResult();
+        if (failure is null) return;
+        _loaded.Remove(choice.Model);
+        if (failure.StopsAPass) throw new PassRefused(step, failure.Sentence);
+        Diagnostics.Journal.Note("PassModel.Load", $"{choice.Model}: {failure.Sentence}");
     }
 
     /// <summary>Whether a sentence of a text goes on across its line breaks, as the model says: null when its answer is neither yes nor no. Asked once per text, when a refused line needs it.</summary>

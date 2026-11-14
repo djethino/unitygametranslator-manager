@@ -139,6 +139,7 @@ internal static class Program
         GameExtractionChecks.Keys();
         GameExtractionChecks.Writing();
         ColdFileChecks.Assembling();
+        GameGlossaryChecks.Terms();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

@@ -25,7 +25,7 @@ internal static class ColdFileChecks
         };
         var keys = new[] { "Hello", "Lv [!v*0]", "Not answered", "bad \ud800 half" };
         var templates = new[] { Template("[!L*Ranks] arrives", false, ("Ranks", new[] { "novice", "master" })), Template("error [!T*0]", true) };
-        var read = ColdFile.Assemble(Header, keys, answers, templates, new[] { "{p3}", "#Name#" }, Array.Empty<PlayerVariable>());
+        var read = ColdFile.Assemble(Header, keys, answers, Array.Empty<GlossaryTerm>(), templates, new[] { "{p3}", "#Name#" }, Array.Empty<PlayerVariable>());
         using var doc = JsonDocument.Parse(read.Json);
         var root = doc.RootElement;
 
@@ -47,17 +47,29 @@ internal static class ColdFileChecks
 
         // a template whose slot names a list the file does not hold is refused by the socle, not written
         var orphan = ColdFile.Assemble(Header, new[] { "Hello" }, new Dictionary<string, string> { ["Hello"] = "Bonjour", ["[!L*Missing] x"] = "[!L*Missing] y" },
-            new[] { Template("[!L*Missing] x", false) }, Array.Empty<string>(), Array.Empty<PlayerVariable>());
+            Array.Empty<GlossaryTerm>(), new[] { Template("[!L*Missing] x", false) }, Array.Empty<string>(), Array.Empty<PlayerVariable>());
         Program.Check(orphan.Skipped.Any(s => s.Key == "[!L*Missing] x" && s.Why.StartsWith("slot-list-missing", StringComparison.Ordinal)),
             "a line the socle refuses is left out with the socle's own code", string.Join(" | ", orphan.Skipped.Select(s => s.Why)));
 
         // a token the socle refuses stops the file: nothing is handed over that it would refuse
         bool threw = false;
-        try { ColdFile.Assemble(Header, keys, answers, templates, new[] { "bad [!token" }, Array.Empty<PlayerVariable>()); }
+        try { ColdFile.Assemble(Header, keys, answers, Array.Empty<GlossaryTerm>(), templates, new[] { "bad [!token" }, Array.Empty<PlayerVariable>()); }
         catch (InvalidOperationException) { threw = true; }
         Program.Check(threw, "a game token that holds a marker stops the assembly", "");
 
-        var withVariable = ColdFile.Assemble(Header, new[] { "Hello" }, answers, Array.Empty<RecipeTemplate>(), Array.Empty<string>(), new[] { new PlayerVariable(0, "heroName", "Game", "current.heroName") });
+        // the terms of the glossary: a term that is a line of the extraction is THAT line, marked; any other is a line of its own after them
+        var termAnswers = new Dictionary<string, string>(StringComparer.Ordinal) { ["Core"] = "Noyau", ["Hello"] = "Bonjour" };
+        var termed = ColdFile.Assemble(Header, new[] { "Hello", "Core" }, termAnswers,
+            new[] { new GlossaryTerm("Core", "Cœur", TermKind.WordOfNames, 3), new GlossaryTerm("Overclock", "Surcadence", TermKind.BetweenDelimiters, 2) },
+            Array.Empty<RecipeTemplate>(), Array.Empty<string>(), Array.Empty<PlayerVariable>());
+        using var tdoc = JsonDocument.Parse(termed.Json);
+        Program.Check(termed.Lines.Count == 3 && termed.Lines.Select(p => p.Key).SequenceEqual(new[] { "Hello", "Core", "Overclock" }), "a term is one line: the extraction's own when its key is one, else a line written after them", string.Join(" | ", termed.Lines.Select(p => p.Key)));
+        Program.Check(tdoc.RootElement.GetProperty("Core").GetProperty("term").GetBoolean() && tdoc.RootElement.GetProperty("Core").GetProperty("v").GetString() == "Noyau"
+                      && tdoc.RootElement.GetProperty("Overclock").GetProperty("v").GetString() == "Surcadence" && !tdoc.RootElement.GetProperty("Hello").TryGetProperty("term", out _),
+            "only the terms are marked, the line of the extraction keeps its own text, a term of its own has the glossary's word", tdoc.RootElement.GetProperty("Core").ToString());
+        Program.Check(termed.Notes.Any(n => n.Contains("\"Core\"") && n.Contains("Noyau") && n.Contains("Cœur")), "when the line and the glossary say two words, it is said", string.Join(" | ", termed.Notes));
+
+        var withVariable = ColdFile.Assemble(Header, new[] { "Hello" }, answers, Array.Empty<GlossaryTerm>(), Array.Empty<RecipeTemplate>(), Array.Empty<string>(), new[] { new PlayerVariable(0, "heroName", "Game", "current.heroName") });
         using var vdoc = JsonDocument.Parse(withVariable.Json);
         Program.Check(vdoc.RootElement.GetProperty("_variables")[0].GetProperty("path").GetString() == "current.heroName" && vdoc.RootElement.GetProperty("_game").GetProperty("steam_id").ValueKind == JsonValueKind.Null,
             "the variables the player fills are the file's `_variables`; a game with no Steam id says null", vdoc.RootElement.GetProperty("_variables").ToString());

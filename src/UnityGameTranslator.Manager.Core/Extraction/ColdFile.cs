@@ -14,7 +14,8 @@ public sealed record ColdFileSkip(string Key, string Why);
 /// <param name="Format">The format the file must be stamped with: that of what it CONTAINS (<see cref="TranslationFormat.OfContent"/>).</param>
 /// <param name="Lines">The lines in the file's order, each with its capture-order index.</param>
 /// <param name="Skipped">Every extracted text or template that is not a line of the file, with the reason: no answer yet, a lone surrogate, a refusal of the socle.</param>
-public sealed record ColdFileReading(int Format, IReadOnlyList<KeyValuePair<string, TranslationLine>> Lines, IReadOnlyList<ColdFileSkip> Skipped, string Json);
+/// <param name="Notes">What the assembly decided that a person may want to read: a term whose line says another word than the glossary.</param>
+public sealed record ColdFileReading(int Format, IReadOnlyList<KeyValuePair<string, TranslationLine>> Lines, IReadOnlyList<ColdFileSkip> Skipped, IReadOnlyList<string> Notes, string Json);
 
 /// <summary>
 /// THE FILE A COLD TRANSLATION LEAVES — a new `translations.json` for a game (a new lineage, no link to the site): the lines the
@@ -33,13 +34,15 @@ public static class ColdFile
 
     /// <param name="keys">The extracted texts (<see cref="ExtractedTexts.Keys"/>), in the order the file lists them.</param>
     /// <param name="answers">The translation of each key. A key with none is left out and said.</param>
+    /// <param name="terms">The terms of the game the glossary kept (<see cref="GameGlossary"/>): each is ONE line marked `term` — the line of the extraction when its key is one, else a line of its own with the glossary's word.</param>
     /// <param name="templates">The templates of the names the game glues (<see cref="RecipeReading.Templates"/>): their lines follow the extracted texts, their lists go to `_lists`.</param>
     /// <param name="tokens">The game's tokens (<see cref="TokenReading.Tokens"/>): written in `_lists.tokens`.</param>
     /// <param name="variables">What the player types and the game writes into its texts (<see cref="VariableReading.Declared"/>): the file's `_variables`.</param>
     public static ColdFileReading Assemble(ColdFileHeader header, IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> answers,
-                                           IReadOnlyList<RecipeTemplate> templates, IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables)
+                                           IReadOnlyList<GlossaryTerm> terms, IReadOnlyList<RecipeTemplate> templates, IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables)
     {
         var skipped = new List<ColdFileSkip>();
+        var notes = new List<string>();
         var lists = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var t in templates)
             foreach (var (name, list) in t.Lists)
@@ -63,6 +66,23 @@ public static class ColdFile
             all.Add(new KeyValuePair<string, TranslationLine>(key, new TranslationLine(value, MachineTag) { Oracle = oracle }));
         }
         foreach (var k in keys) Add(k, null);
+        // a term whose key is a line of the extraction is that line, marked; any other is a line of its own, written after them
+        var inFile = all.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        foreach (var t in terms)
+        {
+            if (inFile.TryGetValue(t.Key, out var line))
+            {
+                if (line.Value != t.Word) notes.Add($"the term \"{t.Key}\" is a line of the extraction that says \"{line.Value}\"; the glossary says \"{t.Word}\": the line's text is kept");
+                line.Term = true;
+                int at = all.FindIndex(p => p.Key == t.Key);
+                all[at] = new KeyValuePair<string, TranslationLine>(t.Key, line);
+            }
+            else
+            {
+                if (LoneSurrogate(t.Key) || LoneSurrogate(t.Word)) { skipped.Add(new ColdFileSkip(t.Key, "a term holding half of a surrogate pair: not written")); continue; }
+                all.Add(new KeyValuePair<string, TranslationLine>(t.Key, new TranslationLine(t.Word, MachineTag) { Term = true }));
+            }
+        }
         // a template of lists has no line until its translation is induced (D11); a template of whole lines is the model's own answer, said so
         foreach (var t in templates) Add(t.Key, t.Line ? "line" : null);
 
@@ -78,7 +98,7 @@ public static class ColdFile
         }
         if (TemplateIds.Collision(kept.Select(p => p.Key)) is { } collision) throw new InvalidOperationException(collision.Words);
 
-        return new ColdFileReading(format, kept, skipped, Write(header, format, kept, variables, lists, canonical));
+        return new ColdFileReading(format, kept, skipped, notes, Write(header, format, kept, variables, lists, canonical));
     }
 
     private static bool LoneSurrogate(string s)

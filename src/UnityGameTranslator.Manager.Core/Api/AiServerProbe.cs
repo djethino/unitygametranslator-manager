@@ -635,7 +635,7 @@ public sealed class AiServerProbe
     /// </summary>
     private async Task<string?> AskOnceAsync(string baseUrl, string model, string systemPrompt,
                                              string? userContent, string? effort,
-                                             CancellationToken ct, string? apiKey)
+                                             CancellationToken ct, string? apiKey, string? schema = null)
     {
         // Two messages, split exactly as the mod splits them: the rules go in the system turn
         // and only the text to translate goes in the user turn.
@@ -657,8 +657,35 @@ public sealed class AiServerProbe
         // a single word of the answer.
         var maxTokens = Math.Max(200, (userContent ?? systemPrompt).Length * 2);
 
-        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey)
+        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey, schema: schema)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>What a structured question came back with: the reply, or why there is none.</summary>
+    /// <param name="Reply">The model's reply, as it came (a JSON text when the server honoured the schema).</param>
+    /// <param name="Refusal">Null when there is a reply; otherwise what the server said about our request, or that it said nothing.</param>
+    public sealed record StructuredReply(string? Reply, string? Refusal);
+
+    /// <summary>
+    /// What the server said when it last refused a request as being about ours (a schema it does not take, a parameter it does not know):
+    /// its words, cut short. Null when the last request was not refused.
+    /// </summary>
+    public string? LastRefusal { get; private set; }
+
+    /// <summary>
+    /// One question of the smart's chain, as its step puts it: the instruction in the system turn, the question in the user turn, the
+    /// answer's shape asked of the server as a JSON schema, the reasoning level the caller chose (null: the model's own).
+    ///
+    /// 🔴 The server's refusal of the schema is SAID, never covered: a server that does not take a response schema would answer in free
+    /// text, and a reply that only looks like the shape asked for would be read as a model that holds the action.
+    /// </summary>
+    public async Task<StructuredReply> AskStructuredAsync(string baseUrl, string model, string instruction, string question, string schema,
+                                                          string? effort, CancellationToken ct = default, string? apiKey = null)
+    {
+        LastRefusal = null;
+        var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema).ConfigureAwait(false);
+        return reply is not null ? new StructuredReply(reply, null)
+            : new StructuredReply(null, LastRefusal is { } said ? "the server refused the request: " + said : "the server gave no answer");
     }
 
     /// <summary>
@@ -680,7 +707,7 @@ public sealed class AiServerProbe
     private async Task<string?> SendAsync(string baseUrl, string model, object messages,
                                           double temperature, int maxTokens, string? effort,
                                           CancellationToken ct, int? seed = null, string? apiKey = null,
-                                          TimeSpan? ceiling = null)
+                                          TimeSpan? ceiling = null, string? schema = null)
     {
         _negotiation.ForgetIfChanged($"{baseUrl}|{model}");
 
@@ -709,6 +736,15 @@ public sealed class AiServerProbe
             var rung = attempt == 0 ? effort : _negotiation.ReasoningEffort;
             if (rung is not null) fields["reasoning_effort"] = rung;
 
+            // The answer's shape, asked of the server (a smart action's reply is one closed object). The same field for every provider that
+            // follows the OpenAI chat surface; one that does not will say so and the caller says it too (LastRefusal).
+            if (schema is not null)
+                fields["response_format"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "json_schema",
+                    ["json_schema"] = new Dictionary<string, object?> { ["name"] = "answer", ["strict"] = true, ["schema"] = JsonSerializer.Deserialize<JsonElement>(schema) },
+                };
+
             var payload = JsonSerializer.Serialize(fields);
 
             try
@@ -733,6 +769,10 @@ public sealed class AiServerProbe
                 if (!Negotiation.IsAboutOurRequest((int)response.StatusCode)) return null;
 
                 var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                LastRefusal = error.Length > 300 ? error.Substring(0, 300) : error;
+                // ⚠ A refusal of the SCHEMA is not one the negotiation may concede (it would walk down the reasoning ladder over a question that
+                // is about the shape of the answer): the caller says the server does not take it.
+                if (schema is not null && (error.Contains("response_format", StringComparison.OrdinalIgnoreCase) || error.Contains("json_schema", StringComparison.OrdinalIgnoreCase))) return null;
                 if (!_negotiation.Concede(error, out _)) return null;
             }
             // 🔴 An abandoned request is not a server that went quiet, and this catch used to

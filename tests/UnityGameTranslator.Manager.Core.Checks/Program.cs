@@ -145,6 +145,7 @@ internal static class Program
         PassGuardChecks.Announcing();
         PassAskerChecks.Resuming();
         SmartActionCasesChecks.Cases();
+        StructuredAskChecks.Asking();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

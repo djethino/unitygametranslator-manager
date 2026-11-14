@@ -68,6 +68,7 @@ public sealed record RecipeReading(IReadOnlyList<string> Lines, IReadOnlyList<st
 /// </summary>
 public sealed class GameRecipes
 {
+
     private readonly CodeFacts _facts;
     private readonly IReadOnlyDictionary<string, List<string>> _serialized;
     private readonly IReadOnlyList<GameUnit> _units;
@@ -466,7 +467,7 @@ public sealed class GameRecipes
         // a COMMAND the game parses: a literal naming a method of the code that writes it — the game shows a part of it, never the line
         string? assembly = _facts.TypeAssembly.TryGetValue(method.Substring(0, Math.Max(0, method.IndexOf("::", StringComparison.Ordinal))), out var a) ? a : null;
         if (assembly != null && _facts.MethodNames.TryGetValue(assembly, out var named)
-            && line.Any(g => g.Text != null && Regex.Matches(g.Text, @"[\p{L}_][\p{L}\p{Nd}_]*").Any(w => named.Contains(w.Value))))
+            && line.Any(g => g.Text != null && CodeNamePatterns.Identifier.Matches(g.Text).Any(w => named.Contains(w.Value))))
         { lines.Add($"  command, not a line, in {method}: {Str(shape)}"); return; }
         // a FORMAT the code fills later: not what the game shows
         if (line.Any(g => g.Text != null && Regex.IsMatch(g.Text, @"\{[0-9]+(?:[:,][^}]*)?\}")))
@@ -656,8 +657,8 @@ public sealed class GameRecipes
                 foreach (var (_, _, args, _) in f.Calls.Where(k => k.In == g.Key))
                     foreach (string a in args)
                     {
-                        var drawn = Regex.Match(a, @"^(?:items of \()?([\w.`/+<>]+\.\w+) of \(");
-                        string? list = drawn.Success ? drawn.Groups[1].Value : Regex.Match(a, @"^static ([\w.`/+<>]+)$") is { Success: true } st ? st.Groups[1].Value : null;
+                        var drawn = CodeNamePatterns.ItemsOfField.Match(a);
+                        string? list = drawn.Success ? drawn.Groups[1].Value : CodeNamePatterns.StaticList.Match(a) is { Success: true } st ? st.Groups[1].Value : null;
                         if (list != null && _staticLists.TryGetValue(list, out var entries) && !fields.Contains(list)) { fields.Add(list); values.AddRange(entries); }
                     }
             if (loops) found[g.Key] = (fields, values.Distinct(StringComparer.Ordinal).ToList());
@@ -760,7 +761,7 @@ public sealed class GameRecipes
 
     /// <summary>A number the code passes (`new System.Int32`, `int 5`, a float) or writes as text (`Int32::ToString()`).</summary>
     private static bool IsNumber(string arg) =>
-        Regex.IsMatch(arg, @"^(?:new System\.(?:U?Int[0-9]+|Single|Double|Decimal)\b|int -?[0-9]+$|float |return of System\.(?:U?Int[0-9]+|Single|Double|Decimal)::ToString\()");
+        CodeNamePatterns.NumberOrigin.IsMatch(arg);
 
     private enum HoleKind { Lost, Number, List, Text }
 
@@ -800,7 +801,7 @@ public sealed class GameRecipes
     /// <summary>The Concat or Format a method's answer (`return of T::M(…)`) always is: the one call it gives back, every answer it gives being that call's; else null.</summary>
     private int? MadeBy(string arg)
     {
-        var r = Regex.Match(arg, @"^return of ([\w.`/+<>]+::[\w.<>`]+)\(");
+        var r = CodeNamePatterns.ReturnOfMember.Match(arg);
         if (!r.Success || r.Groups[1].Value.StartsWith("System.String::", StringComparison.Ordinal)) return null;
         string method = r.Groups[1].Value;
         if (!_facts.ReturnCalls.TryGetValue(method, out var calls) || calls.Count != 1) return null;
@@ -815,17 +816,17 @@ public sealed class GameRecipes
     /// <summary>The field an origin is (`static T.f`, `T.f of (…)`), named `T.f`; null when it is not a field.</summary>
     private static string? FieldOf(string origin)
     {
-        var m = Regex.Match(origin, @"^(?:static )?([\w.`/+<>]+\.\w+)(?: of \(.*\))?$");
+        var m = CodeNamePatterns.OriginField.Match(origin);
         return m.Success && !origin.StartsWith("return of ", StringComparison.Ordinal) && !origin.StartsWith("element of ", StringComparison.Ordinal) ? m.Groups[1].Value : null;
     }
 
     /// <summary>The list an element is read from (`element of (… static L)`, `element of (items of (T.f of (…)))`), or null.</summary>
     private static string? ListNamed(string element)
     {
-        var s = Regex.Match(element, @"static ([\w.`/+<>]+)\)*$");
+        var s = CodeNamePatterns.StaticElement.Match(element);
         if (s.Success) return s.Groups[1].Value;
         // a list field of an object, read through its items or straight (`element of (T.f of (this T))`, the indexer)
-        var f = Regex.Match(element, @"^element of \((?:items of \()?([\w.`/+<>]+\.\w+) of \(");
+        var f = CodeNamePatterns.ElementOfField.Match(element);
         return f.Success ? f.Groups[1].Value : null;
     }
 
@@ -869,7 +870,7 @@ public sealed class GameRecipes
         foreach (string origin in origins.Distinct(StringComparer.Ordinal))
         {
             if (Literal(origin) is string lit) { values.Add(lit); continue; }
-            var r = Regex.Match(origin, @"^return of ([\w.`/+<>]+::\w+)\(");
+            var r = CodeNamePatterns.ReturnOfMethod.Match(origin);
             if (r.Success && Returners().TryGetValue(r.Groups[1].Value, out var returned)) { values.AddRange(returned); listed = true; continue; }
             if (origin.StartsWith("element of (", StringComparison.Ordinal) && ListNamed(origin) is string l && _staticLists.TryGetValue(l, out var entries)) { values.AddRange(entries); listed = true; continue; }
             // an argument (`argument "_name" of ObstacleData::.ctor`): what its callers pass it, once
@@ -909,7 +910,7 @@ public sealed class GameRecipes
             return Unfold(from, seen, repeaters);
         if (a.StartsWith("element of (", StringComparison.Ordinal) && ListNamed(a) is string listName && _staticLists.TryGetValue(listName, out var items))
             return new List<Piece?> { new Piece { What = $"[{listName}]", Values = items, Dimension = listName } };
-        var fm = Regex.Match(a, @"^([\w.`/+]+)\.(\w+) of \((.*)\)$");
+        var fm = CodeNamePatterns.FieldOfObject.Match(a);
         if (fm.Success && _columns.TryGetValue($"{fm.Groups[1].Value}.{fm.Groups[2].Value}", out var rows))
             return new List<Piece?> { new Piece { What = $"[{fm.Groups[1].Value}.{fm.Groups[2].Value}]", Values = rows, Dimension = "row of " + fm.Groups[3].Value } };
         // a field of an object no table column fills: what the code writes into it (its callers' lists, its literals) or, never
@@ -918,7 +919,7 @@ public sealed class GameRecipes
             return new List<Piece?> { new Piece { What = $"[{fm.Groups[2].Value}]", Values = fieldHeld, Dimension = $"field {fm.Groups[1].Value}.{fm.Groups[2].Value}" } };
         // an ARGUMENT of a method: what its callers pass it, when lists are among them — every origin giving the SAME entries: a
         // helper every screen passes its own words to is no list
-        var argument = Regex.Match(a, @"^argument ""(\w+)"" of ([\w.`/+<>]+::[\w.<>`]+)$");
+        var argument = CodeNamePatterns.ArgumentOf.Match(a);
         if (argument.Success && f.PassedFrom.TryGetValue(a, out var passed)
             && OneList(passed.Keys.Select(Origin).Distinct(StringComparer.Ordinal).ToList()) is List<string> passedValues)
             return new List<Piece?> { new Piece { What = $"[{argument.Groups[1].Value}]", Values = passedValues, Dimension = a } };
@@ -944,7 +945,7 @@ public sealed class GameRecipes
             return new List<Piece?> { null };
         }
         // a call's answer: a repeater's (its lists' entries, one or more), else a text of the object it is asked of
-        var r = Regex.Match(a, @"^return of ([\w.`/+<>]+)::(\w+)\((?:…(?:@[0-9A-F]+)?)?\)(?: of \((.*)\))?$");
+        var r = CodeNamePatterns.ReturnOfCall.Match(a);
         if (r.Success && repeaters != null)
         {
             string method = $"{r.Groups[1].Value}::{r.Groups[2].Value}";

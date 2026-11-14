@@ -24,6 +24,9 @@ public sealed class PrototypeRecord
     /// <summary>The file a cold translation left: its final answer for each text.</summary>
     public string Translations => Path.Combine(Folder, "translations-cold.json");
 
+    /// <summary>Every answer of the file's passes, by the question asked (a text, and its note after a mark): the prototype's `.answers.json`.</summary>
+    public string Answers => Translations + ".answers.json";
+
     /// <summary>The glossary kept beside it: a term in lower case to its word.</summary>
     public string Glossary => Path.Combine(Folder, "translations-cold.json.glossary.json");
 
@@ -112,10 +115,25 @@ public static class ColdChain
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
 
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
-        // the texts, then the templates of whole lines (a template of lists has no line, so no question)
-        foreach (var key in extracted.Keys.Concat(extracted.Recipes.Templates.Where(t => t.Line).Select(t => t.Key)))
-            if (!answers.ContainsKey(key) && answered.Translation(key) is { } translation) answers[key] = translation;
-        var glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary) : GameGlossary.Of(extracted.Keys, answered.Glossary);
+        GlossaryReading glossary;
+        if (answered.Main is { } main)
+        {
+            // the main pass of the translation: the terms, then each text with its notes, the derived ones following
+            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm);
+            foreach (var (k, v) in pass.Lines) answers[k] = v;
+            // the templates of whole lines are asked as any text is, with no note (their frame's note comes with the templates' induction)
+            foreach (var t in extracted.Recipes.Templates.Where(t => t.Line))
+                if (!answers.ContainsKey(t.Key) && main.AskLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
+            steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names");
+            glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null);
+        }
+        else
+        {
+            // the texts, then the templates of whole lines (a template of lists has no line, so no question)
+            foreach (var key in extracted.Keys.Concat(extracted.Recipes.Templates.Where(t => t.Line).Select(t => t.Key)))
+                if (!answers.ContainsKey(key) && answered.Translation(key) is { } translation) answers[key] = translation;
+            glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary) : GameGlossary.Of(extracted.Keys, answered.Glossary);
+        }
         steps.Add($"glossary: {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
 
         var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);

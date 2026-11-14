@@ -83,11 +83,15 @@ public sealed class PrototypeModel
 
     private readonly RecordedAnswers<IReadOnlyList<string>> _routing;
     private readonly RecordedAnswers<string> _selection, _shaping, _holes;
-    private readonly Dictionary<string, string> _lines, _glossary;
+    private readonly Dictionary<string, string> _lines, _glossary, _answers;
     private readonly string _folder;
+    private readonly bool _byQuestion;
 
-    public PrototypeModel(PrototypeRecord record)
+    /// <param name="byQuestion">Answers the translation and the glossary by the question the main pass asks (a text and its note), from the prototype's `answers.json`; else by the text alone, from the file's final lines.</param>
+    public PrototypeModel(PrototypeRecord record, bool byQuestion = false)
     {
+        _byQuestion = byQuestion;
+        _answers = byQuestion ? RecordedAnswers.ReadGlossary(record.Answers) : new Dictionary<string, string>();
         _folder = record.Folder;
         _routing = RecordedAnswers.ReadAnswers(record.Routing);
         _selection = RecordedAnswers.ReadReplies(record.Selection);
@@ -111,8 +115,8 @@ public sealed class PrototypeModel
             case "shaping":
             case "shaping-transforms": return _shaping.Get(question);
             case "holes": return _holes.Get(question);
-            case "translation": return Keyed(_lines, question, "translations-cold.json");
-            case "glossary": return Keyed(_glossary, question, "the glossary kept beside it");
+            case "translation": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_lines, question, "translations-cold.json");
+            case "glossary": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_glossary, question, "the glossary kept beside it");
             default: throw new ArgumentException("no such step: " + step);
         }
     }
@@ -120,6 +124,9 @@ public sealed class PrototypeModel
     private static string Keyed(Dictionary<string, string> held, string key, string source) =>
         held.TryGetValue(key, out var word) ? word : throw new QuestionNotRecorded(key, source, null, 0, "");
 }
+
+/// <summary>The door the main pass asks through (see <see cref="MainPass.Run"/>).</summary>
+public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm);
 
 /// <summary>
 /// WHERE EACH STEP OF THE COLD CHAIN GETS ITS ANSWERS: the record of the prototype (<see cref="Recorded"/>) or the one door a real pass
@@ -137,6 +144,9 @@ public sealed class ColdChainAnswers
     public IAnswers<string>? Windows { get; private init; }
     public IAnswers<string>? WindowMerge { get; private init; }
     public IAnswers<bool>? CodeHolds { get; private init; }
+
+    /// <summary>Where the main pass of the translation asks, when it is run as a pass (<see cref="MainPass"/>); null when the translation is read from the record's final lines.</summary>
+    public MainPassSource? Main { get; private init; }
 
     public IAnswers<IReadOnlyList<string>> Routing { get; private init; } = null!;
     public IAnswers<string> Selection { get; private init; } = null!;
@@ -185,7 +195,8 @@ public sealed class ColdChainAnswers
     /// </summary>
     /// <param name="asker">Gives the asker of a step (<see cref="PassSteps.All"/>) once; the pass keeps it.</param>
     /// <param name="askFamilies">Whether the families are asked too; false reads them from the record's file (a bench that has no model for them).</param>
-    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true)
+    /// <param name="mainPass">Whether the translation is asked as the prototype's main pass does (the terms, then each text with its notes, the derived ones following) rather than read as final lines.</param>
+    public static ColdChainAnswers Asked(Func<string, PassAsker> asker, bool askFamilies = true, bool mainPass = false)
     {
         var self = new ColdChainAnswers();
         PassAsker Of(string step)
@@ -200,8 +211,17 @@ public sealed class ColdChainAnswers
             catch (QuestionNotRecorded) when (self.CountUnanswered(step)) { return null; }
         }
 
+        MainPassSource? main = null;
+        if (mainPass)
+            main = new MainPassSource(
+                line => Of("translation").Peek(line),
+                (line, note) => Word("translation", LineQuestion.Key(line, note)),
+                // a term kept from an earlier pass is not asked again, whatever its note said then: the note carries the names' earlier translations, which change
+                (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)));
+
         return new ColdChainAnswers(self)
         {
+            Main = main,
             Windows = askFamilies ? new AskedAnswers(Of("hypotheses")) : null,
             WindowMerge = askFamilies ? new AskedAnswers(Of("hypotheses-merge")) : null,
             CodeHolds = askFamilies ? new AskedFlags(Of("hypotheses-code")) : null,

@@ -1,0 +1,84 @@
+using UnityGameTranslator.Manager.Core.Extraction;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>What the main pass of the cold translation made.</summary>
+/// <param name="Lines">The translation of each text, asked or derived, by the text. A text with none is not here.</param>
+/// <param name="Glossary">The word of each term the pass keeps, by the term in lower case.</param>
+/// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
+/// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
+public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped);
+
+/// <summary>
+/// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
+/// one for the terms), in what order (the terms first), and what is made of the answers (the derived texts follow their source).
+///
+/// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms. What it does NOT port, and a pass over a game says so: the
+/// repairs after the pass (a name's bare terms, a column or paragraphs the model re-broke, a sentence given back as it is, capitals, the lexicon, the final mark,
+/// words half in one script), the notes of the lists' entries (they come with the templates' induction), and the lines of the templates.
+///
+/// The model is not here: <paramref name="askLine"/> and <paramref name="askTerm"/> are the one door a pass asks through (the ledger, the guard, then a model),
+/// each returning null when nobody could answer.
+/// </summary>
+public static class MainPass
+{
+    private static string? TermNote(string key, string target, IReadOnlyDictionary<string, string> terms)
+    {
+        var pairs = GameGlossary.TermsOf(key).Distinct().Where(t => terms.ContainsKey(t.ToLowerInvariant())).Select(t => $"*{t}* is *{terms[t.ToLowerInvariant()]}*").ToList();
+        return pairs.Count == 0 ? null
+            : "The game names its terms the same way everywhere: " + string.Join(", ", pairs)
+              + $". Use these names, between their asterisks; an adjective or a verb among them still agrees with this sentence (gender, number, person, mood), as {target} grammar requires.";
+    }
+
+    /// <param name="tokens">The game's tokens, longest first (<see cref="LineQuestion.Ordered"/>).</param>
+    /// <param name="earlier">What an earlier pass answered for a text (by the bare text): what the names' words are verified against, and what a text asked alone is shown.</param>
+    /// <param name="askLine">A text and its note to its translation, or null.</param>
+    /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
+    public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
+                                     Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm)
+    {
+        var derived = DerivedLines.Of(keys);
+
+        // the terms first: each asked once, then the words of names kept only where most of the names already hold them
+        var holders = GlossaryQuestions.Holders(keys);
+        var terms = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var holder in holders)
+            if (GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm) is { } word) terms[holder.Id] = word;
+        int dropped = 0;
+        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
+        {
+            if (!terms.TryGetValue(holder.Id, out var word)) continue;
+            int holding = holder.Texts.Count(n => earlier(n) is { } was && TextHolds.Holds(was, word));
+            if (holding * 2 <= holder.Texts.Count) { terms.Remove(holder.Id); dropped++; }
+        }
+
+        var lines = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unanswered = new List<string>();
+        int asked = 0, termAlone = 0;
+        foreach (var key in keys)
+        {
+            // a term alone: the glossary's word, between its asterisks
+            if (GameGlossary.TermsOf(key) is { Count: 1 } alone && key == "*" + alone[0] + "*" && terms.TryGetValue(alone[0].ToLowerInvariant(), out var termWord))
+            {
+                lines[key] = "*" + termWord + "*";
+                termAlone++;
+                continue;
+            }
+
+            if (derived.IsDerived(key)) continue;
+            // the braced shape of a text whose formatted shape an earlier pass answered: derived from that answer
+            if (derived.Bare.TryGetValue(key, out var bareKey) && earlier(key) is null && earlier(bareKey) is not null) continue;
+
+            string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
+            asked++;
+            if (askLine(key, note) is { } said) lines[key] = said;
+            else unanswered.Add(key);
+        }
+
+        var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
+        foreach (var (key, translation) in followers) lines[key] = translation;
+
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped);
+    }
+}

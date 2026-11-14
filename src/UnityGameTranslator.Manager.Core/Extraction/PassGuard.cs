@@ -139,6 +139,17 @@ public sealed class PassAsker
         foreach (var q in store.Questions) _held[q] = store.Get(q);
     }
 
+    /// <summary>The answer already held for a question, or null: nothing is asked, nothing is counted.</summary>
+    public string? Peek(string question) => _held.TryGetValue(RecordedAnswers<string>.Normalize(question), out var answer) ? answer : null;
+
+    /// <summary>The answer already held for the first question that <paramref name="match"/> accepts, or null: how a term kept from an earlier pass is found whatever its note said then.</summary>
+    public string? PeekWhere(Func<string, bool> match)
+    {
+        foreach (var (question, answer) in _held)
+            if (match(question)) return answer;
+        return null;
+    }
+
     /// <summary>Questions taken from the ledger.</summary>
     public int Reused { get; private set; }
 

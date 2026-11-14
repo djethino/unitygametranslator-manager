@@ -49,6 +49,32 @@ public sealed class DerivedLines
 
     private static bool IsWord(char c) => UnicodeCategories.Of(c.ToString(), 0) is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Mn" or "Mc" or "Co";
 
+    /// <summary>
+    /// The translation of each derived text, made from the ones its source has. A derived form FOLLOWS its source: asked texts first, then each derived text
+    /// in the order the prototype wrote them — the stored forms (the decoded translation, its line escapes written out), the decoded forms (the stored
+    /// translation, unescaped), the unbraced texts (the braced translation unbraced; or the braced one from an unbraced answer when it had none), and the
+    /// names followed by signs, the shortest first (their name's translation, the signs after it).
+    /// </summary>
+    /// <param name="line">The translation of an asked text, or null.</param>
+    public IReadOnlyDictionary<string, string> Translate(Func<string, string?> line)
+    {
+        var made = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? Line(string k) => made.TryGetValue(k, out var t) ? t : line(k);
+
+        foreach (var (stored, decoded) in Stored)
+            if (Line(decoded) is { } t) made[stored] = Escaped(t);
+        foreach (var (decoded, rawForm) in Raw)
+            if (Line(rawForm) is { } t) made[decoded] = TextTransforms.Unescape(t);
+        foreach (var (bare, braced) in Braced)
+        {
+            if (Line(braced) is { } t) made[bare] = KeyShape.Unbrace(t);
+            else if (Line(bare) is { } b && Line(braced) is null && KeyShape.Rebrace(b, braced) is { } r) made[braced] = r;
+        }
+        foreach (var (decorated, (baseKey, signs)) in Decorated.OrderBy(p => p.Key.Length))
+            if (Line(baseKey) is { } t) made[decorated] = t.TrimEnd() + signs;
+        return made;
+    }
+
     public static DerivedLines Of(IReadOnlyList<string> keys)
     {
         var keySet = keys.ToHashSet(StringComparer.Ordinal);

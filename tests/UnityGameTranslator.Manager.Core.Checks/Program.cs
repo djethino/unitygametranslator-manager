@@ -153,6 +153,7 @@ internal static class Program
         Run("LineQuestionChecks.Asking", LineQuestionChecks.Asking);
         Run("GlossaryQuestionsChecks.Asking", GlossaryQuestionsChecks.Asking);
         Run("MainPassChecks.Running", MainPassChecks.Running);
+        Run("CapitalsChecks.Asking", CapitalsChecks.Asking);
         Run("FinalMarkChecks.Marking", FinalMarkChecks.Marking);
         Run("SmartPassChecks.Planning", SmartPassChecks.Planning);
         Run("SmartPassChecks.Running", SmartPassChecks.Running);

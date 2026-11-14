@@ -33,10 +33,12 @@ public static class LineHandler
     /// <exception cref="QuestionNotRecorded">Nobody could translate it: the outcome and the requests it cost are in the message.</exception>
     public static string Answer(string question, bool isTerm, IReadOnlyList<string> tokens, ModelJob job, ChatSend send, Func<string, string?> earlier)
     {
-        // a repass asks the text bare, once more, by the same question: no note, and no repair of the terms
-        if (LineQuestion.IsRepass(question, out _, out var again))
+        // a repass asks its text once more as it is given, with its own note when it has one, and no repair of the terms: the final mark asks the text bare;
+        // the capitals ask it already in small letters, its tokens protected
+        if (LineQuestion.IsRepass(question, out var repass, out var payload))
         {
-            var retry = LineAsker.Ask(again, null, tokens, job, send);
+            var (again, againNote) = repass == FinalMark.Name ? (payload, null) : LineQuestion.Split(payload);
+            var retry = LineAsker.Ask(again, againNote, tokens, job, send);
             return retry.Text ?? throw new QuestionNotRecorded(question, $"{retry.Outcome} after {retry.Requests} requests");
         }
 

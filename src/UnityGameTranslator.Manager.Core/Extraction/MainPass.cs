@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unanswered">The texts nobody could translate, in order: said, never invented.</param>
 /// <param name="Asked">The texts put to the model (a text already answered counts: the ledger spared the request, not the question).</param>
 public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, IReadOnlyDictionary<string, string> Glossary, IReadOnlyList<string> Unanswered,
-                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0);
+                                    int Asked, int TermsAsked, int TermAlone, int Derived, int NameWordsDropped, int MarkAsked = 0, int MarkKept = 0, int CapsAsked = 0, int CapsChanged = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -72,6 +72,33 @@ public static class MainPass
             else unanswered.Add(key);
         }
 
+        // A TEXT IN CAPITALS asked in small letters: the answer is taken unless it lost the text's form or the game's sentences write the earlier one more often. Decided for
+        // every text first, then applied: a decision reads the other texts' answers.
+        int capsAsked = 0, capsChanged = 0;
+        if (askAgain is not null)
+        {
+            var smallWords = CapitalsRepass.SmallWords(keys);
+            var decided = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var key in CapitalsRepass.Candidates(keys, derived.IsDerived, k => lines.TryGetValue(k, out var t) ? t : null))
+            {
+                string before = lines[key];
+                if (CapitalsRepass.NoSmallUse(key, smallWords)) continue;
+
+                string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms));
+                string sent = CapitalsRepass.CaseOutsideMarkup(LineQuestion.Protect(key, tokens, out var map), upper: false);
+                capsAsked++;
+                string? small = askAgain(CapitalsRepass.Name, CapitalsRepass.Payload(sent, note));
+                string? fromSmall = small is null ? null : LineQuestion.Unprotect(CapitalsRepass.CaseOutsideMarkup(small, upper: true), map);
+
+                var citing = CapitalsRepass.Citing(key, keys, k => lines.TryGetValue(k, out var t) ? t : null);
+                string now = CapitalsRepass.WhyNot(key, before, fromSmall, citing, out _) is null ? fromSmall! : before;
+                if (!CapitalsRepass.SameAnswer(now, before)) decided[key] = now.Trim();
+            }
+
+            foreach (var (key, now) in decided) lines[key] = now;
+            capsChanged = decided.Count;
+        }
+
         // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
         int markAsked = 0, markKept = 0;
         if (askAgain is not null)
@@ -96,6 +123,6 @@ public static class MainPass
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
-        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept);
+        return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged);
     }
 }

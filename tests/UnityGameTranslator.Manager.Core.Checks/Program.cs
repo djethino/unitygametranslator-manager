@@ -151,6 +151,7 @@ internal static class Program
         PassModelChecks.Asking();
         DerivedLinesChecks.Deriving();
         LineQuestionChecks.Asking();
+        GlossaryQuestionsChecks.Asking();
         SmartActionCasesChecks.Cases();
         StructuredAskChecks.Asking();
         SmartActionRunnerChecks.Running();

@@ -141,6 +141,7 @@ internal static class Program
         ColdFileChecks.Assembling();
         GameGlossaryChecks.Terms();
         QuestionLedgerChecks.Recording();
+        PassGuardChecks.Owing();
         ClassShapesChecks.WhatUnitySerializes();
         GameTextAssetsChecks.WhatATextAssetIs();
         GameTextAssetsChecks.ReadFromFiles();

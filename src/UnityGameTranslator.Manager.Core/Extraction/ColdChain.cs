@@ -33,7 +33,8 @@ public sealed class PrototypeRecord
 
 /// <summary>What the cold chain was given: the game, where its answers are, who the file is for.</summary>
 /// <param name="ContextTokens">The context window the questions were asked with: the families question is cut in windows by it.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768);
+/// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -54,17 +55,20 @@ public static class ColdChain
 {
     public static ColdChainResult Run(ColdChainInput input)
     {
+        var guard = input.Guard;
+        guard?.Check("the start");
         var steps = new List<string>();
         var record = input.Record;
         if (record.Missing() is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
         string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
             ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
 
-        var inv = GameInventory.Read(input.GameFolder, data, GameInventory.MemoryLeft());
+        var inv = GameInventory.Read(input.GameFolder, data, GameInventory.MemoryLeft(), progress: (_, _) => guard?.Check("reading the game's files"));
         var units = GameUnits.Of(inv);
         var world = new SceneObjects(inv);
         steps.Add($"game: {inv.Sources.Count} sources, {units.Count} units, {inv.NotRead.Count} things not read");
 
+        guard?.Check("the families");
         var families = RecordedFamilies.Read(record.Families).ToList();
         if (File.Exists(record.FamiliesAdded)) families.AddRange(RecordedFamilies.Read(record.FamiliesAdded));
         var toRoute = ExtractionReplay.ToRoute(units, families);
@@ -73,9 +77,11 @@ public static class ColdChain
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, input.ContextTokens, routeRecord, RecordedAnswers.ReadReplies(record.Selection));
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
+        guard?.Check("the shown form");
         var shaped = ExtractionReplay.Shape(kept.Kept, RecordedAnswers.ReadReplies(record.Shaping));
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
+        guard?.Check("the game's code");
         var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);
         var variables = GameVariables.Find(facts, tokens.Tokens);
@@ -85,6 +91,7 @@ public static class ColdChain
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, RecordedAnswers.ReadReplies(record.Holes));
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
+        guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
 

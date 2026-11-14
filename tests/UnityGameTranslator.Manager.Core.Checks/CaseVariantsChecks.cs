@@ -35,7 +35,7 @@ internal static class CaseVariantsChecks
         Program.Check(split.Calls.Count == 0, "two variants that disagree make no majority and nothing is asked", "");
 
         // a script with no case has no variants; a derived text is not asked
-        var none = Play(new[] { "宝石", "宝石 " }, new() { ["宝石"] = "gemme" }, _ => "x");
+        var none = Play(new[] { "宝石", "宝石 ", "宝石  " }, new() { ["宝石"] = "gemme", ["宝石 "] = "gemme", ["宝石  "] = "pierre" }, _ => "x");
         var derived = Play(keys, new() { ["GEMS"] = "PAK", ["Gems"] = "Gemmes", ["gems"] = "gemmes" }, _ => "GEMMES", k => k == "GEMS");
         Program.Check(none.Calls.Count == 0 && derived.Calls.Count == 0, "a text without case has no variants, and a text derived from another is left to it", "");
 

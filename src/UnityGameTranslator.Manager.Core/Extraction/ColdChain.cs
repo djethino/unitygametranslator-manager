@@ -83,19 +83,58 @@ public static class ColdChain
     private static PhaseResult FamiliesResult(IReadOnlyList<RecordedFamily> families) =>
         new(new[] { "Family", "Holds text", "Containers", "How it stores its texts" }, families.Select(f => Row(f.Name, f.Holds, f.Members.Count.ToString("N0"), f.How)).ToList());
 
-    private static PhaseResult FilterResult(KeptReplay kept, string sourceLanguage)
+    /// <summary>
+    /// The family a unit was found in, with the words the model gave for WHERE its text is: what a person needs to see why a place was kept (a family that says « the key links, the en column is the text »
+    /// beside a place that holds the keys).
+    /// </summary>
+    private static string FamilyOf(IReadOnlyList<RecordedFamily> families, string unitId)
     {
-        var rows = new List<IReadOnlyList<string>>();
-        foreach (var u in kept.ToRoute) rows.Add(Row(GameUnits.Location(u), kept.Routed.Why(u.Id, sourceLanguage), u.Texts.Count.ToString("N0"), GameUnits.Clip(u.Texts.FirstOrDefault() ?? "", 80)));
-        foreach (var part in kept.Selection.Parts) rows.Add(Row(GameUnits.Location(part), "a part cut out: " + kept.PartsRouted.Why(part.Id, sourceLanguage), part.Texts.Count.ToString("N0"), GameUnits.Clip(part.Texts.FirstOrDefault() ?? "", 80)));
-        return new PhaseResult(new[] { "Place", "Language", "Texts", "Example" }, rows);
+        string container = GameUnits.Container(unitId);
+        var family = families.FirstOrDefault(f => f.Members.Contains(container));
+        if (family is null) return "none";
+        var own = family.Parts?.FirstOrDefault(p => p.Members.Contains(container)) ?? family;
+        return own.Where.Length > 0 ? $"{own.Name} (holds text: {own.Holds}). Where: {GameUnits.Clip(own.Where, 200)}" : $"{own.Name} (holds text: {own.Holds})";
     }
 
-    private static PhaseResult FormattingResult(IReadOnlyList<GameUnit> before, IReadOnlyList<GameUnit> after)
+    /// <summary>Whether the selection was put to the model for a place, and what came of it: the reason a place was not asked is said, since « not asked » alone reads as an omission.</summary>
+    private static string SelectionOf(KeptReplay kept, GameUnit u)
+    {
+        if (kept.Selection.Asked is { } asked && asked.Contains(u.Id))
+        {
+            int parts = kept.Selection.Parts.Count(p => p.Id.StartsWith(u.Id + "|", StringComparison.Ordinal));
+            return parts == 0 ? "asked: nothing was cut out" : $"asked: {parts:N0} {(parts == 1 ? "part" : "parts")} cut out";
+        }
+
+        string word = kept.Routed.Answers.GetValueOrDefault(u.Id) ?? "";
+        return word == "some" ? "not asked: nothing to cut it by (or the question did not fit)" : $"not asked: answered {(word.Length == 0 ? "nothing" : word)}, so it is kept or set aside whole";
+    }
+
+    private static PhaseResult FilterResult(KeptReplay kept, string sourceLanguage, IReadOnlyList<RecordedFamily> families)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var u in kept.ToRoute)
+            rows.Add(Row(GameUnits.Location(u), kept.Routed.Why(u.Id, sourceLanguage), u.Texts.Count.ToString("N0"), GameUnits.Clip(u.Texts.FirstOrDefault() ?? "", 80),
+                FamilyOf(families, u.Id), kept.Routed.DrawsOf(u.Id), SelectionOf(kept, u)));
+        foreach (var part in kept.Selection.Parts)
+            rows.Add(Row(GameUnits.Location(part), "a part cut out: " + kept.PartsRouted.Why(part.Id, sourceLanguage), part.Texts.Count.ToString("N0"), GameUnits.Clip(part.Texts.FirstOrDefault() ?? "", 80),
+                FamilyOf(families, part.Id), kept.PartsRouted.DrawsOf(part.Id), "cut out by the selection"));
+        return new PhaseResult(new[] { "Place", "Language", "Texts", "Example", "Family", "Language answers", "Selection" }, rows);
+    }
+
+    private static PhaseResult FormattingResult(IReadOnlyList<GameUnit> before, IReadOnlyList<GameUnit> after, ShapingReplay shaped)
     {
         var was = before.ToDictionary(u => u.Id, u => u.Texts.Count, StringComparer.Ordinal);
-        return new PhaseResult(new[] { "Place", "Texts", "Shown forms added" },
-            after.Select(u => Row(GameUnits.Location(u), (was.TryGetValue(u.Id, out var n) ? n : u.Texts.Count).ToString("N0"), Math.Max(0, u.Texts.Count - (was.TryGetValue(u.Id, out var m) ? m : u.Texts.Count)).ToString("N0"))).ToList());
+        string Said(GameUnit u)
+        {
+            if (shaped.Each is null || !shaped.Each.TryGetValue(u.Id, out var each)) return "";
+            return !each.Hidden ? "the model saw nothing the player would not see" : "the model saw hidden parts";
+        }
+
+        string Kept(GameUnit u) => shaped.Each is not null && shaped.Each.TryGetValue(u.Id, out var each) && each.Hidden ? each.Kept ?? "none could run: the stored form only" : "";
+        string Refused(GameUnit u) => shaped.Each is not null && shaped.Each.TryGetValue(u.Id, out var each) ? string.Join(" | ", each.Refused) : "";
+        return new PhaseResult(new[] { "Place", "Texts", "Shown forms added", "Hidden parts", "Transformations kept", "Attempts refused" },
+            after.Select(u => Row(GameUnits.Location(u), (was.TryGetValue(u.Id, out var n) ? n : u.Texts.Count).ToString("N0"), Math.Max(0, u.Texts.Count - (was.TryGetValue(u.Id, out var m) ? m : u.Texts.Count)).ToString("N0"),
+                Said(u), Kept(u), Refused(u))).ToList());
     }
 
     private static PhaseResult PlaceholdersResult(IReadOnlyList<GameUnit> before, IReadOnlyList<GameUnit> after)
@@ -168,14 +207,14 @@ public static class ColdChain
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
-        Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage),
+        Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage, families),
             kept.Unanswered.Count + kept.Selection.Missing.Count);
         guard?.Check("the shown form");
         input.Progress?.Begin("formatting", "unit", kept.Kept.Count);
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
-        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units), shaped.Missing.Count);
+        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units, shaped), shaped.Missing.Count);
         guard?.Check("the game's code");
         var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);

@@ -8,12 +8,15 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 
 /// <summary>What replaying the selection found: the parts the model's recorded answers cut out of the mixed units.</summary>
 /// <param name="Log">One block per container: the question as asked and the answer recorded — the form of the prototype's `selection-log.txt`, line ends as LF.</param>
-public sealed record SelectionReplay(IReadOnlyList<GameUnit> Parts, int Containers, IReadOnlyList<QuestionNotRecorded> Missing, int DidNotFit, string Log);
+public sealed record SelectionReplay(IReadOnlyList<GameUnit> Parts, int Containers, IReadOnlyList<QuestionNotRecorded> Missing, int DidNotFit, string Log, IReadOnlySet<string>? Asked = null);
 
 /// <summary>What replaying the shaping found: every kept unit, then its shown form and its decoded form when it has them.</summary>
 /// <param name="Log">The form of the prototype's `shaping-log.txt`, line ends as LF.</param>
 public sealed record ShapingReplay(IReadOnlyList<GameUnit> Units, string Log, int Asked, int Hidden, int Accepted, int Retried, int InventedRefused,
-                                   int Decoded, IReadOnlyList<QuestionNotRecorded> Missing);
+                                   int Decoded, IReadOnlyList<QuestionNotRecorded> Missing, IReadOnlyDictionary<string, ShapingOfUnit>? Each = null);
+
+/// <summary>What the shaping did for ONE unit, for a person to read: whether the model saw something hidden, the transformations kept, and each attempt that was refused with its reason.</summary>
+public sealed record ShapingOfUnit(bool Hidden, string? Kept, IReadOnlyList<string> Refused);
 
 /// <summary>What replaying the holes found.</summary>
 /// <param name="Log">The form of the prototype's `holes-log.txt`, line ends as LF.</param>
@@ -41,6 +44,7 @@ public static partial class ExtractionReplay
         var parts = new List<GameUnit>();
         var missing = new List<QuestionNotRecorded>();
         var log = new StringBuilder();
+        var askedUnits = new HashSet<string>(StringComparer.Ordinal);
         int containers = 0, didNotFit = 0;
         foreach (var f in families.Where(f => f.Holds != "no"))
             foreach (var container in f.Members.Distinct())
@@ -53,6 +57,7 @@ public static partial class ExtractionReplay
                 string? prompt = SelectionQuestion.Prompt(own, container, sourceLanguage, us, cut, assets, world, budget);
                 if (prompt is null) { didNotFit++; continue; }
                 containers++;
+                askedUnits.UnionWith(cut);
                 string answer;
                 try { answer = record.Get(prompt); }
                 catch (QuestionNotRecorded ex) { missing.Add(ex); continue; }
@@ -72,7 +77,7 @@ public static partial class ExtractionReplay
                 catch (JsonException ex) { log.Append($"  [unreadable answer for {container}: {ex.Message}]\n"); }
                 catch (KeyNotFoundException ex) { log.Append($"  [unreadable answer for {container}: {ex.Message}]\n"); }
             }
-        return new SelectionReplay(parts, containers, missing, didNotFit, log.ToString());
+        return new SelectionReplay(parts, containers, missing, didNotFit, log.ToString(), askedUnits);
     }
 
     /// <summary>
@@ -114,6 +119,7 @@ public static partial class ExtractionReplay
         var result = new List<GameUnit>();
         var missing = new List<QuestionNotRecorded>();
         var log = new StringBuilder();
+        var each = new Dictionary<string, ShapingOfUnit>(StringComparer.Ordinal);
         int asked = 0, hidden = 0, retried = 0, accepted = 0, inventedRefused = 0;
 
         string? Reply(IAnswers<string> record, string question)
@@ -131,22 +137,24 @@ public static partial class ExtractionReplay
             log.Append($"=== {u.Id}\n{facts}hidden parts: {(hasHidden ? "yes" : "no")}\n");
             // The stored form stays, whatever follows: the shown form is ADDED beside it, never in its place.
             result.Add(u);
-            if (!hasHidden) continue;
+            if (!hasHidden) { each[u.Id] = new ShapingOfUnit(false, null, Array.Empty<string>()); continue; }
             hidden++;
             string ask = ShapingQuestion.TransformsQuestion(facts);
             List<TextTransform>? ts = null;
+            var refusedAttempts = new List<string>();
             // A second attempt only when the first cannot run (unreadable, or a pattern that fails) or writes text the game does not store.
             for (int attempt = 1; attempt <= 2 && ts == null; attempt++)
             {
                 string? reply = Reply(transformAnswers ?? hiddenAnswers, ask);
                 if (reply is null) break;
                 var cand = TextTransforms.Read(reply, out string? problem);
-                if (cand == null) { log.Append($"attempt {attempt}: unreadable transforms ({problem})\n"); continue; }
+                if (cand == null) { log.Append($"attempt {attempt}: unreadable transforms ({problem})\n"); refusedAttempts.Add($"attempt {attempt}: not readable ({problem})"); continue; }
                 var shown = ShapingQuestion.Shown(u, cand, out string? failure);
-                if (shown == null) { log.Append($"attempt {attempt}: {failure}\n"); ask += ShapingQuestion.CouldNotRun(failure!); continue; }
+                if (shown == null) { log.Append($"attempt {attempt}: {failure}\n"); refusedAttempts.Add($"attempt {attempt}: {JsonText.Transforms(cand)} could not run ({failure})"); ask += ShapingQuestion.CouldNotRun(failure!); continue; }
                 if (ShapingQuestion.Invents(u, cand) is string invented)
                 {
                     log.Append($"attempt {attempt}: refused, writes text the game does not store: {invented}\n  {JsonText.Transforms(cand)}\n");
+                    refusedAttempts.Add($"attempt {attempt}: {JsonText.Transforms(cand)} refused, it writes text the game does not store ({invented})");
                     ask += ShapingQuestion.Invented(invented);
                     inventedRefused++;
                     continue;
@@ -155,6 +163,7 @@ public static partial class ExtractionReplay
                 ts = cand;
                 if (attempt == 2) retried++;
             }
+            each[u.Id] = new ShapingOfUnit(true, ts is null ? null : JsonText.Transforms(ts), refusedAttempts);
             if (ts == null) { log.Append("stored form only: no transforms could run\n"); continue; }
             accepted++;
             var texts = ShapingQuestion.Shown(u, ts, out _)!;
@@ -171,7 +180,7 @@ public static partial class ExtractionReplay
             decoded += texts.Count;
             result.Add(new GameUnit { Id = u.Id + "|unescaped", Texts = texts, Path = texts.Select(_ => "").ToList(), Last = texts.Select(_ => "").ToList(), Asset = texts.Select(_ => -1).ToList() });
         }
-        return new ShapingReplay(result, log.ToString(), asked, hidden, accepted, retried, inventedRefused, decoded, missing);
+        return new ShapingReplay(result, log.ToString(), asked, hidden, accepted, retried, inventedRefused, decoded, missing, each);
     }
 
     // ─── C6: the holes the game fills with a number ─────────────────────────────────────────────────

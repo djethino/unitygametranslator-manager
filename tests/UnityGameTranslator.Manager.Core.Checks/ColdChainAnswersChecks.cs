@@ -48,6 +48,8 @@ internal static class ColdChainAnswersChecks
             Program.Check(routed.Answers.Count == 3 && routed.Answers["field:G.C:all"] == "all" && routed.Answers["field:G.C:some"] == "some" && routed.Answers["field:G.C:none"] == "none"
                           && routed.Kept("field:G.C:all") && routed.Kept("field:G.C:some") && !routed.Kept("field:G.C:none"),
                 "a place the model says is « all » or « some » English goes on, and « none » does not: what a real model sends is read, not only what the record held", string.Join(",", routed.Answers.Select(p => p.Key.Split(':')[^1] + "=" + p.Value)));
+            Program.Check(routed.DrawsOf("field:G.C:some") == "some, some" && routed.DrawsOf("field:G.C:none") == "none, none" && routed.DrawsOf("nowhere") == "none recorded",
+                "the answer of EACH draw is kept beside the majority, for the person who reads why a place was kept", routed.DrawsOf("field:G.C:some"));
             var odd = Throws<QuestionNotRecorded>(() => new AskedRoutes(new PassAsker(ledger, "routing", "m", "none", "r", 1, null, _ => "all")).Get("a reply that is only a word"));
             Program.Check(odd, "a reply that is not the object of the schema is no answer, never taken for one", "");
             Program.Check(AskedRoutes.IsDraw(AskedRoutes.Draw("a question\nwith two lines", 3), out var back, out int number) && back == "a question\nwith two lines" && number == 3

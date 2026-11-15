@@ -38,8 +38,13 @@ public sealed record CodeReplay(int Assemblies, IReadOnlyDictionary<string, bool
 /// <summary>What replaying the routing found.</summary>
 /// <param name="Answers">By unit id: all, some, none — or copy, for a unit answered "some" beside another copy of its file answered "all" (the language copy is the one kept); absent when the record cannot say.</param>
 /// <param name="Missing">Questions the record does not hold (or holds with too few answers), each with its diagnostic.</param>
-public sealed record RoutingReplay(int Units, int DistinctQuestions, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<QuestionNotRecorded> Missing, int TooFewAnswers)
+/// <param name="Draws">By unit id: the answer of EACH draw, before the majority (what a person reads to see how sure the model was); null when not kept.</param>
+public sealed record RoutingReplay(int Units, int DistinctQuestions, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<QuestionNotRecorded> Missing, int TooFewAnswers,
+                                   IReadOnlyDictionary<string, IReadOnlyList<string>>? Draws = null)
 {
+    /// <summary>The answer of each draw for a unit, as one line (« all, all »), or « none recorded ».</summary>
+    public string DrawsOf(string unitId) => Draws is not null && Draws.TryGetValue(unitId, out var words) && words.Count > 0 ? string.Join(", ", words) : "none recorded";
+
     /// <summary>Whether the unit goes on: all and some do; none and copy do not.</summary>
     public bool Kept(string unitId) => Answers.TryGetValue(unitId, out var a) && a is "all" or "some";
 
@@ -95,6 +100,7 @@ public static partial class ExtractionReplay
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
         var missing = new List<QuestionNotRecorded>();
         var asked = new HashSet<string>(StringComparer.Ordinal);
+        var draws = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         int tooFew = 0;
         foreach (var u in toRoute)
         {
@@ -103,6 +109,7 @@ public static partial class ExtractionReplay
             try
             {
                 var recorded = record.Get(question);
+                draws[u.Id] = recorded;
                 if (RoutingAnswer.Of(recorded) is { } answer) answers[u.Id] = answer;
                 else tooFew++;
             }
@@ -120,6 +127,6 @@ public static partial class ExtractionReplay
                 && same.Any(o => o.Id != u.Id && answers.GetValueOrDefault(o.Id) == "all"))
                 asCopy.Add(u.Id);
         foreach (var id in asCopy) answers[id] = "copy";
-        return new RoutingReplay(toRoute.Count, asked.Count, answers, missing, tooFew);
+        return new RoutingReplay(toRoute.Count, asked.Count, answers, missing, tooFew, draws);
     }
 }

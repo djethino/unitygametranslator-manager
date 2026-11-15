@@ -83,6 +83,13 @@ internal static class ExtractionStepsChecks
         Program.Check(second.InventedRefused == 1 && second.Retried == 1 && second.Units.Count == 2 && second.Log.Contains("attempt 1: refused, writes text the game does not store"),
             "a transform that writes what the game does not store is refused; the second attempt carries the reason", $"{second.InventedRefused} / {second.Retried} / {second.Units.Count}");
 
+        // 🔴 what a person reads in View: for each unit what the model saw, the transformations kept and each attempt refused WITH its reason
+        Program.Check(second.Each is { } each && each["field:G.B:line"] is { Hidden: true, Kept: not null } one && one.Kept.Contains("^[a-z]+: ", StringComparison.Ordinal)
+                      && one.Refused.Count == 1 && one.Refused[0].StartsWith("attempt 1:", StringComparison.Ordinal) && one.Refused[0].Contains("refused, it writes text the game does not store", StringComparison.Ordinal) && one.Refused[0].Contains("Salut", StringComparison.Ordinal),
+            "for each unit, the transformations kept and the attempt refused with its reason are kept for the person to read", string.Join(" | ", second.Each?.Values.SelectMany(v => v.Refused) ?? Array.Empty<string>()));
+        Program.Check(shaped.Each is { } both && both["field:G.A:name"] is { Hidden: false, Kept: null } && both["field:G.B:line"].Hidden,
+            "a unit the model saw nothing hidden in is said so, and has no transformation", "");
+
         var unmet = ExtractionReplay.Shape(new[] { plain }, Record(new Dictionary<string, string>()));
         Program.Check(unmet.Missing.Count == 1 && unmet.Units.Count == 1, "a question the record does not hold is said, and the unit stays as stored", unmet.Missing.Count.ToString());
 

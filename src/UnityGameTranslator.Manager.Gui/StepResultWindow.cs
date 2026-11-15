@@ -38,7 +38,8 @@ internal sealed class StepResultWindow : Window
         Background = Brush("SurfaceBase");
 
         var columns = result.Columns;
-        string widths = columns.Count == 1 ? "*" : columns.Count == 2 ? "*,*" : columns.Count == 3 ? "3*,*,*" : "3*,*,*,3*";
+        // the first column (a place) and the last ones (words) are the wide ones; a column added to a result takes a share of its own, never the room of the place
+        string widths = columns.Count == 1 ? "*" : columns.Count == 2 ? "*,*" : columns.Count == 3 ? "3*,*,*" : columns.Count == 4 ? "3*,*,*,3*" : "3*,*,*,3*" + string.Concat(Enumerable.Repeat(",3*", columns.Count - 4));
         _list.ItemTemplate = new FuncDataTemplate<IReadOnlyList<string>>((row, _) =>
         {
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions(widths), Margin = new Thickness(0, 2) };

@@ -182,6 +182,7 @@ internal static class Program
         Run("StoppedPassJournalChecks.Stops", StoppedPassJournalChecks.Stops);
         Run("PassWaitChecks.Waiting", PassWaitChecks.Waiting);
         Run("SmartCardChecks.Offers", SmartCardChecks.Offers);
+        Run("FormatGuardChecks.Doors", FormatGuardChecks.Doors);
         Run("ReplyFormsChecks.RealShapes", ReplyFormsChecks.RealShapes);
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);

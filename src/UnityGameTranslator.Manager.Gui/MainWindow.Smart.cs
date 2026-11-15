@@ -388,15 +388,18 @@ public partial class MainWindow
         var descriptor = InstalledDescriptor(report);
         var standing = ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl);
         bool running = _running.IsRunning(report.Game);
-        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally;
+        // 🔴 a file of a format the installed mod does not read is not offered (FormatGuard, the same guard as every door that lays a file in a game): the reason is written, and Export stays
+        string? tooNew = File.Exists(file) ? FormatGuard.Refusal(report.ModReadsFormat, File.ReadAllText(file)) : null;
+        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null;
 
         var apply = ScopeMark.Marked(EditSide.Local, "Apply (1)", ready);
         apply.Classes.Add("primary");
         ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
             : running ? GameWrites.RunningRefusal
-            : standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
+            : tooNew ?? standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
         apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
         panel.Children.Add(apply);
+        if (tooNew is not null && report.InstalledPluginVersion is not null) panel.Children.Add(Note(tooNew, Tone.Warning));
 
         var export = new Button { Content = "Export...", HorizontalAlignment = HorizontalAlignment.Left };
         export.Click += async (_, _) =>

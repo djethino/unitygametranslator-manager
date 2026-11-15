@@ -101,6 +101,8 @@ public sealed class TranslationInstaller
                                           (string? Source, string? Target) languages = default)
     {
         if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
+        // 🔴 never a format the installed mod does not read (FormatGuard): the one guard of every door that lays a file in a game
+        if (FormatGuard.Refusal(game.Path, descriptor, json) is { } tooNew) return new TranslationWriteResult(false, false, tooNew);
 
         var gamePath = game.Path;
         var folder = UserDataInventory.DataFolder(gamePath, descriptor);
@@ -214,6 +216,7 @@ public sealed class TranslationInstaller
                                               string? serverHash, int aheadOfServer)
     {
         if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
+        if (FormatGuard.Refusal(game.Path, descriptor, mergedJson) is { } tooNew) return new TranslationWriteResult(false, false, tooNew);
 
         var folder = UserDataInventory.DataFolder(game.Path, descriptor);
         if (folder is null)
@@ -668,6 +671,8 @@ public sealed class TranslationInstaller
 
         if (!File.Exists(backupPath))
             return new TranslationWriteResult(false, false, "This backup is no longer on disk.");
+        if (FormatGuard.Refusal(gamePath, descriptor, File.ReadAllText(backupPath)) is { } tooNew)
+            return new TranslationWriteResult(false, false, tooNew);
 
         try
         {

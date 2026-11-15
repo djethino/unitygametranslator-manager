@@ -604,6 +604,12 @@ public static class TranslationBackupStore
 
             var target = Target(gamePath, descriptor);
 
+            // 🔴 a backup of a format the installed mod does not read is not put back (FormatGuard): checked BEFORE the current file is kept, so nothing is touched
+            var restoring = id.StartsWith(LegacyPrefix, StringComparison.Ordinal)
+                ? Path.Combine(data, id[LegacyPrefix.Length..].Replace('/', Path.DirectorySeparatorChar))
+                : Path.Combine(data, Backups.FolderName, id, TranslationFile);
+            if (File.Exists(restoring) && FormatGuard.Refusal(gamePath, descriptor, File.ReadAllText(restoring)) is { } tooNew) return new Refusal(tooNew);
+
             // The way back out is the point of keeping the current state first: without it, no
             // restore (2026-10-07 — its answer was ignored, and a failed copy restored anyway).
             before = TakeAutomatic(gamePath, descriptor, BackupReason.Restored);

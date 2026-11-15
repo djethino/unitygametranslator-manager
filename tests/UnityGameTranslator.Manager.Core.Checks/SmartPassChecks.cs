@@ -61,22 +61,6 @@ internal static class SmartPassChecks
         finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
     }
 
-    public static void Languages()
-    {
-        Program.Section("Smart pass: the languages the Manager already knows");
-
-        var game = SmartLanguages.Target("French", "German", "Spanish");
-        Program.Check(game is { Code: "fr" } && game.Origin.Contains("Set up", StringComparison.Ordinal), "the game's own translation language comes first, and says it is the one of Set up", game?.Origin ?? "");
-        var declared = SmartLanguages.Target(null, "German", "Spanish");
-        var defaults = SmartLanguages.Target(null, "auto", "es");
-        Program.Check(declared is { Code: "de" } && defaults is { Code: "es" } && defaults.Origin.Contains("Mod defaults", StringComparison.Ordinal) && SmartLanguages.Target(null, null, null) is null,
-            "else what was declared for the game, else Mod defaults' (named), and nothing when nobody said", defaults?.Origin ?? "");
-        var source = SmartLanguages.Source("English", "Korean", "Japanese");
-        var fromFile = SmartLanguages.Source(null, "auto", "Japanese");
-        Program.Check(source is { Code: "en" } && fromFile is { Code: "ja" } && fromFile.Origin.Contains("translation file", StringComparison.Ordinal) && SmartLanguages.Source("auto", null, null) is null && SmartLanguages.Source(null, null, null) is null,
-            "the language a game is written in comes from its configuration, a declaration, or the translation file it holds; « auto » says nothing and nothing is guessed", fromFile?.Origin ?? "");
-    }
-
     private static IReadOnlyList<SmartRefusal> Refusals(SmartPassInputs inputs) => SmartPassPlan.Refusals(inputs);
 
     public static void Running()

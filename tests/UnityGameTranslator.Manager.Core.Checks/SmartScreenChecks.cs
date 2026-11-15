@@ -30,6 +30,20 @@ internal static class SmartScreenChecks
         Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
             "the tab writes the game's preference in ONE place, and it is Apply (N)", "");
 
+        // 🔴 ONE rule for the languages (user, 2026-11-15: it must not bypass): Set up's two bricks and the Smart card read the same answer and hold a change in the same place; the Smart tab keeps no
+        // language of its own « for this pass »
+        string gui2 = gui;
+        string setUp = File.ReadAllText(Path.Combine(gui2, "MainWindow.axaml.cs"));
+        string rule = File.ReadAllText(Path.Combine(gui2, "MainWindow.Languages.cs"));
+        Program.Check(setUp.Contains("LanguagesOfGame(report, preference)", StringComparison.Ordinal) && page.Contains("LanguagesOfGame(report, _preferences.Read(report.Game.Path))", StringComparison.Ordinal)
+                      && setUp.Contains("HoldTargetLanguage(report, draft, standing)", StringComparison.Ordinal) && page.Contains("HoldTargetLanguage(report,", StringComparison.Ordinal)
+                      && setUp.Contains("HoldSourceLanguage(report, draftSource, draftStrict, standing)", StringComparison.Ordinal) && page.Contains("HoldSourceLanguage(report,", StringComparison.Ordinal)
+                      && rule.Contains("private LanguageStanding LanguagesOfGame(", StringComparison.Ordinal),
+            "the languages are answered by ONE function and held by ONE pair of functions, called by Set up and by the Smart card", "");
+        Program.Check(!page.Contains("for this pass only", StringComparison.Ordinal) && !page.Contains("held.From", StringComparison.Ordinal) && !page.Contains("held.Into", StringComparison.Ordinal)
+                      && page.Contains("standing.SourcePinned is null && MaySetUp(report, from)", StringComparison.Ordinal) && page.Contains("standing.TargetPinned is null && MaySetUp(report, into)", StringComparison.Ordinal),
+            "the Smart card has no language of its own for a pass, and its pickers are greyed by the same rule as Set up's", "");
+
         // jamais d'impasse: the control that starts is enabled by the absence of refusals and says the first one when it is not
         Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal)", StringComparison.Ordinal)
                       && page.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal)", StringComparison.Ordinal),

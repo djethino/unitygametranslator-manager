@@ -33,8 +33,6 @@ public partial class MainWindow
         public bool? UseDefaults;
         public SmartKindChoice? OwnAll;
         public Dictionary<string, SmartKindChoice>? Own;
-        public string? From;
-        public string? Into;
         public IReadOnlyList<string> Models = Array.Empty<string>();
         public string ModelsSaid = "";
     }
@@ -128,7 +126,7 @@ public partial class MainWindow
         yield return Card("Not done yet", "A pass today gives a first translation, not a finished one.", notYet);
 
         // what is set once, then the act, then its result, then the detail: the order it is done in
-        yield return Card("Languages", null, LanguagesBlock(report, held));
+        yield return Card("Languages", null, LanguagesBlock(report));
         yield return Card("AI", null, SmartAiBlock(report, decided, held));
 
         yield return Card("Smart pass", null, PassCard(report, decided, held, state, run, folder));
@@ -138,51 +136,60 @@ public partial class MainWindow
 
     // ── Languages ────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>What the Manager already knows of a game's two languages, and where from: its configuration (when UGT Mod is in it), what was declared for it, its translation file, Mod defaults.</summary>
-    private (KnownLanguage? From, KnownLanguage? Into) KnownSmartLanguages(GameReport report)
+    /// <summary>The two languages the pass will use: what Set up shows for this game, pending choices included (<see cref="LanguagesOfGame"/>) — never a value of the pass's own.</summary>
+    private (string? From, string? Into) SmartLanguagesOf(GameReport report)
     {
-        var descriptor = InstalledDescriptor(report);
-        var configured = descriptor is null ? (Source: (string?)null, Target: (string?)null) : LocalTranslationProbe.ReadLanguages(report.Game.Path, descriptor);
-        var declared = _preferences.Read(report.Game.Path).Mod;
-        return (SmartLanguages.Source(configured.Source, declared?.SourceLanguage, report.LocalTranslation?.SourceLanguage),
-                SmartLanguages.Target(configured.Target, declared?.TargetLanguage, _settings.ResolveTargetLanguage()));
+        var standing = LanguagesOfGame(report, _preferences.Read(report.Game.Path));
+        return (standing.Source, standing.Target);
     }
 
-    /// <summary>The two languages the pass will use: what a person chose for this pass, else what is known.</summary>
-    private (string? From, string? Into) SmartLanguagesOf(GameReport report, SmartHeld held)
+    /// <summary>
+    /// The two languages, as Set up shows and changes them: the SAME answer (<see cref="LanguagesOfGame"/>), the same grey with the same sentence when a translation fixes one, and a change made
+    /// here is held where Set up holds it, so Set up shows it and its `Apply (N)` writes it. There is no language of the pass's own.
+    /// </summary>
+    private Control LanguagesBlock(GameReport report)
     {
-        var known = KnownSmartLanguages(report);
-        return (held.From ?? known.From?.Code, held.Into ?? known.Into?.Code);
-    }
-
-    private Control LanguagesBlock(GameReport report, SmartHeld held)
-    {
-        var known = KnownSmartLanguages(report);
+        var standing = LanguagesOfGame(report, _preferences.Read(report.Game.Path));
         var from = new SearchPicker { Width = 240 };
         var into = new SearchPicker { Width = 240 };
         LanguageMark.Fill(from, Languages.All());
         LanguageMark.Fill(into, Languages.All());
 
         // Select falls back to the FIRST language when it finds none, which would be a guess: only a language that is known is selected
-        var (shownFrom, shownInto) = SmartLanguagesOf(report, held);
-        if (Languages.Knows(shownFrom)) ModSettingControls.Select(from, shownFrom);
-        if (Languages.Knows(shownInto)) ModSettingControls.Select(into, shownInto);
+        if (Languages.Knows(standing.Source)) ModSettingControls.Select(from, standing.Source);
+        if (Languages.Knows(standing.Target)) ModSettingControls.Select(into, standing.Target);
 
-        // a choice that is the known language is no choice: only a different one is held, and said
-        from.SelectionChanged += (_, _) => { var tag = ModSettingControls.Tag(from); held.From = tag == known.From?.Code ? null : tag; RedrawSmart(report); };
-        into.SelectionChanged += (_, _) => { var tag = ModSettingControls.Tag(into); held.Into = tag == known.Into?.Code ? null : tag; RedrawSmart(report); };
+        // ⚠ The same rule as Set up's pickers: greyed when a translation fixes the language, with the reason on the control (an account that may not set the game up says why too)
+        from.IsEnabled = standing.SourcePinned is null && MaySetUp(report, from);
+        into.IsEnabled = standing.TargetPinned is null && MaySetUp(report, into);
 
-        string Said(KnownLanguage? knownOne, string? held, string unknown) =>
-            held is not null ? "Chosen for this pass only." : knownOne is not null ? $"From {knownOne.Origin}." : unknown;
+        from.SelectionChanged += (_, _) =>
+        {
+            var tag = ModSettingControls.Tag(from);
+            HoldSourceLanguage(report, string.Equals(tag, "auto", StringComparison.OrdinalIgnoreCase) ? null : Languages.Canonical(tag), standing.Strict, standing);
+            RedrawSmart(report);
+        };
+        into.SelectionChanged += (_, _) =>
+        {
+            HoldTargetLanguage(report, Languages.Canonical(ModSettingControls.Tag(into)), standing);
+            RedrawSmart(report);
+        };
 
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(Row("Game is in", from));
-        panel.Children.Add(Note(Said(known.From, held.From, "Nothing says which language this game is written in: choose it.")));
+        panel.Children.Add(standing.SourceWhy is { } sourceWhy ? Note(sourceWhy, Tone.Warning)
+            : standing.Source is null ? Note("Nothing says which language this game is written in: choose it.")
+            : Note(Pending(standing.SourceConfigured, standing.Source, standing.SourceInGame)));
         panel.Children.Add(Row("Translate into", into));
-        panel.Children.Add(Note(Said(known.Into, held.Into, "No translation language is set: choose it.")));
-        panel.Children.Add(Note("A language chosen for this pass is not saved."));
+        panel.Children.Add(standing.TargetWhy is { } targetWhy ? Note(targetWhy, Tone.Warning) : Note(Pending(standing.TargetConfigured, standing.Target, standing.TargetInGame)));
         return panel;
     }
+
+    /// <summary>What a language says of itself while it is free: set in this game, or chosen and not written yet — and where it is written (Set up's Apply).</summary>
+    private static string Pending(bool configured, string? shown, string? inGame) =>
+        !configured ? "Written into the game when UGT Mod is installed."
+        : string.Equals(shown, inGame, StringComparison.OrdinalIgnoreCase) ? "Set in this game. A change on this tab is the change of Set up."
+        : "Not written yet: Set up shows it, and Apply (N) there writes it into the game.";
 
     // ── Steps ────────────────────────────────────────────────────────────────────────────────
 
@@ -308,7 +315,7 @@ public partial class MainWindow
 
         return new SmartPassInputs(report.Game.Runtime, path, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(),
             SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind),
-            Languages.NameOf(SmartLanguagesOf(report, held).From), Languages.NameOf(SmartLanguagesOf(report, held).Into));
+            Languages.NameOf(SmartLanguagesOf(report).From), Languages.NameOf(SmartLanguagesOf(report).Into));
     }
 
     private async Task StartSmartAsync(GameReport report, string? through = null)
@@ -434,7 +441,7 @@ public partial class MainWindow
         body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
         var configured = LocalTranslationProbe.ReadTargetLanguage(report.Game.Path, descriptor);
         var held = HeldSmart(report.Game.Path);
-        if (!string.IsNullOrWhiteSpace(configured) && SmartLanguagesOf(report, held).Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(configured) && SmartLanguagesOf(report).Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))
             body.Children.Add(new TextBlock { Text = $"This game is set to {configured}, and this translation is in {Languages.NameOf(into)}. Change the game's language in Set up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
 
         string verb = report.LocalTranslation is not null ? "Replace" : "Apply";
@@ -443,7 +450,7 @@ public partial class MainWindow
 
         var installer = new TranslationInstaller(_platform);
         var written = installer.Install(report.Game, descriptor, json, serverHash: null, installedFrom: "UGT Manager (Smart)",
-                                        languages: (SmartLanguagesOf(report, held).From, SmartLanguagesOf(report, held).Into));
+                                        languages: (SmartLanguagesOf(report).From, SmartLanguagesOf(report).Into));
         await MessageAsync("Translation", written.Written
             ? (written.KeptPrevious ? "Done. The previous translation is under Backups." : "Done.")
             : "Nothing was changed. " + (written.Failure ?? ""));

@@ -10463,36 +10463,11 @@ public partial class MainWindow : Window
         var settings = SettingsFor(report, preference);
         var snapshot = GameConfig(report);
 
-        // What no picker may overrule — see LanguagePinnedTo: a published translation fixes it for
-        // good, a local one until somebody retargets it inside the game.
-        var (pinnedTo, pinnedPublished) = LanguagePinnedTo(report, preference);
-
-        // 🔴 **The game's own file wins over anything remembered about it.** A language kept in this
-        // game's preferences is a second copy of a fact the config.json already holds, and the
-        // resolver reads the copy first — so it went stale the moment the language changed anywhere
-        // else, and then counted itself as "1 set for this game". The preference is only consulted
-        // where there is no file yet, which is the one case it exists for.
-        //
-        // ⚠ Through Canonical on both sides. The game stores a NAME ("French"), this picker works
-        // in codes ("fr"), and comparing them as text answers "different" for a language against
-        // itself.
-        var configured = snapshot.Exists;
-
-        // A language chosen here and not applied yet shows through a redraw (see _pendingChoices) —
-        // unless a translation now settles it, and then it is not a choice any more.
-        _pendingChoices.TryGetValue(report.Game.Path, out var heldChoices);
-        if (pinnedTo is not null && heldChoices?.Language is not null)
-        {
-            heldChoices.Language = null;
-            Tidy(report.Game.Path);
-        }
-
-        var shown = Languages.Canonical(
-            pinnedTo
-            ?? (configured
-                ? heldChoices?.Language ?? snapshot.Values.TargetLanguage
-                : preference.Mod?.TargetLanguage)
-            ?? settings.TargetLanguage);
+        // 🔴 The ONE answer, shared with the Smart tab (MainWindow.Languages.cs): what is fixed, why, and what is held
+        var standing = LanguagesOfGame(report, preference);
+        var (pinnedTo, pinnedPublished) = (standing.TargetPinned, standing.TargetPublished);
+        var configured = standing.TargetConfigured;
+        var shown = standing.Target;
 
         var picker = ModSettingControls.LanguagePicker(_platform, 220);
         ModSettingControls.Select(picker, shown);
@@ -10566,26 +10541,8 @@ public partial class MainWindow : Window
                 ? GameLanguages.Resolve(null, _platform.SystemLanguage())
                 : Languages.Canonical(chosen);
 
-            // ⚠ **Only where there is no file to write into.** Before the mod is installed this is
-            // the sole place the answer can live until an install carries it — the same reason the
-            // settings form stores as it is typed while `installed` is false. With a config.json
-            // present it would be a rival copy of what that file already says.
-            if (!configured && draft is not null)
-            {
-                SaveAnswer(report.Game.Path, p =>
-                {
-                    p.Mod ??= new GameModOverrides();
-                    p.Mod.TargetLanguage = Languages.NameOf(draft);
-                });
-            }
-
-            // With a file, held for the session so the one-click can carry it too (_pendingChoices).
-            if (configured)
-            {
-                Held(report.Game.Path).Language = Differs() ? Languages.NameOf(draft) : null;
-                Tidy(report.Game.Path);
-                ShowActionBar(report);
-            }
+            // held where it goes (MainWindow.Languages.cs), the same place whichever tab chose it
+            HoldTargetLanguage(report, draft, standing);
 
             RefreshApply();
         };
@@ -10718,43 +10675,16 @@ public partial class MainWindow : Window
     {
         var descriptor = InstalledDescriptor(report);
         var snapshot = GameConfig(report);
-        var configured = descriptor is not null && snapshot.Exists;
+        // 🔴 The ONE answer, shared with the Smart tab (MainWindow.Languages.cs)
+        var standing = LanguagesOfGame(report, preference);
+        var configured = standing.SourceConfigured;
         var path = report.Game.Path;
-
-        // 🔴 Settled by the socle's rule, the mod's Options asking the same (user, 2026-10-04):
-        // published, or named while the game's file holds lines. A source still on "auto" stays
-        // free with lines — naming it is how strict detection is turned on before publishing.
         var (publishedSource, localLines, sourceInForce) = SourceStanding(report);
-        var pinned = LanguageRules.SourceLocked(publishedSource is not null, localLines, sourceInForce)
-            ? sourceInForce
-            : null;
-
-        // What the game holds now — "auto" already read as no answer (GameConfigWriter.Read).
-        var inGameSource = Languages.Canonical(snapshot.Values.SourceLanguage);
-        var inGameStrict = snapshot.Values.StrictSourceLanguage ?? false;
-
-        // ⚠ Before there is a file, the answer is HELD for the session (like the key for this game)
-        // and the install lays it down; with a file, the file answers and this is compared to it.
-        _pendingMod.TryGetValue(path, out var held);
-
-        // With a file, what was chosen here and not applied yet shows through a redraw
-        // (_pendingChoices) — a published translation settling the source takes it back.
-        _pendingChoices.TryGetValue(path, out var chosen);
-        if (pinned is not null && chosen?.Source is not null)
-        {
-            chosen.Source = null;
-            Tidy(path);
-        }
-
-        var chosenSource = chosen?.Source is { } picked
-            ? string.Equals(picked, "auto", StringComparison.OrdinalIgnoreCase) ? null : picked
-            : snapshot.Values.SourceLanguage;
-
-        var draftSource = Languages.Canonical(pinned
-            ?? (configured ? chosenSource : held?.SourceLanguage ?? preference.Mod?.SourceLanguage));
-        var draftStrict = configured
-            ? chosen?.Strict ?? inGameStrict
-            : held?.StrictSourceLanguage ?? preference.Mod?.StrictSourceLanguage ?? false;
+        var pinned = standing.SourcePinned;
+        var inGameSource = standing.SourceInGame;
+        var inGameStrict = standing.StrictInGame;
+        var draftSource = standing.Source;
+        var draftStrict = standing.Strict;
 
         var picker = ModSettingControls.SourceLanguagePicker(220);
         ModSettingControls.Select(picker, draftSource ?? "auto");
@@ -10861,30 +10791,8 @@ public partial class MainWindow : Window
             }
         }
 
-        // Held for the session on a game with nothing to write into yet — see _pendingMod.
-        void Hold()
-        {
-            if (configured)
-            {
-                // Held so the one-click can carry it too (_pendingChoices) — only what differs.
-                var choices = Held(path);
-                choices.Source = SourceDiffers()
-                    ? draftSource is null ? "auto" : Languages.NameOf(draftSource) ?? draftSource
-                    : null;
-                choices.Strict = StrictDiffers() ? draftStrict : null;
-                Tidy(path);
-                ShowActionBar(report);
-                return;
-            }
-
-            var entry = _pendingMod.TryGetValue(path, out var kept) ? kept.Copy() : DecidedMod(path);
-            entry.SourceLanguage = draftSource is null ? null : Languages.NameOf(draftSource);
-            entry.StrictSourceLanguage = draftSource is null ? null : draftStrict;
-            HoldMod(path, entry);
-
-            // The one-click reads what is held, so its bar has to follow.
-            ShowActionBar(report);
-        }
+        // held where it goes (MainWindow.Languages.cs), the same place whichever tab chose it
+        void Hold() => HoldSourceLanguage(report, draftSource, draftStrict, standing);
 
         picker.SelectionChanged += (_, _) =>
         {

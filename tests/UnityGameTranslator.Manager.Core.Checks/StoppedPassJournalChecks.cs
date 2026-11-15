@@ -1,0 +1,123 @@
+using System.Net;
+using System.Text;
+using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+/// <summary>
+/// 🔴 EVERY STOP OF A PASS IS IN THE JOURNAL. A pass that stopped on a typed failure (the server refused the question, the model was cut at its length, a reply could not be read) was
+/// told to the screen and to nothing else: no exception, so nothing wrote it, and a report about it had an empty file to go on. Each case below is a server of this process saying what a
+/// real one said, and the journal is read back: the step, the kind of action, the model and level, the fact, what the server said — and never the key.
+/// </summary>
+internal static class StoppedPassJournalChecks
+{
+    private const string Url = "http://127.0.0.1:1";
+    private const string Secret = "sk-this-is-a-secret-key";
+    private static readonly PassContext Context = new("A Game", "English", "French");
+    private static readonly Func<string, SmartChoice> Chosen = _ => new SmartChoice(new SmartKindChoice { Model = "m-test", Effort = "medium" }, SmartChoiceSource.AllActions);
+
+    private static string? _folder;
+
+    /// <summary>The journal of this process, opened once on a folder of its own: what has been written to it so far, whole.</summary>
+    public static string Text()
+    {
+        if (_folder is null)
+        {
+            _folder = Path.Combine(Path.GetTempPath(), "ugt-check-journal-" + Guid.NewGuid().ToString("N"));
+            Journal.Open(new SmartSettingsChecks.FolderPlatform(_folder), Journal.Face.Window);
+        }
+
+        return Journal.FilePath is { } path && File.Exists(path) ? File.ReadAllText(path) : "";
+    }
+
+    /// <summary>The lines written since <paramref name="before"/> (a length taken from <see cref="Text"/>).</summary>
+    private static string Since(int before) => Text().Substring(before);
+
+    private sealed class Scripted : HttpMessageHandler
+    {
+        public Func<HttpResponseMessage> Respond { get; set; } = () => throw new InvalidOperationException("no script");
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.NotFound) : Respond());
+    }
+
+    private static AiServerProbe ProbeOver(Scripted handler) => new(new HttpClient(handler, false), () => new HttpClient(handler, false));
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Stream(params string[] events)
+    {
+        var content = new StringContent(string.Join("\n\n", events) + "\n\n", Encoding.UTF8, "text/event-stream");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
+    private static Exception? Capture(Action act)
+    {
+        try { act(); return null; }
+        catch (Exception ex) { return ex; }
+    }
+
+    public static void Stops()
+    {
+        Program.Section("Every stop of a pass is in the journal, with what the server said");
+
+        // 1. the server refuses the question's schema: the step, the action, the model and level, the status and the whole body
+        int before = Text().Length;
+        string refusal = "{\"error\":{\"message\":\"Failed to compile the grammar: the pattern is too deep\",\"type\":\"invalid_request_error\"}}";
+        var refused = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.BadRequest, refusal) }), new SmartServer(Url, Secret, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
+        string line = Since(before);
+        Program.Check(refused is PassRefused && line.Contains("[Event] SmartPass.Stopped:", StringComparison.Ordinal) && line.Contains("step=shaping-transforms", StringComparison.Ordinal)
+                      && line.Contains("model=m-test level=medium", StringComparison.Ordinal) && line.Contains("kind=Refused", StringComparison.Ordinal) && line.Contains("http=400", StringComparison.Ordinal)
+                      && line.Contains("Failed to compile the grammar: the pattern is too deep", StringComparison.Ordinal) && line.Contains("invalid_request_error", StringComparison.Ordinal),
+            "a question the server refuses: the journal holds the step, the model and level, the kind, the status and the body of the refusal, whole", line);
+        Program.Check(!line.Contains(Secret, StringComparison.Ordinal), "and never the key", line);
+
+        // 2. the model stopped at its length limit
+        before = Text().Length;
+        var cut = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"transforms\\\":[{\\\"pattern\\\":\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") }),
+            new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
+        line = Since(before);
+        Program.Check(cut is PassRefused && line.Contains("kind=Truncated", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal) && line.Contains("characters_received=", StringComparison.Ordinal)
+                      && line.Contains("step=shaping-transforms", StringComparison.Ordinal),
+            "a reply cut at the model's length limit: the journal says finish_reason=length and how much had come", line);
+
+        // 3. an empty reply carries the reason the model gave for stopping
+        before = Text().Length;
+        var empty = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") }),
+            new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
+        line = Since(before);
+        Program.Check(empty is PassRefused && line.Contains("kind=Empty", StringComparison.Ordinal) && line.Contains("finish_reason=stop", StringComparison.Ordinal),
+            "an empty reply: the journal says it was empty and why the model said it stopped", line);
+
+        // 4. a server that does not accept the key, and repeats it back
+        before = Text().Length;
+        var notAccepted = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.Unauthorized, "{\"error\":\"Incorrect API key provided: " + Secret + "\"}") }),
+            new SmartServer(Url, Secret, SmartServerSource.Own), Chosen, Context).Ask("routing", "q"));
+        line = Since(before);
+        Program.Check(notAccepted is PassRefused && line.Contains("kind=NotAccepted", StringComparison.Ordinal) && line.Contains("http=401", StringComparison.Ordinal) && !line.Contains(Secret, StringComparison.Ordinal) && line.Contains("<key>", StringComparison.Ordinal),
+            "a key the server does not accept: the status is written, and the key it repeated is taken out", line);
+
+        // 5. the same stop twice is two events, never one: the second pass that stops at the same place is another stop
+        before = Text().Length;
+        for (int i = 0; i < 2; i++)
+            Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.BadRequest, refusal) }), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
+        Program.Check(Since(before).Split("[Event] SmartPass.Stopped:").Length - 1 == 2, "the same refusal met twice is written twice: each stop is an event", Since(before));
+
+        // 6. a reply that cannot be read: kept whole in the journal, with why
+        before = Text().Length;
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-journal-ledger-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var asker = new PassAsker(new QuestionLedger(folder), "shaping", "m-test", "medium", "rule", 1, null, _ => "{\"verdict\": \"maybe\"}") { Reads = _ => "the answer is neither yes nor no" };
+            var unread = Capture(() => asker.Ask("a question"));
+            line = Since(before);
+            Program.Check(unread is QuestionNotRecorded && line.Contains("SmartPass.ReplyNotRead", StringComparison.Ordinal) && line.Contains("step=shaping", StringComparison.Ordinal) && line.Contains("model=m-test level=medium", StringComparison.Ordinal)
+                          && line.Contains("neither yes nor no", StringComparison.Ordinal) && line.Contains("{\"verdict\": \"maybe\"}", StringComparison.Ordinal),
+                "a reply that cannot be read: the journal keeps what the model sent, whole, with the reason it was not taken", line);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+}

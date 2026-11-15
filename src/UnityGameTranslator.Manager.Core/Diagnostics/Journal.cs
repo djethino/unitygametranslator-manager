@@ -128,6 +128,12 @@ public static class Journal
         Append($"[Note] {topic}: {detail}", toTerminal: false);
     }
 
+    /// <summary>
+    /// Something that HAPPENED, written each time it does: a pass that stopped is one event per stop, the same words or not — the second stop at the same place is another stop for the
+    /// person, and the file is where a report finds both. (<see cref="Note"/> is for a case recognised again and again, said once.)
+    /// </summary>
+    public static void Event(string topic, string detail) => Append($"[Event] {topic}: {detail}", toTerminal: false);
+
     private static void Write(string line) => Append(line, toTerminal: true);
 
     private static void Append(string line, bool toTerminal)

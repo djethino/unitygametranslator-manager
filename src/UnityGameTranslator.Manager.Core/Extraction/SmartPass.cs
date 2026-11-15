@@ -94,7 +94,11 @@ public static class SmartPassRunner
     {
         var none = Array.Empty<(string, int, int, int)>();
         string? dataFolder = SmartPassPlan.DataFolder(request.GamePath);
-        if (dataFolder is null) return new SmartPassOutcome(null, "UGT Manager cannot find the data folder of this game.", false, none, null);
+        if (dataFolder is null)
+        {
+            PassJournal.Ended("pass did not start", "no data folder was found under the game's folder");
+            return new SmartPassOutcome(null, "UGT Manager cannot find the data folder of this game.", false, none, null);
+        }
 
         var ledger = new QuestionLedger(request.Folder);
         var state = SmartGameState.Read(request.Folder);
@@ -104,7 +108,10 @@ public static class SmartPassRunner
 
         if (request.Through is { } through && PassPhases.Of(through) is { } target
             && PhaseStates.Of(request.Folder).First(s => s.Phase.Id == target.Id).WhyNotNow is { } cannot)
+        {
+            PassJournal.Ended($"pass {pass} did not start: {target.Label} is not ready", cannot);
             return new SmartPassOutcome(null, cannot, false, none, null);
+        }
 
         var context = new PassContext(request.GameName, request.Source, request.Target);
         var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop);
@@ -119,7 +126,11 @@ public static class SmartPassRunner
         // what the wait for a model is, as it goes: said beside where the pass is
         model.Progress = request.Progress;
         model.Heard = text => progress?.Invoke(StageLine(where, answers) + " · " + text);
-        if (guard.WhyNotNow() is { } why) return new SmartPassOutcome(null, why, false, none, null);
+        if (guard.WhyNotNow() is { } why)
+        {
+            PassJournal.Ended($"pass {pass} did not start", why);
+            return new SmartPassOutcome(null, why, false, none, null);
+        }
 
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
@@ -133,7 +144,11 @@ public static class SmartPassRunner
             Directory.CreateDirectory(request.Folder);
             SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);
             // a file with no line is not written: it would stand in the place of the last good one, and offer to be applied
-            if (result.NothingKept is { } nothing) return new SmartPassOutcome(result, nothing, false, answers.Counts(), null);
+            if (result.NothingKept is { } nothing)
+            {
+                PassJournal.Ended($"pass {pass} ended with no file", nothing);
+                return new SmartPassOutcome(result, nothing, false, answers.Counts(), null);
+            }
             string written = Path.Combine(request.Folder, request.TranslationFile);
             File.WriteAllText(written, result.File.Json);
             return new SmartPassOutcome(result, null, false, answers.Counts(), written);
@@ -142,6 +157,7 @@ public static class SmartPassRunner
         {
             var phase = PassPhases.Of(incomplete.Phase)!;
             string kinds = string.Join(", ", phase.Kinds.Select(k => SmartKinds.Of(k)?.Label ?? k));
+            PassJournal.Ended($"pass {pass} stopped at the end of {phase.Label}", $"{incomplete.Unanswered:N0} questions have no answer (a reply that could not be read, or a question that was not asked: each reply is in a ReplyNotRead line above); models: {string.Join(", ", phase.Kinds.Select(k => request.ChoiceOf(k).Choice?.Model ?? "none"))}");
             return new SmartPassOutcome(null, $"{phase.Label}: {Composition.Amount(incomplete.Unanswered, "question has", "questions have")} no answer yet. What is answered is kept. Press Continue to ask the rest, or choose another model for {kinds} in Smart defaults.",
                 true, answers.Counts(), null);
         }
@@ -152,15 +168,19 @@ public static class SmartPassRunner
         }
         catch (PassStopped ex)
         {
+            PassJournal.Ended($"pass {pass} stopped by its guard during {ex.Stage}", ex.Reason);
             return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
         catch (PassRefused ex)
         {
+            // already in the journal, with the server's words, where it was made (PassModel.Refusal): this line only says where the pass was
+            PassJournal.Ended($"pass {pass} stopped at step {ex.Step}, stage \"{where}\"", "see the SmartPass.Stopped line above");
             phases.Failed(ex.Message);
             return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
+            PassJournal.Ended($"pass {pass} stopped by the person", $"stage \"{where}\"");
             return new SmartPassOutcome(null, "You stopped the pass. What was answered is kept: a new pass takes up where this one stopped.", true, answers.Counts(), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DirectoryNotFoundException or FileNotFoundException)

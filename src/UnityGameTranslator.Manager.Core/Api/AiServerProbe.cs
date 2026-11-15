@@ -691,7 +691,7 @@ public sealed class AiServerProbe
         LastPromptTokens = null;
         var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema, heard).ConfigureAwait(false);
         // 🔴 An empty reply is no answer: nothing of it may reach a ledger, where it would be read again at every resume
-        if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model); reply = null; }
+        if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model, FinishReason: LastFinishReason); reply = null; }
         return reply is not null ? new StructuredReply(reply, null, LastPromptTokens)
             : new StructuredReply(null, LastFailure ?? throw new InvalidOperationException("a request with no answer must say why"));
     }
@@ -719,6 +719,7 @@ public sealed class AiServerProbe
     {
         _negotiation.ForgetIfChanged($"{baseUrl}|{model}");
         LastFailure = null;
+        LastFinishReason = null;
         string address = Sanitize.Url(baseUrl);
 
         for (var attempt = 0; attempt < Negotiation.MaxAttempts; attempt++)
@@ -779,7 +780,7 @@ public sealed class AiServerProbe
                 // The headers are enough: the answer is read as it comes, a fragment at a time
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
-                if (response.IsSuccessStatusCode) return await ReadAnswerAsync(response, address, model, heard, ct).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode) return await ReadAnswerAsync(response, address, model, apiKey, heard, ct).ConfigureAwait(false);
 
                 int status = (int)response.StatusCode;
                 string error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -787,12 +788,12 @@ public sealed class AiServerProbe
                 if (!Negotiation.IsAboutOurRequest(status))
                 {
                     LastFailure = status is 401 or 403
-                        ? new AiFailure(AiFailureKind.NotAccepted, address, model, said, status)
-                        : new AiFailure(AiFailureKind.Answered, address, model, said, status);
+                        ? new AiFailure(AiFailureKind.NotAccepted, address, model, said, status, Body: Without(error, apiKey))
+                        : new AiFailure(AiFailureKind.Answered, address, model, said, status, Body: Without(error, apiKey));
                     return null;
                 }
 
-                LastFailure = new AiFailure(AiFailureKind.Refused, address, model, said, status);
+                LastFailure = new AiFailure(AiFailureKind.Refused, address, model, said, status, Body: Without(error, apiKey));
                 // ⚠ A refusal of the SHAPE of the answer is the socle's to name (Negotiation.Concede): nothing is given up and nothing is
                 // remembered, so the caller says the server does not take the schema (LastFailure) and the next question asks again.
                 var concession = _negotiation.Concede(error, schema is not null, out _);
@@ -828,21 +829,23 @@ public sealed class AiServerProbe
     /// What a successful answer says, read as it arrives. A server that streams sends `data:` lines, each a fragment (the words, or the thinking before them: either one is the sign that it
     /// is working); one that sends the whole answer at once is read as it always was. The failure of an answer that began and did not end is <see cref="AiFailureKind.Cut"/>.
     /// </summary>
-    private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string address, string model, Action<string>? heard, CancellationToken ct)
+    private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string address, string model, string? apiKey, Action<string>? heard, CancellationToken ct)
     {
         if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
         {
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             LastPromptTokens = ReadPromptTokens(body);
             var whole = ReadFirstChoice(body);
-            if (whole is null) LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
-            else if (FinishedByLength(body)) { LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: whole.Length); return null; }
+            LastFinishReason = FinishReasonOf(body);
+            if (whole is null) LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model, Body: Without(body, apiKey));
+            else if (LastFinishReason == "length") { LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: whole.Length, FinishReason: LastFinishReason); return null; }
             return whole;
         }
 
         var text = new StringBuilder();
         int received = 0;
         bool ended = false, byLength = false;
+        string? finishedBy = null;
         try
         {
             using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -860,7 +863,7 @@ public sealed class AiServerProbe
                 var root = chunk.RootElement;
                 if (root.TryGetProperty("error", out var error))
                 {
-                    LastFailure = new AiFailure(AiFailureKind.Refused, address, model, SaidIn(root.GetRawText()));
+                    LastFailure = new AiFailure(AiFailureKind.Refused, address, model, SaidIn(root.GetRawText()), Body: Without(root.GetRawText(), apiKey));
                     return null;
                 }
 
@@ -880,7 +883,7 @@ public sealed class AiServerProbe
                         if (delta.TryGetProperty(thinking, out var thought) && thought.ValueKind == JsonValueKind.String) received += thought.GetString()?.Length ?? 0;
                 }
 
-                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) { ended = true; byLength |= finish.GetString() == "length"; }
+                if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) { ended = true; finishedBy = finish.GetString(); LastFinishReason = finishedBy; byLength |= finishedBy == "length"; }
                 heard?.Invoke($"{model}: {received:N0} characters received");
             }
         }
@@ -907,28 +910,34 @@ public sealed class AiServerProbe
         // 🔴 a reply that stopped at the length limit is the beginning of an answer: never read as the whole of one
         if (byLength)
         {
-            LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: received);
+            LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: received, FinishReason: finishedBy);
             return null;
         }
 
         return text.ToString().Trim();
     }
 
-    /// <summary>Whether the first choice of a whole answer says it stopped at the length limit.</summary>
-    private static bool FinishedByLength(string body)
+    /// <summary>Why the model stopped, as the first choice of a whole answer names it; null when it names nothing or the body is not JSON.</summary>
+    private static string? FinishReasonOf(string body)
     {
         try
         {
             using var document = JsonDocument.Parse(body);
             return document.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
-                   && choices[0].TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() == "length";
+                   && choices[0].TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null;
         }
         catch (JsonException ex)
         {
-            Faults.Say("AiServerProbe.FinishedByLength", ex, body.Length > 200 ? body[..200] + "…" : body);
-            return false;
+            Faults.Say("AiServerProbe.FinishReasonOf", ex, body.Length > 200 ? body[..200] + "…" : body);
+            return null;
         }
     }
+
+    /// <summary>Why the model stopped on the last request that reached the end of an answer (`stop`, `length`…); null when it did not say.</summary>
+    private string? LastFinishReason { get; set; }
+
+    /// <summary>A server's words with the key taken out, should the server repeat it back.</summary>
+    private static string Without(string text, string? apiKey) => string.IsNullOrEmpty(apiKey) ? text : text.Replace(apiKey, "<key>", StringComparison.Ordinal);
 
     /// <summary>What a server said when it refused: the message of its error when it is a JSON error, else its words, cut short.</summary>
     private static string SaidIn(string body)

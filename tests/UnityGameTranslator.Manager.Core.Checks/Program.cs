@@ -179,6 +179,7 @@ internal static class Program
         Run("StreamedAnswerChecks.Usage", StreamedAnswerChecks.Usage);
         Run("StreamedAnswerChecks.Models", StreamedAnswerChecks.Models);
         Run("StreamedAnswerChecks.Screens", StreamedAnswerChecks.Screens);
+        Run("StoppedPassJournalChecks.Stops", StoppedPassJournalChecks.Stops);
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);
         Run("NothingKeptChecks.NoFileWithoutALine", NothingKeptChecks.NoFileWithoutALine);

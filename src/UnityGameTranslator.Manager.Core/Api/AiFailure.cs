@@ -39,8 +39,29 @@ public enum AiFailureKind
 /// <param name="Status">The status of its answer, when there was one.</param>
 /// <param name="Characters">How much of the answer had arrived when it was cut.</param>
 /// <param name="Screen">The screen that holds this server's address and key, when a pass asked (it is « Smart defaults » when the person gave the smart a server of its own, « Mod defaults » otherwise); null elsewhere, where the sentence names no screen and offers no `Continue`.</param>
-public sealed record AiFailure(AiFailureKind Kind, string Address, string Model, string? Said = null, int? Status = null, int Characters = 0, string? Screen = null)
+/// <param name="Body">What the server sent back whole when it refused or answered with something else (the journal keeps it; <paramref name="Said"/> is the part a person reads), key removed.</param>
+/// <param name="FinishReason">Why the model stopped, as the server named it (`stop`, `length`…), when it said.</param>
+public sealed record AiFailure(AiFailureKind Kind, string Address, string Model, string? Said = null, int? Status = null, int Characters = 0, string? Screen = null, string? Body = null, string? FinishReason = null)
 {
+    /// <summary>
+    /// The failure as the JOURNAL keeps it: every fact the server gave, in one line, none of it cut to fit a screen. Never the key (the address is the one the person sees: no query).
+    /// </summary>
+    public string Account
+    {
+        get
+        {
+            var parts = new List<string> { $"kind={Kind}", $"server={Address}", $"model={Model}" };
+            if (Status is { } code) parts.Add($"http={code}");
+            if (FinishReason is not null) parts.Add($"finish_reason={FinishReason}");
+            if (Kind is AiFailureKind.Cut or AiFailureKind.Truncated or AiFailureKind.Empty) parts.Add($"characters_received={Characters}");
+            if (Body is not null) parts.Add($"server_said={Quoted(Body)}");
+            else if (Said is not null) parts.Add($"server_said={Quoted(Said)}");
+            return string.Join(" ", parts);
+        }
+    }
+
+    private static string Quoted(string text) => "\"" + text.Replace("\r", "\\r").Replace("\n", "\\n") + "\"";
+
     /// <summary>
     /// Whether the server cannot be asked again as things stand, so a pass stops: it is not there, it did not accept the key, it answered with a status that is not about our request, it cut an
     /// answer off. A refusal of the request and an empty answer belong to the question that was asked: the next one may go through.

@@ -97,6 +97,7 @@ internal static class SmartPassChecks
                 new(gamePath ?? game, "Some", null, "English", "French", folder, probe, new SmartServer("http://127.0.0.1:1", null, SmartServerSource.Own),
                     k => new SmartChoice(new SmartKindChoice { Model = "m" }, SmartChoiceSource.AllActions), running);
 
+            int journaled = StoppedPassJournalChecks.Text().Length;
             var started = SmartPassRunner.Run(Request(() => new[] { Path.Combine("E:", "Games", "Some") }), null, default);
             Program.Check(started.Result is null && started.Said!.StartsWith("A game is running", StringComparison.Ordinal) && silent.Requests == 0 && !Directory.Exists(folder),
                 "a game running: the pass does not start, says why, and nothing is written or asked", started.Said ?? "");
@@ -114,6 +115,12 @@ internal static class SmartPassChecks
             var tooEarly = SmartPassRunner.Run(Request(() => Array.Empty<string>()) with { Through = "formatting" }, null, default);
             Program.Check(tooEarly.Result is null && tooEarly.Said == "Run Text filter first." && silent.Requests == 0,
                 "a step whose previous step is not done is not run: the runner says which to run first, and asks nothing", tooEarly.Said ?? "");
+
+            // 🔴 none of those stops is silent: each one is a line of the journal, with the fact the person read
+            string written = StoppedPassJournalChecks.Text().Substring(journaled);
+            Program.Check(written.Contains("did not start | A game is running", StringComparison.Ordinal) && written.Contains("stopped by the person", StringComparison.Ordinal)
+                          && written.Contains("did not start | no data folder", StringComparison.Ordinal) && written.Contains("is not ready | Run Text filter first.", StringComparison.Ordinal),
+                "each stop of a pass that is not a question (a game running, the person's stop, no data folder, a step not ready) is written to the journal, with its fact", written);
         }
         finally { foreach (var f in new[] { game, folder }) if (Directory.Exists(f)) Directory.Delete(f, true); }
     }

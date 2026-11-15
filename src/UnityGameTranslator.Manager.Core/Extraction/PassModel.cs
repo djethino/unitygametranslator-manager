@@ -175,9 +175,9 @@ public sealed class PassModel
     private string AskWith(string step, string question, Func<string, string?> earlier)
     {
         var spec = Known(step);
-        if (!spec.IsAskable) throw new PassRefused(step, "its question is not written yet");
+        if (!spec.IsAskable) throw Refusal(step, "its question is not written yet");
         var choice = Choice(step);
-        if (Spaces.IsBlank(_server.Url)) throw new PassRefused(step, "no AI server is set");
+        if (Spaces.IsBlank(_server.Url)) throw Refusal(step, "no AI server is set");
 
         EnsureLoaded(step, choice);
 
@@ -189,7 +189,7 @@ public sealed class PassModel
             ChatSend guarded = (messages, temperature, maxTokens, seed) =>
             {
                 var answer = chat(messages, temperature, maxTokens, seed);
-                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw new PassRefused(step, Said(failure));
+                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw Refusal(step, Said(failure), failure);
                 return answer;
             };
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
@@ -205,7 +205,18 @@ public sealed class PassModel
             Calibration.Observe((double)reply.PromptTokens.Value / bytes);
         }
 
-        return reply.Reply ?? throw new PassRefused(step, Said(reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why")));
+        return reply.Reply ?? throw Refusal(step, Said(reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why")), reply.Failure);
+    }
+
+    /// <summary>
+    /// A question that cannot be asked or was not answered, as the pass says it: the typed exception the runner returns to the screen, written to the journal WHERE IT IS MADE — with the
+    /// step, the model and level, and what the server said — since this is the one place that has all of it. (The runner catches it and returns its words; nothing else would write it.)
+    /// </summary>
+    private PassRefused Refusal(string step, string reason, AiFailure? failure = null)
+    {
+        var chosen = _choiceOf(Known(step).Kind).Choice;
+        PassJournal.Refused(step, chosen?.Model, chosen?.Effort, reason, failure);
+        return new PassRefused(step, reason);
     }
 
     /// <summary>What a failure says to the person of a pass: with the screen that holds the server it was asked of.</summary>
@@ -224,7 +235,7 @@ public sealed class PassModel
         var failure = _probe.LoadModelAsync(_server.Url!, choice.Model, FieldOf(step, choice), _stop, _server.Key, Heard).GetAwaiter().GetResult();
         if (failure is null) return;
         _current = null;
-        if (failure.StopsAPass) throw new PassRefused(step, Said(failure));
+        if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
         Diagnostics.Journal.Note("PassModel.Load", $"{choice.Model}: {failure.Sentence}");
     }
 
@@ -239,5 +250,5 @@ public sealed class PassModel
     private static PassStep Known(string step) => PassSteps.Of(step) ?? throw new ArgumentException("no such step: " + step);
 
     private SmartKindChoice Choice(string step) =>
-        _choiceOf(Known(step).Kind).Choice ?? throw new PassRefused(step, $"no model is chosen for {SmartKinds.Of(Known(step).Kind)?.Label ?? Known(step).Kind}");
+        _choiceOf(Known(step).Kind).Choice ?? throw Refusal(step, $"no model is chosen for {SmartKinds.Of(Known(step).Kind)?.Label ?? Known(step).Kind}");
 }

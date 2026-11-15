@@ -179,7 +179,11 @@ public sealed class PassAsker
         var clock = System.Diagnostics.Stopwatch.StartNew();
         answer = _ask(q);
         Progress?.Sent(clock.Elapsed);
-        if (Reads?.Invoke(answer) is { } unreadable) throw new QuestionNotRecorded(q, "the model's reply", null, 0, unreadable);
+        if (Reads?.Invoke(answer) is { } unreadable)
+        {
+            PassJournal.Unreadable(_step, _model, _effort, unreadable, answer);
+            throw new QuestionNotRecorded(q, "the model's reply", null, 0, unreadable);
+        }
         _ledger.Append(new LedgerEntry(_step, _pass, _model, _effort, _rule, q, answer));
         _held[q] = answer;
         Asked++;

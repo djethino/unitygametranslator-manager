@@ -11,6 +11,33 @@ internal static class SmartCardChecks
 
     private static string Verbs(IEnumerable<CardGesture> gestures) => string.Join("+", gestures.Select(g => g.Verb));
 
+    /// <summary>A pass taken up with steps already in the register: the card shows them finished, the step in hand running with its task, and is drawn again when the pass moves (user, 2026-11-15, the real game's pass).</summary>
+    public static void Resumed()
+    {
+        Program.Section("The Smart card: a pass taken up over steps already finished");
+
+        var two = Phases(PhaseState.Done, PhaseState.Done);
+        var steps = SmartCard.Steps(two, new Dictionary<string, int> { ["families"] = 85, ["filter"] = 104, ["formatting"] = 30 }, RunScope.Whole, "formatting", null);
+        var head = SmartCard.Head(two, 219, RunScope.Whole, "formatting", null);
+        Program.Check(steps[0].State == "Finished" && steps[1].State == "Finished" && steps[2].State == "Running (whole pass)" && steps[3].State == "Waits for step 3" && head.State == "Running the whole pass: step 3 of 5",
+            "two steps already in the register and the third in hand: two finished, the third running, the others waiting for it, the head at step 3", string.Join(" | ", steps.Select(s => s.State)) + " / " + head.State);
+
+        // the page is drawn again when the step in hand is no longer the one it was drawn for, and only then (no drawing at every fragment)
+        Program.Check(SmartCard.StepMoved(null, "formatting", null), "the pass left the reading of the files for a step: the page is drawn again", "");
+        Program.Check(!SmartCard.StepMoved("formatting", "formatting", null) && !SmartCard.StepMoved(null, null, null), "the same step in hand, or still reading: it is not (no drawing per fragment)", "");
+        Program.Check(SmartCard.StepMoved("formatting", "placeholders", null), "the pass went on to the next step: it is", "");
+        Program.Check(!SmartCard.StepMoved("filter", null, "filter") && !SmartCard.StepMoved("filter", "filter", "filter"), "a step started alone is the step in hand before any progress, and stays so: no drawing again and again", "");
+
+        // the wiring the pure rule cannot see: every change of progress asks the rule, and the page records what it was drawn for
+        string gui = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui"));
+        string start = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.Smart.cs"));
+        string card = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.SmartCard.cs"));
+        Program.Check(start.Contains("SmartCard.StepMoved(run.DrawnPhase, latest.Phase, run.Through)", StringComparison.Ordinal) && card.Contains("if (run is not null) run.DrawnPhase = hereNow;", StringComparison.Ordinal),
+            "each change of the pass's progress asks whether the step in hand moved, and the page records the step it was drawn for", "");
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     public static void Offers()
     {
         Program.Section("The Smart card: two scopes, and a reason for every gesture not offered");

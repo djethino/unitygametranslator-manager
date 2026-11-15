@@ -37,6 +37,7 @@ public partial class MainWindow
         bool running = run is { Running: true };
         var scope = !running ? RunScope.None : run!.Through is null ? RunScope.Whole : RunScope.Step;
         string? hereNow = !running ? null : run!.Snap?.Phase ?? run.Through;
+        if (run is not null) run.DrawnPhase = hereNow;
         var head = SmartCard.Head(phases, state.Answers, scope, hereNow, refusal);
         var steps = SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal);
 

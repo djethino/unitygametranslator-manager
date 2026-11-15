@@ -44,6 +44,9 @@ public partial class MainWindow
 
         /// <summary>Cancelled the moment a game is seen starting while this pass runs: the question in flight is cut, the model let go (<see cref="SmartPassRequest.GameStop"/>). Another act than the person's Pause: it says which.</summary>
         public CancellationTokenSource GameStop = new();
+
+        /// <summary>The step in hand the page was last drawn for (null: the files are being read): what <see cref="SmartCard.StepMoved"/> compares the progress with.</summary>
+        public string? DrawnPhase;
         public bool Running;
         public SmartPassOutcome? Outcome;
 
@@ -376,7 +379,14 @@ public partial class MainWindow
             run.Snap = snap;
             if (run.SnapPosted) return;
             run.SnapPosted = true;
-            Dispatcher.UIThread.Post(() => { run.SnapPosted = false; if (run.Snap is { } latest) run.ShowSnap?.Invoke(latest); }, DispatcherPriority.Background);
+            Dispatcher.UIThread.Post(() =>
+            {
+                run.SnapPosted = false;
+                if (run.Snap is not { } latest) return;
+                // the pass moved to another step (or left the reading of the files): the page is drawn again, with the steps as the register says and the details of the step in hand; else the details are told
+                if (SmartCard.StepMoved(run.DrawnPhase, latest.Phase, run.Through)) RedrawSmart(report);
+                else run.ShowSnap?.Invoke(latest);
+            }, DispatcherPriority.Background);
         };
 
         SmartPassOutcome outcome;

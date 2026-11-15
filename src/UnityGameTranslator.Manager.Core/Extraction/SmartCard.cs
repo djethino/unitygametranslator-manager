@@ -47,6 +47,13 @@ public static class SmartCard
         ? "Pauses the pass: the question in hand is cut and asked again when you go on."
         : "Pauses this step: the question in hand is cut and asked again when you go on.";
 
+    /// <summary>
+    /// Whether the page must be drawn again because the step in hand is no longer the one it was drawn for (<paramref name="drawn"/>: what the head and the steps were given as the step in hand, null while the files are read).
+    /// The step in hand is the phase the progress says, else the one a single step was started for. 🔴 Without it nothing draws the card again when the pass leaves « reading the game's files » for a step,
+    /// since the details that listen to the progress exist only for a step in hand: a pass taken up with two steps already in the register stood on « Reading the game's files » while it asked its third (user, 2026-11-15).
+    /// </summary>
+    public static bool StepMoved(string? drawn, string? progressPhase, string? startedFor) => (progressPhase ?? startedFor) != drawn;
+
     /// <param name="answersKept">How many answers this game keeps, for any step.</param>
     /// <param name="scope">What runs now.</param>
     /// <param name="runningPhase">The step in hand while something runs.</param>

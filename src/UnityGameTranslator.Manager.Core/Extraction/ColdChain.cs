@@ -46,8 +46,9 @@ public sealed class PrototypeRecord
 /// <param name="Phases">Told, at the end of each phase, what it took, what it gave and what it found: how a phase is kept and read.</param>
 /// <param name="Progress">Told where the pass is inside a phase (question N of M): the screen shows it.</param>
 /// <param name="StopAfter">The phase to stop at the end of (<see cref="PhaseReachedStop"/>): how one phase is run alone. The phases before it are replayed from the answers kept, and ask what they lack.</param>
+/// <param name="Given">The translations a person already stands behind (their `H`, `V` and `S` lines of the game's file), by text: the pass is NEVER asked them again and takes them as the answer, so what follows from a text (its derived forms, the names that cite it) follows from the person's line (decided by the user, 2026-11-15: « ce qui est déjà validé reste »).</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null, PassProgress? Progress = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null, PassProgress? Progress = null, IReadOnlyDictionary<string, string>? Given = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -243,15 +244,18 @@ public static class ColdChain
         if (answered.Main is { } main)
         {
             var derivedKeys = DerivedLines.Of(extracted.Keys);
-            input.Progress?.Begin("translation", "text", extracted.Keys.Count(k => !derivedKeys.IsDerived(k)));
+            input.Progress?.Begin("translation", "text", extracted.Keys.Count(k => !derivedKeys.IsDerived(k) && input.Given?.ContainsKey(k) != true));
+            // 🔴 ONE door for what a person stands behind (GivenLines): the first asking and every repass alike
+            var askLine = GivenLines.Line(input.Given, main.AskLine);
+            var askAgain = GivenLines.Again(input.Given, main.AskAgain);
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
-            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, main.AskLine, main.AskTerm, main.AskAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax);
+            var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, askLine, main.AskTerm, askAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax);
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the questions that got no reply read (a server that failed, a reply that could not be read): a line the model answered and the checks refused is an answer, said as « left out »
             translationMissing = answered.Unanswered("translation") + answered.Unanswered("glossary") + answered.Unanswered("lexicon");
             // the templates of whole lines are asked as any text is, with no note (their frame's note comes with the templates' induction)
             foreach (var t in extracted.Recipes.Templates.Where(t => t.Line))
-                if (!answers.ContainsKey(t.Key) && main.AskLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
+                if (!answers.ContainsKey(t.Key) && askLine(t.Key, null) is { } templateLine) answers[t.Key] = templateLine;
             steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names; sentences given back as written: {pass.GivenBackAsked} asked again, {pass.GivenBackChanged} changed; terms written bare: {pass.BareLines} lines lack a word, {pass.BareAsked} asked again, {pass.BareChanged} changed; names the lines do not follow: {pass.NamesOdd} asked again, {pass.NamesKept} kept; texts in capitals: {pass.CapsAsked} asked in small letters, {pass.CapsChanged} answers changed; words split two ways: {pass.LexiconSplits} found, {pass.LexiconOneThing} named one thing, {pass.LexiconUnanswered} unanswered, {pass.LexiconAsked} lines asked again, {pass.LexiconKept} kept; texts in another case: {pass.CaseAsked} asked again, {pass.CaseKept} kept; answers still in the game's language: {pass.SourceLeftAsked} asked again, {pass.SourceLeftWithoutLine} left without a line; words half in two scripts: {pass.MixedLines} lines, {pass.MixedAsked} asked again, {pass.MixedKept} kept, {pass.MixedHadNote} had a note; final marks: {pass.MarkAsked} asked again, {pass.MarkKept} kept");
             glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null, syntax);
         }

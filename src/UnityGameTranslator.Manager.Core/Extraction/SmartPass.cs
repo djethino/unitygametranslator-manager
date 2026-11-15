@@ -69,8 +69,10 @@ public static class SmartPassPlan
 /// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
 /// <param name="Wait">What a pass that cannot reach its server waits with, and what the screen reads it from; null: such a pass stops and says so.</param>
 /// <param name="ServerNow">The server and key as the settings hold them now, read at each try; null: the one given at the start.</param>
+/// <param name="Given">The translations a person stands behind (their H, V and S lines), by text: never asked, taken as the answer (<see cref="ColdChainInput.Given"/>).</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
-                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null);
+                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
+                                      IReadOnlyDictionary<string, string>? Given = null);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
@@ -132,7 +134,7 @@ public static class SmartPassRunner
         try
         {
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
-                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress);
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress, Given: request.Given);
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
             SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);

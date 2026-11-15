@@ -129,6 +129,9 @@ public partial class MainWindow
         yield return Card("Languages", null, LanguagesBlock(report));
         yield return Card("AI", null, SmartAiBlock(report, decided, held));
 
+        // how the pass starts, said before the act, on a game that already has a translation
+        if (StartChoiceBlock(report, running) is { } startChoice) yield return Card("Start", null, startChoice);
+
         yield return Card("Smart pass", null, PassCard(report, decided, held, state, run, folder));
 
         if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
@@ -330,9 +333,16 @@ public partial class MainWindow
         _smartRuns[path] = run;
         RedrawSmart(report);
 
-        var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
+        // 🔴 How this pass starts is decided here, once, and kept beside it: starting from the game's translation GIVES the pass the lines a person stands behind (it never asks them again);
+        // starting from zero gives it nothing. A game with no translation has no choice and is given nothing.
+        var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
+        var given = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Given(File.ReadAllText(mineFile)) : null;
+        string smartFolder = SmartGameState.Folder(_platform, path);
+        SmartStarts.Remember(smartFolder, start);
+
+        var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey));
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Given: given);
         run.Wait.Changed = attention =>
         {
             run.Attention = attention;
@@ -390,16 +400,21 @@ public partial class MainWindow
         bool running = _running.IsRunning(report.Game);
         // 🔴 a file of a format the installed mod does not read is not offered (FormatGuard, the same guard as every door that lays a file in a game): the reason is written, and Export stays
         string? tooNew = File.Exists(file) ? FormatGuard.Refusal(report.ModReadsFormat, File.ReadAllText(file)) : null;
-        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null;
+        // 🔴 a file is applied the way its pass was started: another choice asks for another pass, said, never a quiet difference
+        var recorded = SmartStarts.Recorded(folder);
+        var chosenStart = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(report.Game.Path);
+        string? otherStart = recorded == chosenStart ? null : $"This pass was started as \"{SmartStarts.Label(recorded)}\". \"{SmartStarts.Label(chosenStart)}\" needs another pass.";
+        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null;
 
         var apply = ScopeMark.Marked(EditSide.Local, "Apply (1)", ready);
         apply.Classes.Add("primary");
         ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
             : running ? GameWrites.RunningRefusal
-            : tooNew ?? standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
+            : tooNew ?? otherStart ?? standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
         apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
         panel.Children.Add(apply);
         if (tooNew is not null && report.InstalledPluginVersion is not null) panel.Children.Add(Note(tooNew, Tone.Warning));
+        if (otherStart is not null) panel.Children.Add(Note(otherStart, Tone.Warning));
 
         var export = new Button { Content = "Export...", HorizontalAlignment = HorizontalAlignment.Left };
         export.Click += async (_, _) =>
@@ -424,36 +439,56 @@ public partial class MainWindow
         if (descriptor is null) return;
 
         string json = await File.ReadAllTextAsync(file);
+        string folder = Path.GetDirectoryName(file)!;
+        // 🔴 One door, three ways in, the way the pass was STARTED (SmartStarts.Recorded): a pass started with a person's lines given is applied by completing their file, never by replacing it
+        var start = report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Recorded(folder) : SmartStart.FromTranslation;
+        string? mine = report.LocalTranslation is { Path: { } mineAt } && File.Exists(mineAt) ? await File.ReadAllTextAsync(mineAt) : null;
+        var held = mine is null ? null : TranslationHeld.Of(mine);
+        bool hasLines = held is { GameLines: > 0 };
+
+        SmartCompleted? completed = null;
         var body = new StackPanel { Spacing = 6 };
-        if (report.LocalTranslation is { } local)
+        if (hasLines && start != SmartStart.ZeroEverything)
         {
+            completed = SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly);
+            if (completed.Json is null)
+            {
+                await MessageAsync("Translation", "Nothing was changed. " + completed.Failure);
+                return;
+            }
+
+            // what will be written, said as counts before anything is: the file's and the pass's, never a sentence made up
+            if (start == SmartStart.FromTranslation)
+                body.Children.Add(new TextBlock { Text = completed.Announcement + ". The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+            else
+                body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+        }
+        else if (hasLines)
+        {
+            // « zero, everything »: the pass's file takes the place of the file, a translation line of its own
+            body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
             if (report.LinesAtStake is > 0 and var atStake)
-                body.Children.Add(new TextBlock
-                {
-                    Text = $"This game has {Composition.Amount(atStake, "unpublished line", "unpublished lines")}. They are backed up, but this game will stop using them.",
-                    TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"),
-                });
-            else if (local.EntryCount > 0)
-                body.Children.Add(new TextBlock
-                {
-                    Text = $"The {Composition.Amount(local.EntryCount, "line", "lines")} in this game will be replaced. The current file is backed up.",
-                    TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"),
-                });
+                body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of it were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
         }
 
-        body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
+        if (start != SmartStart.FromTranslation || !hasLines)
+            body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
+
         var configured = LocalTranslationProbe.ReadTargetLanguage(report.Game.Path, descriptor);
-        var held = HeldSmart(report.Game.Path);
         if (!string.IsNullOrWhiteSpace(configured) && SmartLanguagesOf(report).Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))
             body.Children.Add(new TextBlock { Text = $"This game is set to {configured}, and this translation is in {Languages.NameOf(into)}. Change the game's language in Set up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
 
-        string verb = report.LocalTranslation is not null ? "Replace" : "Apply";
-        string title = report.LocalTranslation is not null ? $"Replace the translation in {report.Game.Name}?" : $"Put this translation in {report.Game.Name}?";
+        string verb = !hasLines ? "Apply" : start == SmartStart.FromTranslation ? "Complete" : "Replace";
+        string title = !hasLines ? $"Put this translation in {report.Game.Name}?" : start == SmartStart.FromTranslation ? $"Complete the translation in {report.Game.Name}?" : $"Replace the translation in {report.Game.Name}?";
         if (!await ConfirmAsync(title, body, verb)) return;
 
         var installer = new TranslationInstaller(_platform);
-        var written = installer.Install(report.Game, descriptor, json, serverHash: null, installedFrom: "UGT Manager (Smart)",
-                                        languages: (SmartLanguagesOf(report).From, SmartLanguagesOf(report).Into));
+        TranslationWriteResult written;
+        if (completed?.Json is { } completedJson)
+            written = installer.WriteCompleted(report.Game, descriptor, completedJson, start == SmartStart.FromTranslation ? BackupReason.SmartCompleted : BackupReason.SmartReplaced);
+        else
+            written = installer.Install(report.Game, descriptor, json, serverHash: null, installedFrom: "UGT Manager (Smart)",
+                                        languages: (SmartLanguagesOf(report).From, SmartLanguagesOf(report).Into), reason: hasLines ? BackupReason.SmartReplaced : BackupReason.Installed);
         await MessageAsync("Translation", written.Written
             ? (written.KeptPrevious ? "Done. The previous translation is under Backups." : "Done.")
             : "Nothing was changed. " + (written.Failure ?? ""));

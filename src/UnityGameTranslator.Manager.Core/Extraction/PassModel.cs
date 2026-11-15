@@ -91,10 +91,15 @@ public sealed class PassModel
 {
     private readonly AiServerProbe _probe;
     private readonly SmartServer _server;
+    private readonly Func<SmartServer>? _serverNow;
+    private readonly PassWait? _wait;
     private readonly Func<string, SmartChoice> _choiceOf;
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
     private string? _current;
+
+    /// <summary>The server as the settings hold it now (<see cref="PassModel(AiServerProbe, SmartServer, Func{string, SmartChoice}, PassContext, CancellationToken, PassWait?, Func{SmartServer}?)"/>).</summary>
+    private SmartServer Server => _serverNow?.Invoke() ?? _server;
 
     /// <summary>
     /// Where the cost a server counts for a prompt is told: the questions of the FAMILIES step (a code assembly asked alone, a window) report their <c>usage.prompt_tokens</c> over the bytes
@@ -118,10 +123,14 @@ public sealed class PassModel
     public TermSyntax TermSyntax { get; set; } = TermSyntax.None;
 
     /// <param name="choiceOf">What is chosen for a kind of action in this game (<see cref="SmartResolver.For"/>).</param>
-    public PassModel(AiServerProbe probe, SmartServer server, Func<string, SmartChoice> choiceOf, PassContext context, CancellationToken stop = default)
+    /// <param name="wait">What a pass that cannot reach its server waits with; null: it does not wait, it stops and says so (<c>smart-pass --no-wait</c>, the checks that look at a stop).</param>
+    /// <param name="serverNow">The server and key as the settings hold them NOW, read at every try: a key corrected, or an address changed, while the pass waits is the one it tries with.</param>
+    public PassModel(AiServerProbe probe, SmartServer server, Func<string, SmartChoice> choiceOf, PassContext context, CancellationToken stop = default, PassWait? wait = null, Func<SmartServer>? serverNow = null)
     {
         _probe = probe;
         _server = server;
+        _serverNow = serverNow;
+        _wait = wait;
         _choiceOf = choiceOf;
         _context = context;
         _stop = stop;
@@ -177,45 +186,85 @@ public sealed class PassModel
         var spec = Known(step);
         if (!spec.IsAskable) throw Refusal(step, "its question is not written yet");
         var choice = Choice(step);
-        if (Spaces.IsBlank(_server.Url)) throw Refusal(step, "no AI server is set");
 
-        EnsureLoaded(step, choice);
-
-        // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
-        if (spec.Free)
+        // 🔴 THE SAME QUESTION until the server answers: a pass that cannot reach it waits (PassWait) and asks again; nothing is recorded or marked unanswered meanwhile
+        while (true)
         {
-            var chat = _probe.Chat(_server.Url!, choice.Model, _server.Key, _stop, FieldOf(step, choice), Heard);
-            // a server that is not there, or cut an answer off, is no verdict on THIS line: the pass stops there and says so, the lines answered stay in the ledger
-            ChatSend guarded = (messages, temperature, maxTokens, seed) =>
+            var server = Server;
+            if (Spaces.IsBlank(server.Url)) throw Refusal(step, "no AI server is set");
+
+            if (EnsureLoaded(step, choice, server) is { } down)
             {
-                var answer = chat(messages, temperature, maxTokens, seed);
-                if (answer is null && _probe.LastFailure is { } failure)
+                if (!Waits(down)) throw Refusal(step, Said(down, server), down);
+                Hold(step, choice, down, server);
+                continue;
+            }
+
+            // a line of the game is asked the way the mod asks, through the socle, at the level the person chose for it
+            if (spec.Free)
+            {
+                // a server that is not there is no verdict on THIS line: the pass waits for it, or stops and says so (no-wait); a line the server could not answer is left without a translation
+                ChatSend guarded = (messages, temperature, maxTokens, seed) =>
                 {
-                    if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
-                    PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure), failure);
-                }
+                    var current = Server;
+                    var answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
+                    while (answer is null && _probe.LastFailure is { } failure && Waits(failure))
+                    {
+                        Hold(step, choice, failure, current);
+                        current = Server;
+                        answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
+                    }
 
-                return answer;
-            };
-            return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
+                    if (answer is not null) _wait?.Resume(step);
+                    else if (_probe.LastFailure is { } left)
+                    {
+                        if (left.StopsAPass) throw Refusal(step, Said(left, current), left);
+                        PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(left, current), left);
+                    }
+
+                    return answer;
+                };
+                return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
+            }
+
+            var reply = _probe.AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, server.Key, Heard)
+                .GetAwaiter().GetResult();
+            // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, sent while the socle's Negotiation keeps it, given up when a server refuses it). A server that
+            // says no, or never counts, gives no ratio: nothing is observed and the prompts stay cut by the bound (PromptPlan): more questions, never a wrong cut.
+            if (Calibration is not null && step is "hypotheses" or "hypotheses-code" && reply.PromptTokens is > 0)
+            {
+                int bytes = System.Text.Encoding.UTF8.GetByteCount(spec.Instruction!(_context)) + System.Text.Encoding.UTF8.GetByteCount(question);
+                Calibration.Observe((double)reply.PromptTokens.Value / bytes);
+            }
+
+            if (reply.Reply is { } given) { _wait?.Resume(step); return given; }
+            var failure = reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why");
+            if (Waits(failure)) { Hold(step, choice, failure, server); continue; }
+            if (failure.StopsAPass) throw Refusal(step, Said(failure, server), failure);
+            // a question without an answer: written to the journal with what the server said, and the next one is asked — nothing of it enters the ledger
+            PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure, server), failure);
+            throw new QuestionNotRecorded(question, Said(failure, server));
         }
+    }
 
-        var reply = _probe.AskStructuredAsync(_server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, _server.Key, Heard)
-            .GetAwaiter().GetResult();
-        // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, sent while the socle's Negotiation keeps it, given up when a server refuses it). A server that
-        // says no, or never counts, gives no ratio: nothing is observed and the prompts stay cut by the bound (PromptPlan): more questions, never a wrong cut.
-        if (Calibration is not null && step is "hypotheses" or "hypotheses-code" && reply.PromptTokens is > 0)
-        {
-            int bytes = System.Text.Encoding.UTF8.GetByteCount(spec.Instruction!(_context)) + System.Text.Encoding.UTF8.GetByteCount(question);
-            Calibration.Observe((double)reply.PromptTokens.Value / bytes);
-        }
+    /// <summary>
+    /// Whether this failure is waited out rather than ended: the server is not there, it did not accept the key, it answered with a status that is not about our question, or what came back is not a
+    /// chat answer at all (an address that is no AI server). Only when the pass has something to wait with (<see cref="PassWait"/>); without it these stop the pass, as they did.
+    /// </summary>
+    private bool Waits(AiFailure failure) => _wait is not null && (failure.StopsAPass || failure is { Kind: AiFailureKind.Unreadable, Body: not null });
 
-        if (reply.Reply is { } given) return given;
-        var failure = reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why");
-        if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
-        // a question without an answer: written to the journal with what the server said, and the next one is asked — nothing of it enters the ledger
-        PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure), failure);
-        throw new QuestionNotRecorded(question, Said(failure));
+    /// <summary>
+    /// Whether waiting can mend it by itself, so the pass tries again every twenty seconds: nothing at the address, an error of the server's own (5xx), a server that asks to come back later (408, 425,
+    /// 429). A key it does not accept, a model it does not have (404), an address that is no AI server do not mend by waiting: the pass waits for the person's gesture instead.
+    /// </summary>
+    public static bool MendsByItself(AiFailure failure) =>
+        failure.Kind == AiFailureKind.Unreachable || failure is { Kind: AiFailureKind.Answered, Status: >= 500 or 408 or 425 or 429 };
+
+    private void Hold(string step, SmartKindChoice choice, AiFailure failure, SmartServer server)
+    {
+        bool automatic = MendsByItself(failure);
+        string fact = Said(failure, server) + (automatic ? "" : " Press Retry now once it is corrected.");
+        _wait!.Hold(step, choice.Model, failure, fact, automatic, _stop);
     }
 
     /// <summary>
@@ -230,23 +279,25 @@ public sealed class PassModel
     }
 
     /// <summary>What a failure says to the person of a pass: with the screen that holds the server it was asked of.</summary>
-    private string Said(AiFailure failure) => (failure with { Screen = _server.Source == SmartServerSource.Own ? "Smart defaults" : "Mod defaults" }).Sentence;
+    private string Said(AiFailure failure, SmartServer server) => (failure with { Screen = server.Source == SmartServerSource.Own ? "Smart defaults" : "Mod defaults" }).Sentence;
 
     /// <summary>
     /// Loads the model each time the model of a question is not the one of the question before, through the same door as every question (one token, as the mod does when it starts): the
     /// loading is then said for what it is, and not counted in a question. The model that was there goes first (<see cref="AiServerProbe.FreeOtherModelsAsync"/>, the one the Model test
     /// uses): the change of model is the event, never a time. A server that is not there says so here, at once. What the loading itself is refused, the question will say in its own words.
     /// </summary>
-    private void EnsureLoaded(string step, SmartKindChoice choice)
+    private AiFailure? EnsureLoaded(string step, SmartKindChoice choice, SmartServer server)
     {
-        if (_current == choice.Model) return;
-        _probe.FreeOtherModelsAsync(_server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
+        if (_current == choice.Model) return null;
+        _probe.FreeOtherModelsAsync(server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
         _current = choice.Model;
-        var failure = _probe.LoadModelAsync(_server.Url!, choice.Model, FieldOf(step, choice), _stop, _server.Key, Heard).GetAwaiter().GetResult();
-        if (failure is null) return;
+        var failure = _probe.LoadModelAsync(server.Url!, choice.Model, FieldOf(step, choice), _stop, server.Key, Heard).GetAwaiter().GetResult();
+        if (failure is null) return null;
         _current = null;
-        if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
+        // a server that is not there is said by the caller (it waits for it, or stops); what the loading itself is refused, the question will say in its own words
+        if (failure.StopsAPass || Waits(failure)) return failure;
         Diagnostics.Journal.Note("PassModel.Load", $"{choice.Model}: {failure.Sentence}");
+        return null;
     }
 
     /// <summary>Whether a sentence of a text goes on across its line breaks, as the model says: null when its answer is neither yes nor no. Asked once per text, when a refused line needs it.</summary>

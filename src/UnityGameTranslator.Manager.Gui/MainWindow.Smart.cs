@@ -56,6 +56,11 @@ public partial class MainWindow
         /// <summary>Writes the progress on the line of the page showing it; coalesced, so a thousand questions are not a thousand redraws.</summary>
         public Action<string>? Show;
         public bool Posted;
+
+        /// <summary>What the pass waits with when its server is not there, and what it is waiting for now (null: nothing); the page showing it writes it in the place of the wait for the model.</summary>
+        public PassWait Wait = new();
+        public PassAttention? Attention;
+        public Action<PassAttention?>? ShowAttention;
     }
 
     private readonly Dictionary<string, SmartHeld> _smartHeld = new(StringComparer.OrdinalIgnoreCase);
@@ -547,10 +552,31 @@ public partial class MainWindow
             run.Show = text => progress.Text = text;
             var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Left };
             stop.Click += (_, _) => { stop.IsEnabled = false; progress.Text = "Stopping…"; run.Stop.Cancel(); };
+
+            // 🔴 When the server is not there the pass WAITS, and says so here, in the place of the wait for the model: the fact with its way out, when it tries again, and the one gesture that goes on at
+            // once (the server was started, the key corrected in Smart defaults, which the pass reads again). Only Stop ends it.
+            var fact = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") };
+            var again = new TextBlock { FontSize = 12, Foreground = Brush("TextMuted") };
+            var retry = new Button { Content = "Retry now", HorizontalAlignment = HorizontalAlignment.Left };
+            retry.Click += (_, _) => run.Wait.RetryNow();
+            var attention = new StackPanel { Spacing = 6, IsVisible = false, Children = { fact, again, retry } };
+            void ShowAttention(PassAttention? now)
+            {
+                attention.IsVisible = now is not null;
+                progress.IsVisible = now is null;
+                if (now is null) return;
+                fact.Text = now.Fact;
+                again.Text = now.SecondsLeft is { } seconds ? $"Trying again in {seconds} s" : "";
+                again.IsVisible = now.SecondsLeft is not null;
+            }
+
+            run.ShowAttention = ShowAttention;
+            ShowAttention(run.Attention);
             panel.Children.Add(trail);
             panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SpinningGear(string.Empty, size: 18), where } });
             panel.Children.Add(bar);
             panel.Children.Add(left);
+            panel.Children.Add(attention);
             panel.Children.Add(progress);
             panel.Children.Add(stop);
         }
@@ -590,7 +616,13 @@ public partial class MainWindow
         RedrawSmart(report);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
-            inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass);
+            inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey));
+        run.Wait.Changed = attention =>
+        {
+            run.Attention = attention;
+            Dispatcher.UIThread.Post(() => run.ShowAttention?.Invoke(run.Attention), DispatcherPriority.Background);
+        };
         run.Pass.Changed = snap =>
         {
             run.Snap = snap;
@@ -620,6 +652,8 @@ public partial class MainWindow
         {
             run.Running = false;
             run.Pass.Changed = null;
+            run.Wait.Changed = null;
+            run.Attention = null;
         }
 
         run.Outcome = outcome;

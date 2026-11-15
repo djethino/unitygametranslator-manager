@@ -123,7 +123,7 @@ public static class CommandLine
               forget <path or name>        Forget the answers given for a game (--runtime, --arch, --force)
               ai [--test] [--model M]      Find a local AI server, optionally translate one line
               smart-pass <game> --work F   Run the Smart pass on a game, in the folder F (never the game's own)
-                  [--from English] [--into French] [--through <phase>] [--model M]
+                  [--from English] [--into French] [--through <phase>] [--model M] [--no-wait]
               ai --compare a,b,c            Score several models on the job UGT Mod asks of them
               ai --suite --model M          Put one model through UGT Mod's instructions, hardest last
                   [--context "..."]         ...with the game description UGT Mod would send
@@ -1090,12 +1090,26 @@ public static class CommandLine
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
         var progress = new PassProgress();
         string last = "";
-        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress);
+        // a server that is not there is waited for (every 20 s, until Ctrl+C), said on this output; --no-wait: the pass stops and says so, for a replay that must not hang
+        PassWait? wait = args.Contains("--no-wait", StringComparer.OrdinalIgnoreCase) ? null : new PassWait();
+        string lastFact = "";
+        if (wait is not null)
+            wait.Changed = attention =>
+            {
+                if (attention is null) { Console.WriteLine($"  {DateTime.Now:HH:mm:ss} the server answers again"); lastFact = ""; return; }
+                if (attention.Fact == lastFact && attention.SecondsLeft != (int)PassWait.Every.TotalSeconds) return;
+                lastFact = attention.Fact;
+                Console.WriteLine($"  {DateTime.Now:HH:mm:ss} WAITING {attention.Fact}{(attention.SecondsLeft is { } seconds ? $" Trying again in {seconds} s." : " Waiting for you: stop with Ctrl+C.")}");
+            };
+        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress,
+            Wait: wait, ServerNow: () => { var now = new SettingsStore(platform).Current; return SmartServers.For(now.Smart, now.AiUrl, now.AiApiKey); });
         var outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
         {
-            if (line == last) return;
-            last = line;
-            Console.WriteLine($"  {DateTime.Now:HH:mm:ss} {line}");
+            // « N characters received » moves at every fragment: the line is told once per question, not per fragment
+            string said = line.EndsWith("characters received", StringComparison.Ordinal) && line.LastIndexOf(" · ", StringComparison.Ordinal) is > 0 and var cut ? line[..cut] : line;
+            if (said == last) return;
+            last = said;
+            Console.WriteLine($"  {DateTime.Now:HH:mm:ss} {said}");
         }, stop.Token));
 
         foreach (var (step, asked, reused, unanswered) in outcome.Asked)

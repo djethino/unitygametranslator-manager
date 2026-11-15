@@ -180,6 +180,7 @@ internal static class Program
         Run("StreamedAnswerChecks.Models", StreamedAnswerChecks.Models);
         Run("StreamedAnswerChecks.Screens", StreamedAnswerChecks.Screens);
         Run("StoppedPassJournalChecks.Stops", StoppedPassJournalChecks.Stops);
+        Run("PassWaitChecks.Waiting", PassWaitChecks.Waiting);
         Run("ReplyFormsChecks.RealShapes", ReplyFormsChecks.RealShapes);
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);

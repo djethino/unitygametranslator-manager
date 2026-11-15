@@ -675,7 +675,7 @@ public sealed class AiServerProbe
         if (answer is null && LastFailure is { Kind: AiFailureKind.Unreachable or AiFailureKind.Cut } died && !ct.IsCancellationRequested)
         {
             Journal.Event("AiServerProbe.AskedAgain", died.Account);
-            heard?.Invoke("The request died: asking again…");
+            heard?.Invoke("Asking again (2 of 2)…");
             answer = await send().ConfigureAwait(false);
         }
 

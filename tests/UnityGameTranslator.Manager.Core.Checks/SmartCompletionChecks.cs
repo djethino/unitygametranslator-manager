@@ -1,0 +1,99 @@
+using System.Text.Json.Nodes;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Install;
+
+namespace UnityGameTranslator.Manager.Core.Checks;
+
+/// <summary>
+/// A pass completes the translation a person made (decided by the user, 2026-11-15): what a person stands behind is the SAME node of their file, what nobody validated may be replaced,
+/// the file's own metadata stays, and the file says what it holds. Synthetic texts: never a game's.
+/// </summary>
+internal static class SmartCompletionChecks
+{
+    private const string Mine = """
+    {
+      "_engine_version": 1, "_uuid": "own-lineage", "_game": { "name": "Synthetic", "steam_id": "1" },
+      "_source_language": "English", "_target_language": "French",
+      "_forked_from": { "site_id": 12, "hash": "h" }, "_local_changes": 5, "_metadata_dirty": true,
+      "_fonts": { "Some SDF": { "enabled": true, "fallback": "Other" } }, "_exclusions": [ { "x": 1 } ],
+      "Engine": { "v": "Moteur", "t": "V", "i": 1 },
+      "Wheel": { "v": "Pneu de vélo", "t": "H", "i": 2 },
+      "Keep": { "v": "Keep", "t": "S", "i": 3 },
+      "Door": { "v": "Porte (machine)", "t": "A", "i": 4 },
+      "Gate": { "v": "Portail", "t": "A", "i": 5 },
+      "Old": { "v": "Ancien", "t": "A", "i": 6 },
+      "Captured": { "v": "", "t": "H", "i": 7 },
+      "Plain": "Simple",
+      "Mod text": { "v": "interface", "t": "M", "i": 8 },
+      "Left Click": { "v": "Clic gauche", "t": "V", "i": 9 }
+    }
+    """;
+
+    private const string Pass = """
+    {
+      "_engine_version": 2, "_uuid": "pass-lineage",
+      "_variables": [], "_lists": { "lists": {}, "tokens": [] },
+      "Engine": { "v": "Machine moteur", "t": "A", "i": 1, "term": true },
+      "Wheel": { "v": "Roue", "t": "A", "i": 2 },
+      "Keep": { "v": "Autre", "t": "A", "i": 3 },
+      "Door": { "v": "Porte", "t": "A", "i": 4 },
+      "Gate": { "v": "Portail", "t": "A", "i": 5 },
+      "Captured": { "v": "Capturé", "t": "A", "i": 6 },
+      "Plain": { "v": "Simple", "t": "A", "i": 7, "term": true },
+      "Left click": { "v": "Clic gauche (autre casse)", "t": "A", "i": 8 },
+      "Window": { "v": "Fenêtre", "t": "A", "i": 9 },
+      "Fuel": { "v": "Carburant", "t": "A", "i": 10, "term": true }
+    }
+    """;
+
+    private static JsonObject Obj(string json) => JsonNode.Parse(json)!.AsObject();
+
+    public static void CompletesWithoutTouchingWhatIsValidated()
+    {
+        Program.Section("A pass completes a person's translation and touches nothing they validated");
+        var done = SmartCompletion.Of(Mine, Pass);
+        Program.Check(done.Json is not null && done.Failure is null, "two readable files give a completed file", done.Failure ?? "");
+        var mine = Obj(Mine);
+        var file = Obj(done.Json!);
+
+        Program.Check(new[] { "Engine", "Wheel", "Keep", "Left Click", "Mod text" }.All(k => k == "Engine" ? file[k]!["v"]!.ToString() == "Moteur" && file[k]!["t"]!.ToString() == "V" && file[k]!["i"]!.ToString() == "1"
+                                                                                             : JsonNode.DeepEquals(file[k], mine[k])),
+            "a line a person stands behind (V, H with words, S, the mod's own M) is the same JSON as in their file: nothing but the mark of a term may be added", "");
+        Program.Check(file["Engine"]!["term"]!.GetValue<bool>() && file["Engine"]!["v"]!.ToString() == "Moteur", "their line that is a term receives the mark, its text and its tag stay", file["Engine"]!.ToJsonString());
+        Program.Check(file["Door"]!["v"]!.ToString() == "Porte" && file["Door"]!["t"]!.ToString() == "A" && file["Door"]!["i"]!.ToString() == "4",
+            "an unvalidated line the pass says otherwise is replaced, its rank kept", file["Door"]!.ToJsonString());
+        Program.Check(JsonNode.DeepEquals(file["Gate"], mine["Gate"]) && JsonNode.DeepEquals(file["Old"], mine["Old"]),
+            "one it says the same, or does not have, stays as it was", "");
+        Program.Check(file["Captured"]!["v"]!.ToString() == "Capturé", "a capture nobody wrote (an H with nothing in it) is filled by the pass", file["Captured"]!.ToJsonString());
+        Program.Check(file["Plain"]!["v"]!.ToString() == "Simple" && file["Plain"]!["term"]!.GetValue<bool>(), "a bare line is an unvalidated A that carries the mark when it is a term", file["Plain"]!.ToJsonString());
+        Program.Check(file["Left click"]!["v"]!.ToString() == "Clic gauche (autre casse)" && file["Left Click"]!["v"]!.ToString() == "Clic gauche",
+            "a key that differs by one letter is another line: both are in the file, nothing is merged", "");
+        Program.Check(file["Window"]!["i"]!.GetValue<int>() == 11 && file["Fuel"]!["i"]!.GetValue<int>() == 12 && file["Fuel"]!["term"]!.GetValue<bool>() && file["Window"]!["t"]!.ToString() == "A",
+            "new lines come after the file's own, tagged A, ranked from the highest rank it has", $"{file["Window"]} {file["Fuel"]}");
+
+        Program.Check(done.Result is { NewLines: 3, ValidatedKept: 4, Replaced: 2, Marked: 2 }, "the counts are the file's and the pass's", done.Result is { } r ? $"{r.NewLines} {r.ValidatedKept} {r.Replaced} {r.Marked}" : "");
+        Program.Check(done.Announcement == "3 new lines · 4 validated lines kept · 2 unvalidated lines replaced · 2 lines marked as terms", "the announcement says it before anything is written", done.Announcement ?? "");
+
+        Program.Check(file["_uuid"]!.ToString() == "own-lineage" && file["_forked_from"]!["site_id"]!.GetValue<int>() == 12 && file["_fonts"]!["Some SDF"]!["fallback"]!.ToString() == "Other"
+                      && file["_exclusions"]!.AsArray().Count == 1 && file["_source_language"]!.ToString() == "English" && file["_metadata_dirty"]!.GetValue<bool>(),
+            "the file's own lineage, origin, fonts, exclusions and languages stay: completing is a local change like an edit", "");
+        Program.Check(file["_local_changes"]!.GetValue<int>() == 5 + 3 + 2 + 2, "the count of unpublished lines rises by the new, the replaced and the marked", file["_local_changes"]!.ToString());
+        Program.Check(file["_engine_version"]!.GetValue<int>() == 2 && file["_lists"] is not null, "a file that holds terms and the game's lists says it is of the format 2, and the file's own stamp is raised", file["_engine_version"]!.ToString());
+    }
+
+    public static void RefusesWhatItCannotPutTogether()
+    {
+        Program.Section("What cannot be put together is refused, said, and writes nothing");
+        const string withVariable = """{ "_uuid": "u", "_variables": [ { "id": 1, "name": "Gold", "class": "Wallet", "path": "gold" } ], "A": { "v": "a", "t": "V" } }""";
+        const string otherVariable = """{ "_uuid": "p", "_variables": [ { "id": 1, "name": "Gems", "class": "Wallet", "path": "gems" } ], "A": { "v": "a", "t": "A" } }""";
+        var refused = SmartCompletion.Of(withVariable, otherVariable);
+        Program.Check(refused.Json is null && refused.Failure!.Contains("variable", StringComparison.Ordinal), "a game variable both declare under one number, differently, is refused: the lines citing it would read another", refused.Failure ?? "");
+
+        var same = SmartCompletion.Of(withVariable, withVariable.Replace("\"V\"", "\"A\""));
+        Program.Check(same.Json is not null, "the same variable declared twice is the same variable", same.Failure ?? "");
+        Program.Check(SmartCompletion.Of("not json", Pass).Json is null && SmartCompletion.Of(Mine, "[]").Json is null, "a file that is not a translation is refused, never read as an empty one", "");
+
+        var brought = SmartCompletion.Of("""{ "_uuid": "u", "A": { "v": "a", "t": "V" } }""", """{ "_uuid": "p", "_variables": [ { "id": 2, "name": "Gems", "class": "Wallet", "path": "gems" } ], "B": { "v": "b", "t": "A" } }""");
+        Program.Check(Obj(brought.Json!)["_variables"]!.AsArray().Count == 1, "a variable the file does not hold comes in with the lines that cite it", "");
+    }
+}

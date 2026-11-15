@@ -302,7 +302,7 @@ public static class LocalTranslationProbe
     /// null. Filling any of them in with a sensible default produces a different hash for a file
     /// nobody has touched — which reads as "permanently out of sync" and never as a bug in us.
     /// </summary>
-    private static TranslationLine LineOf(JsonElement value)
+    public static TranslationLine LineOf(JsonElement value)
     {
         // The format from before tags existed. Old published translations are still made of these.
         if (value.ValueKind == JsonValueKind.String)

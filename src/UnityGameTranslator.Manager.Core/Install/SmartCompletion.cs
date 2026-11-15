@@ -1,0 +1,153 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Detection;
+using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Install;
+
+/// <summary>What completing a translation with a pass makes: the file, what became of each line, and the sentence the screen says before writing — or why nothing can be made.</summary>
+public sealed record SmartCompleted(string? Json, CompletionResult? Result, string? Failure)
+{
+    /// <summary>« N new lines · M validated lines kept · K unvalidated lines replaced », plus the lines that received the mark of a term; null when nothing was made.</summary>
+    public string? Announcement => Result is null ? null : Completion.Announcement(Result) + (Result.Marked > 0 ? " · " + Composition.Amount(Result.Marked, "line marked as a term", "lines marked as terms") : "");
+}
+
+/// <summary>
+/// WHAT A SMART PASS DOES TO A TRANSLATION A PERSON ALREADY MADE: the file of the game, completed by the file of the pass (decided by the user, 2026-11-15 —
+/// « ce qui est déjà validé reste, ce qui n'a jamais été validé peut sauter »). The rule is the socle's (<see cref="Completion"/>); this class reads the two files,
+/// asks it, and writes what it decided into the person's own file: everything of that file the rule does not touch stays as it is — its metadata (fonts, font rules,
+/// image replacements, exclusions, settings, lineage, source), its validated lines and its lines the pass does not have.
+///
+/// 🔴 A validated line (H with words, V, S) is the SAME JSON node as in the file, not a copy rebuilt from what was read: it cannot change by being read and written.
+/// ⚠ The lineage, `_source` and the ancestor are not this class's to touch: completing is a local change, like an edit.
+/// ⚠ `_variables` hold numbers the lines cite (`[!STR*N]`): a pass that declares a variable the file declares otherwise is refused, said, never merged by guesswork.
+/// </summary>
+public static class SmartCompletion
+{
+    private static readonly JsonSerializerOptions Written = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <param name="mineJson">The file of the game, as it is.</param>
+    /// <param name="passJson">The file the pass made.</param>
+    public static SmartCompleted Of(string mineJson, string passJson)
+    {
+        JsonNode? mineNode, passNode;
+        try
+        {
+            mineNode = JsonNode.Parse(mineJson, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            passNode = JsonNode.Parse(passJson, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            Journal.Note("SmartCompletion", "a translation file could not be read as JSON: " + ex.GetType().Name);
+            return new SmartCompleted(null, null, "This translation file cannot be read, so nothing was changed.");
+        }
+
+        if (mineNode is not JsonObject mine || passNode is not JsonObject pass)
+            return new SmartCompleted(null, null, "This translation file cannot be read, so nothing was changed.");
+
+        if (ConflictingVariables(mine, pass) is { } conflict) return new SmartCompleted(null, null, conflict);
+
+        var mineEntries = EntriesOf(mine, out var mineNodes);
+        var passEntries = EntriesOf(pass, out var passNodes);
+        var termKeys = passEntries.Where(e => e.Line.Term).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        bool lists = mine.ContainsKey("_lists") || pass.ContainsKey("_lists");
+        var result = Completion.Complete(mineEntries, passEntries, termKeys, lists);
+
+        // the file: everything that is not a line stays where and as it is; the lines are written in the order the rule gave
+        var completed = new JsonObject();
+        foreach (var property in mine)
+            if (!TranslationFileLines.IsLine(property.Key, property.Value)) completed[property.Key] = property.Value?.DeepClone();
+
+        foreach (var line in result.Lines)
+        {
+            JsonNode written = line.Verdict switch
+            {
+                CompletionVerdict.Replaced => FromPass(passNodes[line.Key], line, mineNodes[line.Key]),
+                CompletionVerdict.New => FromPass(passNodes[line.Key], line, null),
+                _ => line.Marked ? Marked(mineNodes[line.Key]) : mineNodes[line.Key].DeepClone(),
+            };
+            completed[line.Key] = written;
+        }
+
+        // what the pass brings that the file does not hold: the lists of the game (a section the most recent extraction owns, never merged line by line) and the variables the file lacks
+        if (!mine.ContainsKey("_lists") && pass["_lists"] is { } passLists) completed["_lists"] = passLists.DeepClone();
+        if (pass["_variables"] is JsonArray passVariables && passVariables.Count > 0)
+        {
+            var merged = mine["_variables"] is JsonArray own ? (JsonArray)own.DeepClone() : new JsonArray();
+            var known = merged.Select(v => v?["id"]?.ToString()).ToHashSet(StringComparer.Ordinal);
+            foreach (var variable in passVariables)
+                if (variable is not null && known.Add(variable["id"]?.ToString())) merged.Add(variable.DeepClone());
+            completed["_variables"] = merged;
+        }
+
+        int before = mine["_local_changes"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
+        completed["_local_changes"] = before + result.LocalChanges;
+        completed["_engine_version"] = result.Format;
+
+        string json = FormatGuard.Stamped(completed.ToJsonString(Written));
+        return new SmartCompleted(json, result, null);
+    }
+
+    /// <summary>Why two files cannot be put together: a variable both declare under the same number, differently. Null when they can.</summary>
+    private static string? ConflictingVariables(JsonObject mine, JsonObject pass)
+    {
+        if (mine["_variables"] is not JsonArray own || pass["_variables"] is not JsonArray brought) return null;
+        foreach (var variable in brought)
+        {
+            string? id = variable?["id"]?.ToString();
+            var same = own.FirstOrDefault(v => v?["id"]?.ToString() == id);
+            if (same is not null && !JsonNode.DeepEquals(same, variable))
+                return "This translation and the pass declare a game variable differently (number " + id + "), so nothing was changed. The lines that cite it would read another one.";
+        }
+
+        return null;
+    }
+
+    private static List<CompletionEntry> EntriesOf(JsonObject file, out Dictionary<string, JsonNode> nodes)
+    {
+        nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        var entries = new List<CompletionEntry>();
+        using var document = JsonDocument.Parse(file.ToJsonString());
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            if (!TranslationFileLines.IsLine(property.Name, property.Value) || nodes.ContainsKey(property.Name)) continue;
+            var line = LocalTranslationProbe.LineOf(property.Value);
+            int rank = property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty("i", out var i) && i.TryGetInt32(out var r) && r > 0 ? r : 0;
+            entries.Add(new CompletionEntry { Key = property.Name, Line = line, Rank = rank });
+            nodes[property.Name] = file[property.Name]!;
+        }
+
+        return entries;
+    }
+
+    /// <summary>A line of the pass as it comes into the file: its tag A, the rank the rule gave, the mark of a term, and the refusals of links a person made on the line it replaces.</summary>
+    private static JsonNode FromPass(JsonNode fromPass, CompletionLine line, JsonNode? replaced)
+    {
+        var node = fromPass is JsonObject o ? (JsonObject)o.DeepClone() : new JsonObject { ["v"] = fromPass.DeepClone() };
+        node["t"] = "A";
+        if (line.Rank > 0) node["i"] = line.Rank; else node.Remove("i");
+        if (line.Line.Term) node["term"] = true;
+        if (replaced is JsonObject old && old["unlinked"] is JsonArray refused && refused.Count > 0)
+        {
+            var union = (JsonArray)refused.DeepClone();
+            var known = union.Select(u => u?["to"]?.ToString()).ToHashSet(StringComparer.Ordinal);
+            if (node["unlinked"] is JsonArray brought)
+                foreach (var entry in brought)
+                    if (entry is not null && known.Add(entry["to"]?.ToString())) union.Add(entry.DeepClone());
+            node["unlinked"] = union;
+        }
+
+        return node;
+    }
+
+    /// <summary>A line that stays, with the mark of a term added: its text and its tag are the file's own.</summary>
+    private static JsonNode Marked(JsonNode original)
+    {
+        var node = original is JsonObject o ? (JsonObject)o.DeepClone() : new JsonObject { ["v"] = original.DeepClone(), ["t"] = "A" };
+        node["term"] = true;
+        return node;
+    }
+}

@@ -652,7 +652,11 @@ public sealed class AiServerProbe
         // The mod's own formula: twice the source length, never below 200. A first attempt here
         // capped it at 32 and every reasoning model came back blank — the budget was spent before
         // a single word of the answer.
-        var maxTokens = Math.Max(200, (userContent ?? systemPrompt).Length * 2);
+        //
+        // 🔴 NONE for a question with a schema. The prototype never capped these questions (measured over a month on real models: no `num_predict`), and the cap above is a rule for a
+        // TRANSLATION, whose answer is as long as its question. A model that reasons spends its answer thinking first: on a question of 868 characters it was given 1 736 tokens, used them
+        // all on its reasoning and wrote nothing (`finish_reason: length`, an empty content). The grammar ends the object; the person can Stop; the server's own limit is the only one.
+        int? maxTokens = schema is null ? Math.Max(200, (userContent ?? systemPrompt).Length * 2) : null;
 
         return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard)
             .ConfigureAwait(false);
@@ -691,7 +695,7 @@ public sealed class AiServerProbe
         LastPromptTokens = null;
         var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema, heard).ConfigureAwait(false);
         // 🔴 An empty reply is no answer: nothing of it may reach a ledger, where it would be read again at every resume
-        if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model, FinishReason: LastFinishReason); reply = null; }
+        if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model, FinishReason: LastFinishReason, ReasoningCharacters: LastReasoningCharacters); reply = null; }
         return reply is not null ? new StructuredReply(reply, null, LastPromptTokens)
             : new StructuredReply(null, LastFailure ?? throw new InvalidOperationException("a request with no answer must say why"));
     }
@@ -713,13 +717,14 @@ public sealed class AiServerProbe
     private readonly Negotiation _negotiation = new();
 
     private async Task<string?> SendAsync(string baseUrl, string model, object messages,
-                                          double temperature, int maxTokens, string? effort,
+                                          double temperature, int? maxTokens, string? effort,
                                           CancellationToken ct, int? seed = null, string? apiKey = null,
                                           string? schema = null, Action<string>? heard = null, bool loading = false)
     {
         _negotiation.ForgetIfChanged($"{baseUrl}|{model}");
         LastFailure = null;
         LastFinishReason = null;
+        LastReasoningCharacters = 0;
         string address = Sanitize.Url(baseUrl);
 
         for (var attempt = 0; attempt < Negotiation.MaxAttempts; attempt++)
@@ -734,8 +739,8 @@ public sealed class AiServerProbe
                 // still working is what it sends. The mod asks for the whole answer at once (5 minutes, `timeout_ms`): the QUESTION and the checks of the answer are the same, the transport is
                 // not (analyse/smart-suivi-manager.md, « la passe coupée à 120 s »).
                 ["stream"] = true,
-                [_negotiation.TokenField] = maxTokens,
             };
+            if (maxTokens is { } budget) fields[_negotiation.TokenField] = budget;
 
             if (_negotiation.SendTemperature) fields["temperature"] = temperature;
 
@@ -837,15 +842,17 @@ public sealed class AiServerProbe
             LastPromptTokens = ReadPromptTokens(body);
             var whole = ReadFirstChoice(body);
             LastFinishReason = FinishReasonOf(body);
+            LastReasoningCharacters = ReasoningLengthOf(body);
             if (whole is null) LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model, Body: Without(body, apiKey));
-            else if (LastFinishReason == "length") { LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: whole.Length, FinishReason: LastFinishReason); return null; }
+            else if (LastFinishReason == "length") { LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: whole.Length, FinishReason: LastFinishReason, ReasoningCharacters: LastReasoningCharacters); return null; }
             return whole;
         }
 
         var text = new StringBuilder();
-        int received = 0;
+        int received = 0, written = 0, reasoned = 0;
         bool ended = false, byLength = false;
         string? finishedBy = null;
+        LastReasoningCharacters = 0;
         try
         {
             using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -877,10 +884,11 @@ public sealed class AiServerProbe
                         string piece = words.GetString() ?? "";
                         text.Append(piece);
                         received += piece.Length;
+                        written += piece.Length;
                     }
 
                     foreach (var thinking in new[] { "reasoning_content", "reasoning" })
-                        if (delta.TryGetProperty(thinking, out var thought) && thought.ValueKind == JsonValueKind.String) received += thought.GetString()?.Length ?? 0;
+                        if (delta.TryGetProperty(thinking, out var thought) && thought.ValueKind == JsonValueKind.String) { int n = thought.GetString()?.Length ?? 0; received += n; reasoned += n; LastReasoningCharacters = reasoned; }
                 }
 
                 if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String) { ended = true; finishedBy = finish.GetString(); LastFinishReason = finishedBy; byLength |= finishedBy == "length"; }
@@ -910,7 +918,7 @@ public sealed class AiServerProbe
         // 🔴 a reply that stopped at the length limit is the beginning of an answer: never read as the whole of one
         if (byLength)
         {
-            LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: received, FinishReason: finishedBy);
+            LastFailure = new AiFailure(AiFailureKind.Truncated, address, model, Characters: written, FinishReason: finishedBy, ReasoningCharacters: reasoned);
             return null;
         }
 
@@ -930,6 +938,28 @@ public sealed class AiServerProbe
         {
             Faults.Say("AiServerProbe.FinishReasonOf", ex, body.Length > 200 ? body[..200] + "…" : body);
             return null;
+        }
+    }
+
+    /// <summary>How much the model reasoned before (or instead of) answering, on the last request that reached the end of an answer, in characters; 0 when it said nothing of its reasoning.</summary>
+    private int LastReasoningCharacters { get; set; }
+
+    /// <summary>The length of the reasoning a whole (not streamed) answer carries, or 0.</summary>
+    private static int ReasoningLengthOf(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) return 0;
+            if (!choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object) return 0;
+            foreach (var name in new[] { "reasoning_content", "reasoning" })
+                if (message.TryGetProperty(name, out var thought) && thought.ValueKind == JsonValueKind.String) return thought.GetString()?.Length ?? 0;
+            return 0;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.ReasoningLengthOf", ex, body.Length > 200 ? body[..200] + "…" : body);
+            return 0;
         }
     }
 

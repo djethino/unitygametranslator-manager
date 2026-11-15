@@ -3,6 +3,7 @@ using UnityGameTranslator.Manager.Core.Api;
 using UnityGameTranslator.Manager.Core.Catalog;
 using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Install;
 using UnityGameTranslator.Manager.Core.Model;
 using UnityGameTranslator.Manager.Core.Platform;
@@ -37,7 +38,7 @@ public static class CommandLine
     private static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
         "scan", "report", "catalog", "diagnose", "install", "update", "uninstall",
-        "restore", "forget", "ai", "urls", "self-update", "help", "-h", "--help",
+        "restore", "forget", "ai", "smart-pass", "urls", "self-update", "help", "-h", "--help",
     };
 
     /// <summary>
@@ -93,6 +94,7 @@ public static class CommandLine
                 "restore" => await RestoreAsync(args),
                 "forget" => await ForgetAsync(args),
                 "ai" => await AiAsync(args),
+                "smart-pass" => await SmartPassAsync(args),
                 "urls" => Urls(args),
                 "self-update" => await SelfUpdateAsync(args),
                 "-h" or "--help" or "help" => Help(),
@@ -120,6 +122,8 @@ public static class CommandLine
               restore <path or name>       Restore the files this game had before UGT Manager replaced them
               forget <path or name>        Forget the answers given for a game (--runtime, --arch, --force)
               ai [--test] [--model M]      Find a local AI server, optionally translate one line
+              smart-pass <game> --work F   Run the Smart pass on a game, in the folder F (never the game's own)
+                  [--from English] [--into French] [--through <phase>] [--model M]
               ai --compare a,b,c            Score several models on the job UGT Mod asks of them
               ai --suite --model M          Put one model through UGT Mod's instructions, hardest last
                   [--context "..."]         ...with the game description UGT Mod would send
@@ -1037,6 +1041,70 @@ public static class CommandLine
         Console.WriteLine("This figure is optimistic: measured with no game running. In play the model");
         Console.WriteLine("shares the graphics card with the game, so expect it to be slower.");
         return 0;
+    }
+
+    /// <summary>
+    /// THE SMART PASS, from the command line, by the same engine as the button (<see cref="SmartPassRunner"/>: the same guards, the same answers kept, the same journal). The pass works in a folder
+    /// the caller gives (<c>--work</c>, a copy of a game's <c>smart</c> folder to begin from what is already answered), never in the game's own, and writes nothing into the game: the file it makes
+    /// stays in that folder. The server and the models are those of Smart defaults and Mod defaults, read and never changed; <c>--model</c> asks every kind of one model instead.
+    /// </summary>
+    private static async Task<int> SmartPassAsync(string[] args)
+    {
+        if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal) || ValueOf(args, "--work") is not { } work)
+        {
+            Console.WriteLine("Usage: smart-pass <game path or name> --work <folder> [--from English] [--into French] [--through <phase>] [--model M]");
+            return 1;
+        }
+
+        var platform = PlatformFactory.Create();
+        var catalog = new CatalogProvider(platform).Get(true);
+        var inventory = new GameInventory(platform, catalog.Document, null);
+        var games = inventory.ScanAll();
+        var game = games.FirstOrDefault(g => string.Equals(g.Path, args[1], StringComparison.OrdinalIgnoreCase))
+                   ?? games.FirstOrDefault(g => g.Name.Contains(args[1], StringComparison.OrdinalIgnoreCase));
+        if (game is null) { Console.WriteLine($"No Unity game found for '{args[1]}'."); return 1; }
+
+        var report = inventory.BuildReport(game);
+        var settings = new SettingsStore(platform).Current;
+        string? only = ValueOf(args, "--model");
+        Func<string, SmartChoice> choiceOf = kind => only is not null
+            ? new SmartChoice(new SmartKindChoice { Model = only }, SmartChoiceSource.AllActions)
+            : SmartResolver.For(kind, settings.Smart, true, null, null);
+        var server = SmartServers.For(settings.Smart, settings.AiUrl, settings.AiApiKey);
+        string from = ValueOf(args, "--from") ?? "English", into = ValueOf(args, "--into") ?? "French";
+        string? through = ValueOf(args, "--through");
+        if (through is not null && PassPhases.Of(through) is null) { Console.WriteLine($"No such phase: {through}."); return 1; }
+
+        string? data = SmartPassPlan.DataFolder(game.Path);
+        var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, RunningGames.Sweep(games).Paths, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(), server, choiceOf, from, into);
+        var refusals = SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList());
+        if (refusals.Count > 0)
+        {
+            foreach (var refusal in refusals) Console.WriteLine(refusal.Text);
+            return 3;
+        }
+
+        Directory.CreateDirectory(work);
+        Console.WriteLine($"{game.Name}: {from} to {into}, server {server.Url}, work folder {work}");
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        var progress = new PassProgress();
+        string last = "";
+        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, () => RunningGames.Sweep(games).Paths, Through: through, Progress: progress);
+        var outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
+        {
+            if (line == last) return;
+            last = line;
+            Console.WriteLine($"  {DateTime.Now:HH:mm:ss} {line}");
+        }, stop.Token));
+
+        foreach (var (step, asked, reused, unanswered) in outcome.Asked)
+            Console.WriteLine($"STEP {step}: {asked} asked, {reused} already answered, {unanswered} unanswered");
+        if (outcome.Said is { } said) Console.WriteLine((outcome.Stopped ? "STOPPED " : "FAILED ") + said);
+        else if (outcome.PhaseDone is { } done) Console.WriteLine($"PHASE DONE {done}");
+        else if (outcome.Result is { } result) Console.WriteLine($"DONE {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out; file {outcome.FileWritten}");
+        Console.WriteLine(Journal.DetailsIn);
+        return outcome.Said is null ? 0 : 4;
     }
 
     /// <summary>

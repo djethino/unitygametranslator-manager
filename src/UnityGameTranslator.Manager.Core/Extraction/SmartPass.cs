@@ -158,7 +158,7 @@ public static class SmartPassRunner
             var phase = PassPhases.Of(incomplete.Phase)!;
             string kinds = string.Join(", ", phase.Kinds.Select(k => SmartKinds.Of(k)?.Label ?? k));
             PassJournal.Ended($"pass {pass} stopped at the end of {phase.Label}", $"{incomplete.Unanswered:N0} questions have no answer (a reply that could not be read, or a question that was not asked: each reply is in a ReplyNotRead line above); models: {string.Join(", ", phase.Kinds.Select(k => request.ChoiceOf(k).Choice?.Model ?? "none"))}");
-            return new SmartPassOutcome(null, $"{phase.Label}: {Composition.Amount(incomplete.Unanswered, "question has", "questions have")} no answer yet. What is answered is kept. Press Continue to ask the rest, or choose another model for {kinds} in Smart defaults.",
+            return new SmartPassOutcome(null, $"{phase.Label}: {Composition.Amount(incomplete.Unanswered, "question has", "questions have")} no answer yet. What is answered is kept. Ask again, or choose another model for {kinds} in Smart defaults.",
                 true, answers.Counts(), null);
         }
         catch (PhaseReachedStop reached)

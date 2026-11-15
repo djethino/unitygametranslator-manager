@@ -179,10 +179,10 @@ internal static class StreamedAnswerChecks
             var asker = model.Askers(ledger, 1, null)("routing");
             Program.Check(asker.Ask("first") == "{\"answer\":\"all\"}" && server.Bodies.Count == 2, "the model is loaded once, before its first question, through the same request as the questions", $"{server.Bodies.Count} requests");
             var stopped = Capture(() => asker.Ask("second"));
-            Program.Check(stopped is PassRefused { Reason: "The answer stopped before the end. Press Continue to ask again." } && ledger.Read("routing", out _).Count == 1,
+            Program.Check(stopped is PassRefused { Reason: "The answer stopped before the end." } && ledger.Read("routing", out _).Count == 1,
                 "a question cut off stops the pass, says so, and enters no ledger: only the first answer is there", stopped?.Message ?? "no exception");
             var nothing = Capture(() => asker.Ask("third"));
-            Program.Check(nothing is PassRefused { Reason: "The model returned an empty answer. Continue asks again. If it stays empty, change the model or its level in Smart defaults." } && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
+            Program.Check(nothing is PassRefused { Reason: "The model returned an empty answer. Change the model or its level for this step in Smart defaults." } && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
                 "an empty answer stops the pass too, enters no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
             var loading = new List<string>();
             var first = new Scripted { Respond = _ => Sse("end", Words("ok"), Finished, Done) };

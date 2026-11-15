@@ -39,9 +39,14 @@ internal static class StoppedPassJournalChecks
     private sealed class Scripted : HttpMessageHandler
     {
         public Func<HttpResponseMessage> Respond { get; set; } = () => throw new InvalidOperationException("no script");
+        public List<string> Bodies { get; } = new();
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.NotFound) : Respond());
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return Respond();
+        }
     }
 
     private static AiServerProbe ProbeOver(Scripted handler) => new(new HttpClient(handler, false), () => new HttpClient(handler, false));
@@ -80,9 +85,21 @@ internal static class StoppedPassJournalChecks
         var cut = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"transforms\\\":[{\\\"pattern\\\":\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") }),
             new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
         line = Since(before);
-        Program.Check(cut is PassRefused && line.Contains("kind=Truncated", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal) && line.Contains("characters_received=", StringComparison.Ordinal)
+        Program.Check(cut is PassRefused && line.Contains("kind=Truncated", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal) && line.Contains("characters_written=", StringComparison.Ordinal)
                       && line.Contains("step=shaping-transforms", StringComparison.Ordinal),
             "a reply cut at the model's length limit: the journal says finish_reason=length and how much had come", line);
+
+        // 2b. a model that spent its whole answer reasoning: the fact is said as it is, with how much it reasoned, and the question carried NO cap on its answer
+        before = Text().Length;
+        string thought = new string('x', 1234);
+        var thinking = new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"" + thought + "\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") };
+        var spent = Capture(() => new PassModel(ProbeOver(thinking), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q")) as PassRefused;
+        line = Since(before);
+        Program.Check(spent is not null && spent.Reason == "The model spent its whole answer reasoning (1,234 characters) and wrote nothing. Lower its reasoning level or choose another model for this step in Smart defaults."
+                      && line.Contains("characters_reasoned=1234", StringComparison.Ordinal) && line.Contains("characters_written=0", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal),
+            "a model that reasoned and wrote nothing is said as that, with the size of its reasoning, in the sentence and in the journal (not « empty »)", spent?.Reason ?? "");
+        Program.Check(thinking.Bodies.Skip(1).All(b => !b.Contains("max_tokens", StringComparison.Ordinal) && !b.Contains("max_completion_tokens", StringComparison.Ordinal)),
+            "a question with a schema is sent with no cap on its answer: the prototype never capped one, and a cap taken from the length of the QUESTION starved a model that reasons", string.Join(" | ", thinking.Bodies.Select(b => b.Length > 120 ? b[..120] : b)));
 
         // 3. an empty reply carries the reason the model gave for stopping
         before = Text().Length;

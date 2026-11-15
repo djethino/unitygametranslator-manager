@@ -126,6 +126,24 @@ internal static class SmartPassChecks
     }
 
     /// <summary>
+    /// 🔴 A start that is greyed for a game that runs is drawn again when that game closes: the Smart page answers to EVERY running game (the guard refuses while any plays), but the sweep only
+    /// redrew the card of the selected one, so « A game is running (Other) » stayed on screen after Other had closed and Continue stayed greyed for a reason that was gone. The window is not built
+    /// here: the check reads the sweep's source for the one call that closes the gap.
+    /// </summary>
+    public static void StartFollowsRunningGames()
+    {
+        Program.Section("Smart pass: its Start follows the games that run");
+
+        string window = Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui", "MainWindow.axaml.cs");
+        string source = File.Exists(window) ? File.ReadAllText(window) : "";
+        int at = source.IndexOf("Task LookForRunningGamesAsync", StringComparison.Ordinal);
+        int end = at < 0 ? -1 : source.IndexOf("private async Task", at + 10, StringComparison.Ordinal);
+        string sweep = at < 0 ? "" : source.Substring(at, (end < 0 ? source.Length : end) - at);
+        Program.Check(at >= 0 && sweep.Contains("_gameTab == GameTab.Smart", StringComparison.Ordinal) && sweep.Contains("RedrawSmart(", StringComparison.Ordinal),
+            "when the games that run change, the sweep draws the Smart page again, whichever game it shows", at < 0 ? "the sweep was not found" : "");
+    }
+
+    /// <summary>
     /// 🔴 THE GUARANTEE that nothing a check or a bench runs reaches a real server: the screen is the only place that builds an AiServerProbe with its own network. Every source file of the
     /// checks, and of the bench tools beside them, is read for the parameterless constructor; the tools do not use the probe at all.
     /// </summary>

@@ -483,12 +483,13 @@ public partial class MainWindow
             if (start == SmartStart.FromTranslation)
                 body.Children.Add(new TextBlock { Text = completed.Announcement + ". A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
             else
-                body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+                // the act that deletes the most says, where it is decided, what goes, by what, and what stays (the Start card said it before the pass; it is said again here)
+                body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!, completed.Result?.NewLines) + " " + SmartStarts.Keeps(start, held!) + " A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
         }
         else if (hasLines)
         {
             // « zero, everything »: the pass's file takes the place of the file, a translation line of its own
-            body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+            body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!, TranslationHeld.Of(json)?.GameLines) + " A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
             if (report.LinesAtStake is > 0 and var atStake)
                 body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of it were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
         }

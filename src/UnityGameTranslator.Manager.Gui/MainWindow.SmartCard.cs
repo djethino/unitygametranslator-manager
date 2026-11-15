@@ -4,6 +4,7 @@ using Avalonia.Media;
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.Install;
 using UnityGameTranslator.Manager.Core.Model;
 using UnityGameTranslator.Manager.Core.Settings;
 using static UnityGameTranslator.Manager.Gui.Ui;
@@ -62,9 +63,12 @@ public partial class MainWindow
         }
 
         // what the last pass said, once it is over: paused, a gap, a failure, or done
+        // 🔴 a pass that ended well is announced done only for the start it was made for: once another start is ticked, the line below says what is to be redone, and a green « Done » would say the opposite
+        bool forThisStart = HeldTranslation(report) is null || SmartStarts.Recorded(folder) == SmartStartOf(path);
         if (!running && run?.Outcome is { } outcome)
         {
             if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
+            else if (!forThisStart) { }
             else if (outcome.PhaseDone is { } doneId && PhaseStore.Read(folder).TryGetValue(doneId, out var doneRecord))
                 panel.Children.Add(Callout($"{SmartCard.TitleOf(doneId)}: finished. {PassPhases.CountWords(doneId, doneRecord.Count)}.", Tone.Success));
             else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));

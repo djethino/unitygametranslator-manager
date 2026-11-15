@@ -111,14 +111,16 @@ public static class SmartStarts
         : "Apply replaces this game's translation with it. It becomes a new translation, not linked to a published one.";
 
     /// <summary>What this start replaces, as one sentence; null when it replaces nothing.</summary>
-    public static string? Replaces(SmartStart start, TranslationHeld held)
+    /// <param name="passLines">The lines of the pass's file, once there is one: said as what takes their place (« with the pass's 1,021 lines, none validated »), at the moment a person decides.</param>
+    public static string? Replaces(SmartStart start, TranslationHeld held, int? passLines = null)
     {
         if (start == SmartStart.FromTranslation) return null;
         var parts = new List<string> { $"the {Composition.Amount(held.GameLines, "line", "lines")} in this game ({held.Validated} validated, {held.Unvalidated} unvalidated)" };
         if (start == SmartStart.ZeroEverything) parts.AddRange(held.Sections());
 
         // what becomes of the translation itself, said as what it means for the person: it is no longer the one they took or sent
-        return "Replaces " + Join(parts) + "." + (start == SmartStart.ZeroEverything ? " It becomes a new translation" + (held.HasLink ? ", no longer linked to the published one." : ".") : "");
+        string with = passLines is { } n ? $" with the pass's {Composition.Amount(n, "line", "lines")}, none validated" : "";
+        return "Replaces " + Join(parts) + with + "." + (start == SmartStart.ZeroEverything ? " It becomes a new translation" + (held.HasLink ? ", no longer linked to the published one." : ".") : "");
     }
 
     /// <summary>What this start keeps beyond the lines it does not touch, as one sentence; null when there is nothing to say.</summary>

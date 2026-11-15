@@ -100,6 +100,10 @@ internal static class SmartStartChecks
         }
         finally { if (Directory.Exists(phased)) Directory.Delete(phased, true); }
 
+        // where a person DECIDES, the act that deletes says by what the lines are replaced and that none of the new ones is validated
+        Program.Check(SmartStarts.Replaces(SmartStart.ZeroLinesOnly, held, 1021) == "Replaces the 9 lines in this game (5 validated, 4 unvalidated) with the pass's 1,021 lines, none validated."
+                      && SmartStarts.Replaces(SmartStart.ZeroEverything, held, 1)!.Contains("with the pass's 1 line, none validated. It becomes a new translation", StringComparison.Ordinal),
+            "the confirmation of a start from zero names what replaces the lines, and that none of it is validated", SmartStarts.Replaces(SmartStart.ZeroEverything, held, 1021) ?? "");
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
         Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated). It becomes a new translation.",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");

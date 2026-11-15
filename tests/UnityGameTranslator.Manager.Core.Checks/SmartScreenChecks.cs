@@ -32,6 +32,8 @@ internal static class SmartScreenChecks
                       && File.ReadAllText(files[0]).Contains("SmartStarts.Begin(smartFolder, start)", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Recorded(folder)", StringComparison.Ordinal),
             "the card reads the steps with the start chosen now; a pass is started through Begin; the file is applied the way it was started", "");
 
+        Program.Check(File.ReadAllText(files[4]).Contains("else if (!forThisStart) { }", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Keeps(start, held!)", StringComparison.Ordinal),
+            "a pass is announced done only for the start it was made for; the confirmation of a start from zero says what stays", "");
         // rule 1: nothing a person chooses on the tab is written but by its Apply (N)
         Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
             "the tab writes the game's preference in ONE place, and it is Apply (N)", "");

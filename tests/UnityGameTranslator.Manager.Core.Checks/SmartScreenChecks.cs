@@ -26,6 +26,12 @@ internal static class SmartScreenChecks
         // the page is drawn by two files of one window: the tab (MainWindow.Smart.cs) and the card of the pass (MainWindow.SmartCard.cs)
         string page = File.ReadAllText(files[0]) + "\n" + File.ReadAllText(files[4]);
 
+        // 🔴 the wiring the pure checks cannot see: the card of the pass reads the phases WITH the start chosen now, the pass is started through the one door that records it and undoes what depended on it,
+        // and the file is applied the way it was started. Without the first, a pass that is finished stays « finished » whatever the person ticks (an impasse seen on the screen, 2026-11-15).
+        Program.Check(File.ReadAllText(files[4]).Contains("PhaseStates.Of(folder, HeldTranslation(report) is null ? null : SmartStartOf(path))", StringComparison.Ordinal)
+                      && File.ReadAllText(files[0]).Contains("SmartStarts.Begin(smartFolder, start)", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Recorded(folder)", StringComparison.Ordinal),
+            "the card reads the steps with the start chosen now; a pass is started through Begin; the file is applied the way it was started", "");
+
         // rule 1: nothing a person chooses on the tab is written but by its Apply (N)
         Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
             "the tab writes the game's preference in ONE place, and it is Apply (N)", "");

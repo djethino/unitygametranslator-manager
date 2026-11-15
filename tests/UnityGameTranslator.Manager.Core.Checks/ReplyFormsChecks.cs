@@ -17,11 +17,36 @@ internal static class ReplyFormsChecks
     /// <summary>The spacings a server writes the same object in.</summary>
     private static IEnumerable<string> Spaced(string compact)
     {
-        yield return compact;
-        string indented = System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonDocument.Parse(compact).RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        yield return indented;
-        yield return indented.Replace("\n", "\r\n");
-        yield return "{\n" + compact.Substring(1);   // « { » alone on its line, the rest as it came
+        // every spacing a real server was seen to write (ReplyShapes), then one more that none was seen to: « { » alone on its line, the rest as it came
+        for (int shape = 0; shape < ReplyShapes.Count; shape++) yield return ReplyShapes.Of(compact, shape);
+        yield return "{\n" + compact.Substring(1);
+    }
+
+    public static void RealShapes()
+    {
+        Program.Section("Real replies: the spacings a real server wrote, and that a reader takes them all for the same value");
+
+        // 🔴 these are the forms found on a real pass (a 27B model behind a local server), with invented words: the one-word answers had their braces alone on their lines and the key at no,
+        // one or two spaces from the margin (three quarters of all of them at none); the selections came compact, on one line with spaces, and indented at the top with a unit per line
+        Program.Check(ReplyShapes.Of("{\"answer\":\"some\"}", 3) == "{\n\"answer\": \"some\"\n}" && ReplyShapes.Of("{\"answer\":\"some\"}", 4) == "{\n \"answer\": \"some\"\n}" && ReplyShapes.Of("{\"answer\":\"some\"}", 5) == "{\n  \"answer\": \"some\"\n}",
+            "the one-word answers are written with the key at no, one and two spaces from the margin, as the real ones were", ReplyShapes.Of("{\"answer\":\"some\"}", 3));
+        Program.Check(ReplyShapes.Of("{\"answer\":\"no\"}", 6) == "{\"answer\": \"no\"}", "and on one line with a space after the colon, as the real yes/no answers were", ReplyShapes.Of("{\"answer\":\"no\"}", 6));
+
+        string selection = "{\"selections\":[{\"unit\":\"U1\",\"keep\":\"all\",\"why\":\"Titles — player-readable (e.g. 'A', 'B')\"},{\"unit\":\"U2\",\"keep\":\"none\",\"why\":\"Identifiers\"}]}";
+        Program.Check(ReplyShapes.Of(selection, 7) == "{\n  \"selections\": [\n    {\"unit\": \"U1\", \"keep\": \"all\", \"why\": \"Titles — player-readable (e.g. 'A', 'B')\"},\n    {\"unit\": \"U2\", \"keep\": \"none\", \"why\": \"Identifiers\"}\n  ]\n}"
+                      && ReplyShapes.Of(selection, 6) == "{\"selections\": [{\"unit\": \"U1\", \"keep\": \"all\", \"why\": \"Titles — player-readable (e.g. 'A', 'B')\"}, {\"unit\": \"U2\", \"keep\": \"none\", \"why\": \"Identifiers\"}]}",
+            "a selection is written as the real ones were: one line with spaces, and indented at the top with a unit on each line (a dash and quotes in the words, written as they are)", ReplyShapes.Of(selection, 7));
+
+        bool allSame = true;
+        using var first = System.Text.Json.JsonDocument.Parse(selection);
+        for (int shape = 0; shape < ReplyShapes.Count; shape++)
+        {
+            using var other = System.Text.Json.JsonDocument.Parse(ReplyShapes.Of(selection, shape));
+            allSame &= System.Text.Json.JsonSerializer.Serialize(other.RootElement) == System.Text.Json.JsonSerializer.Serialize(first.RootElement);
+        }
+
+        Program.Check(allSame && Enumerable.Range(0, ReplyShapes.Count).All(s => PassReplies.Why("selection", ReplyShapes.Of(selection, s)) is null),
+            "every spacing says the same thing, and every one is read by the step that reads selections (the field `why` the real replies carry is ignored, not refused)", "");
     }
 
     public static void Values()

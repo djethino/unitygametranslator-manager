@@ -126,18 +126,10 @@ public sealed class PrototypeModel
     private int _answers2;
 
     /// <summary>
-    /// A recorded reply as a server writes it: the same value, the spacing and the line ends varying from one answer to the next (compact, indented, indented with Windows line ends). What reads a reply
-    /// reads the VALUE; a bench that always wrote the same bytes could not tell a reader that compares bytes.
+    /// A recorded reply as a server writes it: the same value, the spacing and the line ends varying from one answer to the next, in the shapes a real server was seen to write
+    /// (<see cref="ReplyShapes"/>). What reads a reply reads the VALUE; a bench that always wrote the same bytes could not tell a reader that compares bytes.
     /// </summary>
-    internal string Spaced(string reply)
-    {
-        if (!UnityGameTranslator.Common.Spaces.TrimSpacesStart(reply).StartsWith('{')) return reply;
-        using var doc = System.Text.Json.JsonDocument.Parse(reply);
-        int variant = _answers2++ % 3;
-        if (variant == 0) return reply;
-        string indented = System.Text.Json.JsonSerializer.Serialize(doc.RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        return variant == 1 ? indented : indented.Replace("\n", "\r\n");
-    }
+    internal string Spaced(string reply) => ReplyShapes.Of(reply, _answers2++);
 
     /// <param name="byQuestion">Answers the translation and the glossary by the question the main pass asks (a text and its note), from the prototype's `answers.json`; else by the text alone, from the file's final lines.</param>
     public PrototypeModel(PrototypeRecord record, bool byQuestion = false)

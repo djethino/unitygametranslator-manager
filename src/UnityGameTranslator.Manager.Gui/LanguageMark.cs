@@ -147,7 +147,7 @@ public static class LanguageMark
     }
 
     /// <summary>How one language reads in a list: its flag, its name, and the label when it has one.</summary>
-    private static FuncDataTemplate<LanguageChoice> Rows() =>
+    private static FuncDataTemplate<LanguageChoice?> Rows() =>
         new((choice, _) => Named(choice?.Name, choice?.Label), supportsRecycling: false);
 
     /// <summary>

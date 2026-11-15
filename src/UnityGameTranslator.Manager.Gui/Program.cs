@@ -105,15 +105,9 @@ internal static class Program
         {
             try
             {
-                var folder = PlatformFactory.Create().UserDataDirectory;
-                Directory.CreateDirectory(folder);
-
                 var version = typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown";
-                var report = $"UnityGameTranslator Manager {version} — {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC\n"
-                             + $"{Environment.OSVersion}\n\n{e.ExceptionObject}\n";
-
-                File.WriteAllText(Path.Combine(folder, "crash.txt"),
-                                  UnityGameTranslator.Manager.Core.Diagnostics.Sanitize.Text(report));
+                // crash.txt AND a line of the journal naming it: a report starts at manager.log, which said nothing of the end of its own run (2026-11-15)
+                UnityGameTranslator.Manager.Core.Diagnostics.CrashReport.Write(PlatformFactory.Create().UserDataDirectory, version, Environment.OSVersion.ToString(), e.ExceptionObject);
             }
             catch (Exception ex)
             {
@@ -123,6 +117,11 @@ internal static class Program
                 Faults.Say("Program.crash report", ex, e.ExceptionObject?.ToString());
             }
         };
+
+        // a task that failed and that nobody awaited does not kill the process, and nobody would ever know: it is said (not marked observed: that is no one's decision here)
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+            UnityGameTranslator.Manager.Core.Diagnostics.Journal.Event("UnobservedTask",
+                UnityGameTranslator.Manager.Core.Diagnostics.Sanitize.Text(e.Exception.GetBaseException().GetType().Name + ": " + e.Exception.GetBaseException().Message.Split('\n')[0]));
     }
 
     /// <summary>This system's adapter, or null on one this tool has none for.</summary>

@@ -186,6 +186,8 @@ internal static class Program
         Run("SmartCardChecks.Offers", SmartCardChecks.Offers);
         Run("SmartCardChecks.Resumed", SmartCardChecks.Resumed);
         Run("SmartCardChecks.Following", SmartCardChecks.Following);
+        Run("CrashAndTemplateChecks.Templates", CrashAndTemplateChecks.Templates);
+        Run("CrashAndTemplateChecks.Crash", CrashAndTemplateChecks.Crash);
         Run("FormatGuardChecks.Doors", FormatGuardChecks.Doors);
         Run("FormatGuardChecks.Ancestor", FormatGuardChecks.Ancestor);
         Run("FormatGuardChecks.ContentNotStamp", FormatGuardChecks.ContentNotStamp);

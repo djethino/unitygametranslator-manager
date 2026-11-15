@@ -40,8 +40,11 @@ internal sealed class StepResultWindow : Window
         var columns = result.Columns;
         // the first column (a place) and the last ones (words) are the wide ones; a column added to a result takes a share of its own, never the room of the place
         string widths = columns.Count == 1 ? "*" : columns.Count == 2 ? "*,*" : columns.Count == 3 ? "3*,*,*" : columns.Count == 4 ? "3*,*,*,3*" : "3*,*,*,3*" + string.Concat(Enumerable.Repeat(",3*", columns.Count - 4));
-        _list.ItemTemplate = new FuncDataTemplate<IReadOnlyList<string>>((row, _) =>
+        // 🔴 Called with NO row when a recycled row is emptied (scrolling, a new source): the data type says so (`?`), and a row that is not there draws nothing. It was read as a row and killed the process
+        // on the first scroll of a long result (2026-11-15; the same at the game picker, 2026-10-05, and the dropdown rows). TemplateNullChecks holds every template of the window to it.
+        _list.ItemTemplate = new FuncDataTemplate<IReadOnlyList<string>?>((row, _) =>
         {
+            if (row is null) return new Panel();
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions(widths), Margin = new Thickness(0, 2) };
             for (int i = 0; i < columns.Count && i < row.Count; i++)
             {

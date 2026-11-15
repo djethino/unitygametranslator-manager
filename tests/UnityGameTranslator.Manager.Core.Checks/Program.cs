@@ -188,6 +188,7 @@ internal static class Program
         Run("FormatGuardChecks.ReadsTheFieldsOfTheFormat2", FormatGuardChecks.ReadsTheFieldsOfTheFormat2);
         Run("SmartStartChecks.Words", SmartStartChecks.Words);
         Run("GivenLinesChecks.NeverAskedAgain", GivenLinesChecks.NeverAskedAgain);
+        Run("GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked", GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked);
         Run("SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated", SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated);
         Run("SmartCompletionChecks.RefusesWhatItCannotPutTogether", SmartCompletionChecks.RefusesWhatItCannotPutTogether);
         Run("SmartCompletionChecks.StartFromZero", SmartCompletionChecks.StartFromZero);

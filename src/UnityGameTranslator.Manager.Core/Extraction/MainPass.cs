@@ -14,7 +14,8 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
                                     int MixedLines = 0, int MixedAsked = 0, int MixedKept = 0, int MixedHadNote = 0,
                                     int NamesOdd = 0, int NamesKept = 0,
                                     int BareLines = 0, int BareAsked = 0, int BareChanged = 0,
-                                    int GivenBackAsked = 0, int GivenBackChanged = 0);
+                                    int GivenBackAsked = 0, int GivenBackChanged = 0,
+                                    IReadOnlyList<TermEvidenceResult>? Evidence = null, int TermsFromEvidence = 0);
 
 /// <summary>
 /// THE MAIN PASS OF THE COLD TRANSLATION: which texts are asked (all but the derived ones), with what they are told (a note for the tokens a text holds,
@@ -46,7 +47,8 @@ public static class MainPass
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
-                                     Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null)
+                                     Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
+                                     Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null)
     {
         var derived = DerivedLines.Of(keys);
         var syntax = termSyntax ?? TermSyntax.None;
@@ -54,8 +56,22 @@ public static class MainPass
         // the terms the game writes between its own delimiters first: a text that holds one is asked with its word
         var holders = GlossaryQuestions.Holders(keys, syntax);
         var terms = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 🔴 What a person's own lines say about how a term is written is read BEFORE the model is asked (the socle's `TermEvidence`): a word their lines hold is the term's word and no question is put;
+        // a contradiction in their lines is said, and never rewritten to agree. A term nobody wrote (no line, too thin, a block shared with another term, a tie) is asked as it always was.
+        var evidence = evidenceOf?.Invoke(holders.Select(h => h.Term).ToList()).ToDictionary(r => r.Term, StringComparer.Ordinal) ?? new Dictionary<string, TermEvidenceResult>(StringComparer.Ordinal);
+        int fromEvidence = 0;
+        string? Decided(GlossaryHolder holder)
+        {
+            if (!evidence.TryGetValue(holder.Term, out var said) || said is not { Verdict: TermEvidenceVerdict.Word, Word: { } written }) return null;
+            fromEvidence++;
+            return written;
+        }
+
         foreach (var holder in holders.Where(h => h.Kind == TermKind.BetweenDelimiters))
-            if (GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm, syntax) is { } word) terms[holder.Id] = word;
+        {
+            var word = Decided(holder) ?? GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm, syntax);
+            if (word is not null) terms[holder.Id] = word;
+        }
 
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
@@ -201,6 +217,7 @@ public static class MainPass
         var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
         {
+            if (Decided(holder) is { } fromLines) { terms[holder.Id] = fromLines; nameWordIds.Add(holder.Id); continue; }
             if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm, syntax) is not { } word) continue;
             int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
             if (holding * 2 <= holder.Texts.Count) dropped++;
@@ -221,6 +238,6 @@ public static class MainPass
 
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
             lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote,
-            realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged);
+            realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged, evidence.Values.ToList(), fromEvidence);
     }
 }

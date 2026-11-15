@@ -336,13 +336,13 @@ public partial class MainWindow
         // 🔴 How this pass starts is decided here, once, and kept beside it: starting from the game's translation GIVES the pass the lines a person stands behind (it never asks them again);
         // starting from zero gives it nothing. A game with no translation has no choice and is given nothing.
         var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
-        var given = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Given(File.ReadAllText(mineFile)) : null;
+        var mineLines = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Lines(File.ReadAllText(mineFile)) : null;
         string smartFolder = SmartGameState.Folder(_platform, path);
         SmartStarts.Remember(smartFolder, start);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Given: given);
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines);
         run.Wait.Changed = attention =>
         {
             run.Attention = attention;

@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Extraction;
 
 namespace UnityGameTranslator.Manager.Core.Checks;
@@ -23,5 +24,26 @@ internal static class GivenLinesChecks
         var all = MainPass.Run(keys, "French", Array.Empty<string>(), _ => null, Ask, (term, note) => null, Again, "English");
         Program.Check(all.Asked == keys.Length && result.Asked == keys.Length, "the pass counts a given text as put to its door (the ledger and the model are what it spares, not the question)", $"{all.Asked}/{result.Asked}");
         Program.Check(GivenLines.Line(null, Ask)("Gate.", null) == "Machine: Gate.", "with nobody's line given a pass is what it always was", "");
+    }
+
+    public static void WhatTheirLinesSayAboutATermIsNotAsked()
+    {
+        Program.Section("A term their own lines write is not asked");
+        var keys = new[] { "Big Wheel", "Small Wheel", "Rear Wheel", "Open the door and look outside" };
+        var termsAsked = new List<string>();
+        string? AskTerm(string term, string? note) { termsAsked.Add(term); return "*asked*"; }
+        IReadOnlyList<TermEvidenceResult> Said(IReadOnlyList<string> terms, TermEvidenceVerdict verdict) =>
+            terms.Select(t => new TermEvidenceResult { Term = t, Verdict = verdict, Word = verdict == TermEvidenceVerdict.Word ? "roue" : null }).ToList();
+
+        var written = MainPass.Run(keys, "French", Array.Empty<string>(), _ => null, (key, note) => "L:" + key, AskTerm, (name, key) => "A:" + key, "English", evidenceOf: terms => Said(terms, TermEvidenceVerdict.Word));
+        Program.Check(written.TermsFromEvidence == 1 && written.Glossary.Values.Contains("roue") && termsAsked.Count == 0,
+            "a word their lines hold is the term's word and no question is put for it", $"{written.TermsFromEvidence} / asked {string.Join(",", termsAsked)}");
+
+        termsAsked.Clear();
+        var none = MainPass.Run(keys, "French", Array.Empty<string>(), _ => null, (key, note) => "L:" + key, AskTerm, (name, key) => "A:" + key, "English", evidenceOf: terms => Said(terms, TermEvidenceVerdict.None));
+        Program.Check(none.TermsFromEvidence == 0 && termsAsked.Count == 1, "a term nobody wrote is asked as it always was", $"{none.TermsFromEvidence} / asked {termsAsked.Count}");
+        termsAsked.Clear();
+        var ambiguous = MainPass.Run(keys, "French", Array.Empty<string>(), _ => null, (key, note) => "L:" + key, AskTerm, (name, key) => "A:" + key, "English", evidenceOf: terms => Said(terms, TermEvidenceVerdict.Ambiguous));
+        Program.Check(ambiguous.TermsFromEvidence == 0 && termsAsked.Count == 1, "so is one whose lines say nothing sure (a block shared with another term)", $"asked {termsAsked.Count}");
     }
 }

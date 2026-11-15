@@ -124,6 +124,7 @@ public static class CommandLine
               ai [--test] [--model M]      Find a local AI server, optionally translate one line
               smart-pass <game> --work F   Run the Smart pass on a game, in the folder F (never the game's own)
                   [--from English] [--into French] [--through <phase>] [--model M] [--no-wait]
+                  [--mine <copy of the game's translation file> [--complete-to <file>]]
               ai --compare a,b,c            Score several models on the job UGT Mod asks of them
               ai --suite --model M          Put one model through UGT Mod's instructions, hardest last
                   [--context "..."]         ...with the game description UGT Mod would send
@@ -1084,6 +1085,13 @@ public static class CommandLine
             return 3;
         }
 
+        // --mine <file>: a COPY of a game's translation file (never the game's own): the lines a person stands behind in it are given to the pass, which never asks them again
+        string? mine = ValueOf(args, "--mine");
+        string? mineText = mine is not null && File.Exists(mine) ? File.ReadAllText(mine) : null;
+        if (mine is not null && mineText is null) { Console.WriteLine($"No such file: {mine}."); return 1; }
+        var mineLines = mineText is null ? null : SmartStarts.Lines(mineText);
+        if (mineLines is not null) Console.WriteLine($"{SmartStarts.GivenOf(mineLines).Count} lines a person stands behind are given to the pass.");
+
         Directory.CreateDirectory(work);
         Console.WriteLine($"{game.Name}: {from} to {into}, server {server.Url}, work folder {work}");
         using var stop = new CancellationTokenSource();
@@ -1102,7 +1110,7 @@ public static class CommandLine
                 Console.WriteLine($"  {DateTime.Now:HH:mm:ss} WAITING {attention.Fact}{(attention.SecondsLeft is { } seconds ? $" Trying again in {seconds} s." : " Waiting for you: stop with Ctrl+C.")}");
             };
         var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress,
-            Wait: wait, ServerNow: () => { var now = new SettingsStore(platform).Current; return SmartServers.For(now.Smart, now.AiUrl, now.AiApiKey); });
+            Wait: wait, ServerNow: () => { var now = new SettingsStore(platform).Current; return SmartServers.For(now.Smart, now.AiUrl, now.AiApiKey); }, Mine: mineLines);
         var outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
         {
             // « N characters received » moves at every fragment: the line is told once per question, not per fragment
@@ -1116,7 +1124,17 @@ public static class CommandLine
             Console.WriteLine($"STEP {step}: {asked} asked, {reused} already answered, {unanswered} unanswered");
         if (outcome.Said is { } said) Console.WriteLine((outcome.Stopped ? "STOPPED " : "FAILED ") + said);
         else if (outcome.PhaseDone is { } done) Console.WriteLine($"PHASE DONE {done}");
-        else if (outcome.Result is { } result) Console.WriteLine($"DONE {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out; file {outcome.FileWritten}");
+        else if (outcome.Result is { } result)
+        {
+            Console.WriteLine($"DONE {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out; file {outcome.FileWritten}");
+            // --complete-to <file>: the pass's file put together with --mine's, written HERE and nowhere else (to read what Apply would write)
+            if (mineText is not null && ValueOf(args, "--complete-to") is { } completeTo && outcome.FileWritten is { } passFile)
+            {
+                var completed = SmartCompletion.Of(mineText, File.ReadAllText(passFile));
+                if (completed.Json is null) Console.WriteLine("NOT COMPLETED " + completed.Failure);
+                else { File.WriteAllText(completeTo, completed.Json); Console.WriteLine("COMPLETED " + completed.Announcement + "; file " + completeTo); }
+            }
+        }
         Console.WriteLine(Journal.DetailsIn);
         return outcome.Said is null ? 0 : 4;
     }

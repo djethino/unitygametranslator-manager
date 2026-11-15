@@ -133,21 +133,31 @@ public static class SmartStarts
     }
 
     /// <summary>The translations a person stands behind in their file (an H with words, a V, an S), by text: what a pass is given and never asks again (<see cref="GivenLines"/>). Null when the file cannot be read.</summary>
-    public static IReadOnlyDictionary<string, string>? Given(string mineJson)
+    public static IReadOnlyDictionary<string, string>? Given(string mineJson) => Lines(mineJson) is { } lines ? GivenOf(lines) : null;
+
+    /// <summary>The lines of a translation file as this tool reads them everywhere, in the file's order; null when it is not a translation file.</summary>
+    public static IReadOnlyList<KeyValuePair<string, TranslationLine>>? Lines(string mineJson)
     {
         try
         {
-            if (Detection.LocalTranslationProbe.ReadFile(mineJson) is not { } file) return null;
-            var given = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (key, line) in file.Lines)
-                if (line.Value is { } text && Merge.IsGameLine(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!) && Merge.IsByHand(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!, text))
-                    given[key] = text;
-            return given;
+            return Detection.LocalTranslationProbe.ReadFile(mineJson) is { } file ? file.Lines : null;
         }
         catch (JsonException)
         {
-            Journal.Note("SmartStarts", "a translation file that is not JSON was asked for the lines a person stands behind: none given");
+            Journal.Note("SmartStarts", "a translation file that is not JSON was asked for its lines: none");
             return null;
+        }
+    }
+
+    /// <summary>What a person stands behind among those lines, by text (an H with words, a V, an S).</summary>
+    public static IReadOnlyDictionary<string, string> GivenOf(IReadOnlyList<KeyValuePair<string, TranslationLine>> lines)
+    {
+        {
+            var given = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, line) in lines)
+                if (line.Value is { } text && Merge.IsGameLine(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!) && Merge.IsByHand(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!, text))
+                    given[key] = text;
+            return given;
         }
     }
 

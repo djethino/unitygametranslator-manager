@@ -471,6 +471,14 @@ public partial class MainWindow
                 body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of it were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
         }
 
+        // where their own lines disagree about a term: said, never rewritten to agree (a validated line is not touched; the word the pass wrote is a line nobody validated yet)
+        var disagreements = (SmartGameState.Read(folder).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
+        if (hasLines && start == SmartStart.FromTranslation && disagreements.Count > 0)
+        {
+            body.Children.Add(new TextBlock { Text = "Your own lines write these terms in more than one way. They are kept as they are.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
+            foreach (var line in disagreements) body.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
+        }
+
         if (start != SmartStart.FromTranslation || !hasLines)
             body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
 

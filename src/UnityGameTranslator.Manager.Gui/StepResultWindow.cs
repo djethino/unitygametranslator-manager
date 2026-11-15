@@ -78,18 +78,27 @@ internal sealed class StepResultWindow : Window
 
         tools.Children.Add(_count);
         top.Children.Add(tools);
-        top.Children.Add(head);
 
         var close = new Button { Content = "Close", IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => Close();
 
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(20) };
-        Grid.SetRow(top, 0);
+        // 🔴 The table sits on the card surface the other windows' lists sit on (SurfaceCard, its border and corners): the list itself paints nothing, so no colour of the default theme shows
+        // (a grey that is in no palette), and the column names are inside the card, over the same columns as the rows
+        _list.Background = Avalonia.Media.Brushes.Transparent;
+        var table = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        Grid.SetRow(head, 0);
         Grid.SetRow(_list, 1);
+        table.Children.Add(head);
+        table.Children.Add(_list);
+        var card = Card(table);
+        card.Margin = new Thickness(0, 8, 0, 0);
+        Grid.SetRow(top, 0);
+        Grid.SetRow(card, 1);
         Grid.SetRow(close, 2);
         close.Margin = new Thickness(0, 12, 0, 0);
         layout.Children.Add(top);
-        layout.Children.Add(_list);
+        layout.Children.Add(card);
         layout.Children.Add(close);
         Content = layout;
 

@@ -1,3 +1,4 @@
+using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.Install;
 using UnityGameTranslator.Manager.Core.Model;
@@ -21,6 +22,9 @@ internal static class FormatGuardChecks
             "a file's format is its _engine_version: absent, 0 or unreadable is 1", "");
         Program.Check(FormatGuard.Refusal(1, V2) == "UGT Mod in this game reads format 1. This file is format 2. Update UGT Mod, or use Export." && FormatGuard.Refusal(2, V2) is null && FormatGuard.Refusal(1, V1) is null && FormatGuard.Refusal(2, V1) is null,
             "a format the mod does not read is refused with the two formats and the way out; one it reads, or an older one, is not", FormatGuard.Refusal(1, V2) ?? "");
+
+        Program.Check(TranslationFormat.Unannounced == 1 && new UnityGameTranslator.Manager.Core.Model.GameReport { Game = new GameInstall { Name = "none", Path = "none" } }.ModReadsFormat == TranslationFormat.Unannounced,
+            "a game with no mod is held to the format 1 a mod nobody announced reads, never to this Manager's own", "");
 
         string game = Path.Combine(Path.GetTempPath(), "ugt-check-format-" + Guid.NewGuid().ToString("N"));
         try

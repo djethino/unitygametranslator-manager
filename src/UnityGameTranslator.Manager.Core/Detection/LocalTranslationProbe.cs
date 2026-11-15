@@ -413,13 +413,13 @@ public static class LocalTranslationProbe
     /// <summary>
     /// The format of translation file this game's mod reads (common/TranslationFormat), read from the
     /// installed assembly (<see cref="ModFormat"/>) — so a mod installed and never run answers as
-    /// well as one that has. No mod installed: this Manager's own format, which the mod it installs
-    /// reads.
+    /// well as one that has. No mod installed: the format a mod nobody announced reads (<see cref="TranslationFormat.Unannounced"/>),
+    /// never this Manager's own: the mod it installs is the PUBLISHED one, and a file laid before it must be one it reads.
     /// </summary>
     public static int ReadModFormat(string gamePath, LoaderDescriptor descriptor) =>
         FindInstalledPlugin(gamePath, descriptor) is { } plugin
             ? ModFormat.Of(Path.Combine(plugin.Directory, PluginAssemblyName))
-            : TranslationFormat.Current;
+            : TranslationFormat.Unannounced;
 
     /// <summary>One language field, with "auto" and blanks reported as "not set".</summary>
     private static string? Named(JsonElement root, string property)

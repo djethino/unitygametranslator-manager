@@ -847,11 +847,11 @@ public sealed class GameReport
 
     /// <summary>
     /// The format of translation file this game's mod reads (common/TranslationFormat), read from
-    /// its assembly (Detection/ModFormat): 1 for a mod older than the rule, and this Manager's own
-    /// format when no mod is installed yet, since the one it installs reads it.
+    /// its assembly (Detection/ModFormat): 1 for a mod older than the rule, and the same 1 when no mod is
+    /// installed yet (the mod this tool installs is the published one, not this Manager's own format).
     /// No translation past it is installed into this game; the way out is updating the mod.
     /// </summary>
-    public int ModReadsFormat { get; set; } = UnityGameTranslator.Common.TranslationFormat.Current;
+    public int ModReadsFormat { get; set; } = UnityGameTranslator.Common.TranslationFormat.Unannounced;
 
     /// <summary>
     /// The notices the person put away in the game, as the mod records them in the game's own

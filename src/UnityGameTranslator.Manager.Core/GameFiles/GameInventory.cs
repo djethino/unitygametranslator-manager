@@ -128,8 +128,12 @@ public sealed class GameInventory
     /// Reads a Mono game. A game of the IL2CPP runtime is not read yet: it is said, never read in part
     /// (its code and its scripts need a reader this Manager does not have).
     /// </summary>
-    /// <summary>The memory the process may still use: what the machine lets it hold, less what it already holds.</summary>
-    public static long MemoryLeft() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false);
+    /// <summary>
+    /// The memory still FREE on the machine (or in the container this program is limited to): what it may hold, less what everything running holds — this program's included — as the runtime saw it at its
+    /// last collection (measured 2026-11-15 against Windows: 81,113 MB here, 81,361 MB reported at the same moment). 🔴 It was the machine's TOTAL less this program's own heap, which said « free »
+    /// for memory other programs held (130,597 MB on a machine with 81,266 MB free).
+    /// </summary>
+    public static long MemoryLeft() { var info = GC.GetGCMemoryInfo(); return Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes); }
 
     /// <param name="memoryBytes">The memory left to hold the files beside the game in (<see cref="MemoryLeft"/>).</param>
     public static GameInventory Read(string game, string dataFolder, long memoryBytes, string? engineVersion = null, Action<int, int>? progress = null)

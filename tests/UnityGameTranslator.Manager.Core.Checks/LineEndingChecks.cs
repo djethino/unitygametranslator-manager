@@ -59,4 +59,27 @@ internal static class LineEndingChecks
         }
         finally { Directory.Delete(folder, true); }
     }
+
+    /// <summary>
+    /// 🔴 One file, written five ways (a line ending inside a text spelled LF, CRLF or CR, and the file's own layout in LF or in CRLF): ONE hash, and it is the one the SITE's
+    /// `TranslationService::computeHash` gives the same five files (measured 2026-11-15 by running the site's own code on these exact texts). A reader that hashed a CR would call a
+    /// file nobody touched « modified ».
+    /// </summary>
+    public static void ManyWaysOneFile()
+    {
+        Program.Section("One file written five ways has the hash the site gives it");
+        const string siteHash = "e85470385eb1d7d1e56a5b87eb66410d496609d466f59f2e56ec94414d5a8205";
+        string Doc(string escape, string layout) =>
+            "{" + layout + "  \"_uuid\": \"abc-123\"," + layout + "  \"Line" + escape + "one\": { \"v\": \"Ligne" + escape + "un\", \"t\": \"A\" }," + layout + "  \"Plain\": \"Simple\"" + layout + "}";
+        var forms = new (string Name, string Json)[]
+        {
+            ("escaped LF", Doc(EscLf, "\n")),
+            ("escaped CRLF", Doc(EscCrLf, "\n")),
+            ("escaped CR", Doc(EscCr, "\n")),
+            ("escaped LF in a CRLF layout", Doc(EscLf, "\r\n")),
+            ("escaped CRLF in a CRLF layout", Doc(EscCrLf, "\r\n")),
+        };
+        foreach (var (name, json) in forms)
+            Program.Check(Hash(json) == siteHash, $"{name}: the hash is the site's", Hash(json) ?? "null");
+    }
 }

@@ -518,6 +518,10 @@ public partial class MainWindow
         else
             written = installer.Install(report.Game, descriptor, json, serverHash: null, installedFrom: "UGT Manager (Smart)",
                                         languages: (SmartLanguagesOf(report).From, SmartLanguagesOf(report).Into), reason: hasLines ? BackupReason.SmartReplaced : BackupReason.Installed);
+        // 🔴 The game's row is read again from the disk AT THE ACT, before the message and before the card's own, longer reading (which asks the site and GitHub): the file changed, so what the
+        // list says of it changes at that moment, not when the card has finished (seen 2026-11-15: the row of the game just written still said 353 lines).
+        if (written.Written) await RereadAsync(report.Game);
+
         await MessageAsync("Translation", written.Written
             ? (written.KeptPrevious ? "Done. The previous translation is under Backups." : "Done.")
             : "Nothing was changed. " + (written.Failure ?? ""));

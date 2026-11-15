@@ -45,10 +45,13 @@ internal static class SmartPassChecks
             Program.Check(Refusals(Ready(game)).Count == 0, "a game that can be read, a server, a model for every kind and two languages that differ: nothing refuses", "");
 
             // 🔴 neither a game that runs nor little memory free keeps a pass from starting (none of it was in the prototype, nobody asked for it): the memory is told, never a reason to grey the button
-            long left = UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft();
+            long left = UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryFree();
             var gc = GC.GetGCMemoryInfo();
             Program.Check(left > 0 && Math.Abs(left - (gc.TotalAvailableMemoryBytes - gc.MemoryLoadBytes)) < gc.TotalAvailableMemoryBytes / 20,
                 "the memory said free is what the machine holds less what EVERYTHING running holds (the runtime's own load figure), never the machine's total less this program's heap", $"{left >> 20} MB free of {gc.TotalAvailableMemoryBytes >> 20}, load {gc.MemoryLoadBytes >> 20}");
+            long budget = UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft();
+            Program.Check(Math.Abs(budget - (gc.TotalAvailableMemoryBytes - GC.GetTotalMemory(false))) < gc.TotalAvailableMemoryBytes / 100,
+                "the budget the game's files are read within is still what it was: the machine's allowance less this program's heap (not the free figure said to a person)", $"{budget >> 20} MB");
             Program.Check(Refusals(Ready(game, free: 100L << 20)).Count == 0 && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).StartsWith("It needs about 3", StringComparison.Ordinal) && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).Contains("MB are free", StringComparison.Ordinal) && SmartPassPlan.MemoryLine(1L << 30, 2L << 30).Contains("estimated", StringComparison.Ordinal),
                 "little memory free refuses nothing; the pass says what it announces and what is free", "");
 

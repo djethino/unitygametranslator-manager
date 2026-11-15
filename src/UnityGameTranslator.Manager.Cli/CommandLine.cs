@@ -1077,7 +1077,7 @@ public static class CommandLine
         if (through is not null && PassPhases.Of(through) is null) { Console.WriteLine($"No such phase: {through}."); return 1; }
 
         string? data = SmartPassPlan.DataFolder(game.Path);
-        var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(), server, choiceOf, from, into);
+        var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryFree(), server, choiceOf, from, into);
         var refusals = SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList());
         if (refusals.Count > 0)
         {

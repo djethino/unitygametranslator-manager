@@ -316,7 +316,7 @@ public partial class MainWindow
             _smartEstimates[path] = estimate = data is null ? 0 : PassEstimate.Peak(data);
         }
 
-        return new SmartPassInputs(report.Game.Runtime, path, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(),
+        return new SmartPassInputs(report.Game.Runtime, path, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryFree(),
             SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind),
             Languages.NameOf(SmartLanguagesOf(report).From), Languages.NameOf(SmartLanguagesOf(report).Into));
     }

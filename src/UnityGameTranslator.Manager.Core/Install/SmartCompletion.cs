@@ -31,7 +31,11 @@ public static class SmartCompletion
 
     /// <param name="mineJson">The file of the game, as it is.</param>
     /// <param name="passJson">The file the pass made.</param>
-    public static SmartCompleted Of(string mineJson, string passJson)
+    /// <param name="fromZero">
+    /// « Start from zero: lines only » (decided by the user, 2026-11-15): the lines of the game that file holds go and the pass's come in whole, the mod's own interface lines stay (they are not
+    /// lines of the game), and everything that is not a line stays — fonts, font rules, image replacements, exclusions, settings, variables and the translation's identity.
+    /// </param>
+    public static SmartCompleted Of(string mineJson, string passJson, bool fromZero = false)
     {
         JsonNode? mineNode, passNode;
         try
@@ -51,6 +55,7 @@ public static class SmartCompletion
         if (ConflictingVariables(mine, pass) is { } conflict) return new SmartCompleted(null, null, conflict);
 
         var mineEntries = EntriesOf(mine, out var mineNodes);
+        if (fromZero) mineEntries = mineEntries.Where(e => !Merge.IsGameLine(string.IsNullOrEmpty(e.Line.Tag) ? "A" : e.Line.Tag!)).ToList();
         var passEntries = EntriesOf(pass, out var passNodes);
         var termKeys = passEntries.Where(e => e.Line.Term).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         bool lists = mine.ContainsKey("_lists") || pass.ContainsKey("_lists");

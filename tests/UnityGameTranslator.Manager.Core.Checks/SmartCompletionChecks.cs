@@ -96,4 +96,49 @@ internal static class SmartCompletionChecks
         var brought = SmartCompletion.Of("""{ "_uuid": "u", "A": { "v": "a", "t": "V" } }""", """{ "_uuid": "p", "_variables": [ { "id": 2, "name": "Gems", "class": "Wallet", "path": "gems" } ], "B": { "v": "b", "t": "A" } }""");
         Program.Check(Obj(brought.Json!)["_variables"]!.AsArray().Count == 1, "a variable the file does not hold comes in with the lines that cite it", "");
     }
+
+    public static void StartFromZero()
+    {
+        Program.Section("Start from zero, lines only: the lines go, everything else stays");
+        var zero = SmartCompletion.Of(Mine, Pass, fromZero: true);
+        var file = Obj(zero.Json!);
+        var mine = Obj(Mine);
+        Program.Check(file["Engine"]!["v"]!.ToString() == "Machine moteur" && file["Wheel"]!["v"]!.ToString() == "Roue" && file["Keep"]!["v"]!.ToString() == "Autre" && !file.ContainsKey("Old"),
+            "the lines of the game the file held, validated or not, are the pass's now; one the pass has not is gone", file["Engine"]!.ToJsonString());
+        Program.Check(JsonNode.DeepEquals(file["Mod text"], mine["Mod text"]), "the mod's own interface line stays: it is not a line of the game", "");
+        Program.Check(file["_uuid"]!.ToString() == "own-lineage" && file["_forked_from"] is not null && file["_fonts"]!["Some SDF"]!["fallback"]!.ToString() == "Other" && file["_exclusions"]!.AsArray().Count == 1,
+            "the identity, the fonts and the exclusions stay", "");
+        Program.Check(zero.Result is { NewLines: 10, ValidatedKept: 0, Replaced: 0 }, "every line of the pass comes in as new", zero.Result is { } r ? $"{r.NewLines} {r.ValidatedKept} {r.Replaced}" : "");
+    }
+
+    public static void WritesAsASmartCompletion()
+    {
+        Program.Section("A completed translation is written like any other: guarded, backed up, ancestor left alone");
+        var done = SmartCompletion.Of(Mine, Pass);
+        string game = Path.Combine(Path.GetTempPath(), "ugt-check-completed-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var descriptor = new UnityGameTranslator.Manager.Core.Model.LoaderDescriptor { Id = "bepinex5", PluginDir = "BepInEx/plugins", UserDataDir = "BepInEx/plugins/UnityGameTranslator" };
+            var install = new UnityGameTranslator.Manager.Core.Model.GameInstall { Name = "completed", Path = game };
+            string folder = Path.Combine(game, "BepInEx", "plugins", "UnityGameTranslator");
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.TranslationFileName);
+            string ancestor = Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.AncestorFileName);
+            File.WriteAllText(file, Mine);
+            File.WriteAllText(ancestor, "{\"_uuid\":\"own-lineage\"}");
+            var installer = new TranslationInstaller(platform: null);
+
+            var refused = installer.WriteCompleted(install, descriptor, done.Json!);
+            Program.Check(!refused.Written && File.ReadAllText(file) == Mine && !Directory.Exists(Path.Combine(folder, "backups")),
+                "a game whose mod does not read the format 2 gets nothing: the file is as it was and no backup is taken", refused.Failure ?? "");
+
+            File.Copy(typeof(TranslationFormat).Assembly.Location, Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.PluginAssemblyName));
+            var written = installer.WriteCompleted(install, descriptor, done.Json!);
+            var back = UnityGameTranslator.Manager.Core.Install.TranslationBackupStore.List(game, descriptor);
+            Program.Check(written.Written && Obj(File.ReadAllText(file))["Fuel"] is not null && File.ReadAllText(ancestor) == "{\"_uuid\":\"own-lineage\"}",
+                "for a mod that reads it the file is written and the ancestor is untouched", written.Failure ?? "");
+            Program.Check(back.Count == 1 && back[0].Reason == BackupReason.SmartCompleted, "the file as it was is kept, under its own reason", back.Count == 1 ? back[0].Reason.ToString() : back.Count.ToString());
+        }
+        finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
+    }
 }

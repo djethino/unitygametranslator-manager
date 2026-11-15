@@ -190,6 +190,8 @@ internal static class Program
         Run("GivenLinesChecks.NeverAskedAgain", GivenLinesChecks.NeverAskedAgain);
         Run("SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated", SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated);
         Run("SmartCompletionChecks.RefusesWhatItCannotPutTogether", SmartCompletionChecks.RefusesWhatItCannotPutTogether);
+        Run("SmartCompletionChecks.StartFromZero", SmartCompletionChecks.StartFromZero);
+        Run("SmartCompletionChecks.WritesAsASmartCompletion", SmartCompletionChecks.WritesAsASmartCompletion);
         Run("LineEndingChecks.ManyWaysOneFile", LineEndingChecks.ManyWaysOneFile);
         Run("PublishFormatChecks.Wall", PublishFormatChecks.Wall);
         Run("ReplyFormsChecks.RealShapes", ReplyFormsChecks.RealShapes);

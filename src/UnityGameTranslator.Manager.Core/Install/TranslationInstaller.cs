@@ -98,7 +98,8 @@ public sealed class TranslationInstaller
     public TranslationWriteResult Install(GameInstall game, LoaderDescriptor descriptor,
                                           string json, string? serverHash,
                                           string? installedFrom = null, int? siteId = null,
-                                          (string? Source, string? Target) languages = default)
+                                          (string? Source, string? Target) languages = default,
+                                          BackupReason reason = BackupReason.Installed)
     {
         if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
         // 🔴 never a format the installed mod does not read (FormatGuard): the one guard of every door that lays a file in a game
@@ -120,7 +121,7 @@ public sealed class TranslationInstaller
             // 🔴 Kept BEFORE the write, named by the act — see Backups. The old `removed/` file
             // said only "something replaced this, at this time"; a row reading "before installing
             // @Seniorito's translation" is a memory, a date is a lottery.
-            TranslationBackupStore.TakeAutomatic(gamePath, descriptor, BackupReason.Installed,
+            TranslationBackupStore.TakeAutomatic(gamePath, descriptor, reason,
                                                  installedFrom);
 
             // ⚠ The copy was taken just above. The file itself is simply overwritten by the
@@ -170,6 +171,40 @@ public sealed class TranslationInstaller
                 DropStaleAncestor(ancestor);
             }
 
+            return new TranslationWriteResult(true, kept, null);
+        }
+        catch (Exception ex)
+        {
+            return new TranslationWriteResult(false, false, $"{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Writes a translation a Smart pass COMPLETED (<see cref="SmartCompletion"/>): the person's own file with the pass's lines brought in.
+    ///
+    /// 🔴 Same guards as every door that lays a file in a game (a game that runs, an account that is not the game's, a format the installed mod does not read), the file taken
+    /// into a backup first (<see cref="BackupReason.SmartCompleted"/>), and written beside then moved. ⚠ The ancestor is NOT touched: completing is a local change like an edit
+    /// (<see cref="WriteEditedSession"/>), so what the file last agreed on with a published version is still true.
+    /// </summary>
+    public TranslationWriteResult WriteCompleted(GameInstall game, LoaderDescriptor descriptor, string completedJson)
+    {
+        if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
+        if (FormatGuard.Refusal(game.Path, descriptor, completedJson) is { } tooNew) return new TranslationWriteResult(false, false, tooNew);
+
+        var folder = UserDataInventory.DataFolder(game.Path, descriptor);
+        if (folder is null)
+            return new TranslationWriteResult(false, false, UserDataInventory.OutsideGameRefusal);
+
+        var target = Path.Combine(folder, LocalTranslationProbe.TranslationFileName);
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            TranslationBackupStore.TakeAutomatic(game.Path, descriptor, BackupReason.SmartCompleted, "UGT Manager (Smart)");
+            var kept = File.Exists(target);
+            var temp = target + ".tmp";
+            File.WriteAllText(temp, FormatGuard.Stamped(completedJson), new UTF8Encoding(false));
+            File.Move(temp, target, overwrite: true);
             return new TranslationWriteResult(true, kept, null);
         }
         catch (Exception ex)

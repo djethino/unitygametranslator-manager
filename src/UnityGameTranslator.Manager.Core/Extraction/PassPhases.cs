@@ -92,15 +92,6 @@ public sealed class PhaseReachedStop : Exception
     public IReadOnlyList<string> Steps { get; }
 }
 
-/// <summary>A phase ended with questions that have no answer read: the pass stops there (what is answered is kept), never goes on over what is missing.</summary>
-public sealed class PhaseIncomplete : Exception
-{
-    public PhaseIncomplete(string phase, int unanswered) : base($"{unanswered:N0} questions of {phase} have no answer yet") { Phase = phase; Unanswered = unanswered; }
-
-    public string Phase { get; }
-    public int Unanswered { get; }
-}
-
 /// <summary>A fingerprint of what a phase took or gave: equal when it is the same, whatever the order it was computed in.</summary>
 public static class Fingerprint
 {
@@ -218,6 +209,10 @@ public sealed class PhaseWriter : IPhaseSink
     private readonly string _folder;
     private readonly Func<string, string> _modelOf;
     private int _reached;
+    private readonly List<(string Phase, int Unanswered)> _incomplete = new();
+
+    /// <summary>The phases that ended in this run with questions that have no answer, each with how many: they are not done, and the pass went on over them as the prototype did.</summary>
+    public IReadOnlyList<(string Phase, int Unanswered)> Incomplete => _incomplete;
 
     /// <param name="modelOf">What is asked for a kind of action now, as « model/level »: written with the phase, so a person can tell which model gave a result.</param>
     public PhaseWriter(string folder, Func<string, string> modelOf) { _folder = folder; _modelOf = modelOf; }
@@ -230,7 +225,8 @@ public sealed class PhaseWriter : IPhaseSink
         var phase = PassPhases.Of(report.Id)!;
         var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
-        // 🔴 a phase with questions that have no answer is not done: it keeps its last good result and says what is missing, and the pass does not go on over it
+        // 🔴 a phase with questions that have no answer is not done: it keeps its last good result and says what is missing. The pass goes on to the next phase (the prototype did: a window it could
+        // not read left its families out and the steps after it ran), and the end of the pass says what is missing
         if (report.Unanswered > 0)
         {
             string fact = $"{Composition.Amount(report.Unanswered, "question has", "questions have")} no answer yet.";
@@ -239,7 +235,8 @@ public sealed class PhaseWriter : IPhaseSink
                 : new PhaseRecord(report.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now);
             PhaseStore.Write(_folder, records.Values);
             _reached++;
-            throw new PhaseIncomplete(report.Id, report.Unanswered);
+            _incomplete.Add((report.Id, report.Unanswered));
+            return;
         }
 
         // the date is the date of what was given: a phase replayed from the answers, with the same models and the same result, is not made again

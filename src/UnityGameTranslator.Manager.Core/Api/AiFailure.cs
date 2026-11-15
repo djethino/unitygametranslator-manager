@@ -64,10 +64,11 @@ public sealed record AiFailure(AiFailureKind Kind, string Address, string Model,
     private static string Quoted(string text) => "\"" + text.Replace("\r", "\\r").Replace("\n", "\\n") + "\"";
 
     /// <summary>
-    /// Whether the server cannot be asked again as things stand, so a pass stops: it is not there, it did not accept the key, it answered with a status that is not about our request, it cut an
-    /// answer off. A refusal of the request and an empty answer belong to the question that was asked: the next one may go through.
+    /// Whether the server cannot be asked again as things stand, so a pass stops: it is not there (after the one more try), it did not accept the key, it answered with a status that is not about our
+    /// request. What belongs to the QUESTION asked — a refusal of the request, an empty answer, one cut at its length or in the middle, one that cannot be read — is a question without an answer: it is
+    /// noted, the next one is asked (what the prototype did: it said « unreadable answer » and went on).
     /// </summary>
-    public bool StopsAPass => Kind is AiFailureKind.Unreachable or AiFailureKind.Answered or AiFailureKind.NotAccepted or AiFailureKind.Cut;
+    public bool StopsAPass => Kind is AiFailureKind.Unreachable or AiFailureKind.Answered or AiFailureKind.NotAccepted;
 
     /// <summary>The sentence the person reads: one fact, and what to do about it.</summary>
     public string Sentence => Kind switch

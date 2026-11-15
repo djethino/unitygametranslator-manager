@@ -74,10 +74,10 @@ internal static class StoppedPassJournalChecks
         string refusal = "{\"error\":{\"message\":\"Failed to compile the grammar: the pattern is too deep\",\"type\":\"invalid_request_error\"}}";
         var refused = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.BadRequest, refusal) }), new SmartServer(Url, Secret, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
         string line = Since(before);
-        Program.Check(refused is PassRefused && line.Contains("[Event] SmartPass.Stopped:", StringComparison.Ordinal) && line.Contains("step=shaping-transforms", StringComparison.Ordinal)
+        Program.Check(refused is QuestionNotRecorded && line.Contains("[Event] SmartPass.NoAnswer:", StringComparison.Ordinal) && line.Contains("step=shaping-transforms", StringComparison.Ordinal)
                       && line.Contains("model=m-test level=medium", StringComparison.Ordinal) && line.Contains("kind=Refused", StringComparison.Ordinal) && line.Contains("http=400", StringComparison.Ordinal)
                       && line.Contains("Failed to compile the grammar: the pattern is too deep", StringComparison.Ordinal) && line.Contains("invalid_request_error", StringComparison.Ordinal),
-            "a question the server refuses: the journal holds the step, the model and level, the kind, the status and the body of the refusal, whole", line);
+            "a question the server refuses is left without an answer, and the journal holds the step, the model and level, the kind, the status and the body of the refusal, whole", line);
         Program.Check(!line.Contains(Secret, StringComparison.Ordinal), "and never the key", line);
 
         // 2. the model stopped at its length limit
@@ -85,7 +85,7 @@ internal static class StoppedPassJournalChecks
         var cut = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"transforms\\\":[{\\\"pattern\\\":\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") }),
             new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
         line = Since(before);
-        Program.Check(cut is PassRefused && line.Contains("kind=Truncated", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal) && line.Contains("characters_written=", StringComparison.Ordinal)
+        Program.Check(cut is QuestionNotRecorded && line.Contains("kind=Truncated", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal) && line.Contains("characters_written=", StringComparison.Ordinal)
                       && line.Contains("step=shaping-transforms", StringComparison.Ordinal),
             "a reply cut at the model's length limit: the journal says finish_reason=length and how much had come", line);
 
@@ -93,11 +93,11 @@ internal static class StoppedPassJournalChecks
         before = Text().Length;
         string thought = new string('x', 1234);
         var thinking = new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"" + thought + "\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") };
-        var spent = Capture(() => new PassModel(ProbeOver(thinking), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q")) as PassRefused;
+        var spent = Capture(() => new PassModel(ProbeOver(thinking), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q")) as QuestionNotRecorded;
         line = Since(before);
-        Program.Check(spent is not null && spent.Reason == "The model spent its whole answer reasoning (1,234 characters) and wrote nothing. Lower its reasoning level or choose another model for this step in Smart defaults."
+        Program.Check(spent is not null && spent.Message.Contains("The model spent its whole answer reasoning (1,234 characters) and wrote nothing. Lower its reasoning level or choose another model for this step in Smart defaults.", StringComparison.Ordinal)
                       && line.Contains("characters_reasoned=1234", StringComparison.Ordinal) && line.Contains("characters_written=0", StringComparison.Ordinal) && line.Contains("finish_reason=length", StringComparison.Ordinal),
-            "a model that reasoned and wrote nothing is said as that, with the size of its reasoning, in the sentence and in the journal (not « empty »)", spent?.Reason ?? "");
+            "a model that reasoned and wrote nothing is said as that, with the size of its reasoning, in the sentence and in the journal (not « empty »)", spent?.Message ?? "");
         Program.Check(thinking.Bodies.Skip(1).All(b => !b.Contains("max_tokens", StringComparison.Ordinal) && !b.Contains("max_completion_tokens", StringComparison.Ordinal)),
             "a question with a schema is sent with no cap on its answer: the prototype never capped one, and a cap taken from the length of the QUESTION starved a model that reasons", string.Join(" | ", thinking.Bodies.Select(b => b.Length > 120 ? b[..120] : b)));
 
@@ -126,7 +126,7 @@ internal static class StoppedPassJournalChecks
         var empty = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") }),
             new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
         line = Since(before);
-        Program.Check(empty is PassRefused && line.Contains("kind=Empty", StringComparison.Ordinal) && line.Contains("finish_reason=stop", StringComparison.Ordinal),
+        Program.Check(empty is QuestionNotRecorded && line.Contains("kind=Empty", StringComparison.Ordinal) && line.Contains("finish_reason=stop", StringComparison.Ordinal),
             "an empty reply: the journal says it was empty and why the model said it stopped", line);
 
         // 4. a server that does not accept the key, and repeats it back
@@ -137,11 +137,19 @@ internal static class StoppedPassJournalChecks
         Program.Check(notAccepted is PassRefused && line.Contains("kind=NotAccepted", StringComparison.Ordinal) && line.Contains("http=401", StringComparison.Ordinal) && !line.Contains(Secret, StringComparison.Ordinal) && line.Contains("<key>", StringComparison.Ordinal),
             "a key the server does not accept: the status is written, and the key it repeated is taken out", line);
 
-        // 5. the same stop twice is two events, never one: the second pass that stops at the same place is another stop
+        // 5. the same case twice is two events, never one: the second pass that meets it at the same place is another event
         before = Text().Length;
         for (int i = 0; i < 2; i++)
             Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.BadRequest, refusal) }), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("shaping-transforms", "q"));
-        Program.Check(Since(before).Split("[Event] SmartPass.Stopped:").Length - 1 == 2, "the same refusal met twice is written twice: each stop is an event", Since(before));
+        Program.Check(Since(before).Split("[Event] SmartPass.NoAnswer:").Length - 1 == 2, "the same refusal met twice is written twice: each is an event", Since(before));
+
+        // 4b. a server that answers with an error status that is not about the question: the pass STOPS, and the journal says so
+        before = Text().Length;
+        var down = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Json(HttpStatusCode.InternalServerError, "{\"error\":\"model runner crashed\"}") }),
+            new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("routing", "q"));
+        line = Since(before);
+        Program.Check(down is PassRefused && line.Contains("[Event] SmartPass.Stopped:", StringComparison.Ordinal) && line.Contains("http=500", StringComparison.Ordinal) && line.Contains("model runner crashed", StringComparison.Ordinal),
+            "a server that is broken (an error status that is not about the question) stops the pass, and the journal holds what it said", line);
 
         // 6. a reply that cannot be read: kept whole in the journal, with why
         before = Text().Length;

@@ -148,13 +148,13 @@ internal static class ReplyFormsChecks
             var writer = new PhaseWriter(folder, _ => "m/recommended");
             var result = new PhaseResult(new[] { "A" }, new[] { (IReadOnlyList<string>)new[] { "x" } });
             writer.Reached(new PhaseReport("families", "g0", "g1", 3, "families: 3", result));
-            PhaseIncomplete? stopped = null;
-            try { writer.Reached(new PhaseReport("filter", "g1", "g2", 5, "routing: 5", result, Unanswered: 2)); } catch (PhaseIncomplete ex) { stopped = ex; }
+            // 🔴 the pass goes on over a phase with questions unanswered (the prototype did), and says so: the phase is not done and the end of the pass names it
+            writer.Reached(new PhaseReport("filter", "g1", "g2", 5, "routing: 5", result, Unanswered: 2));
             var states = PhaseStates.Of(folder);
-            Program.Check(stopped is { Unanswered: 2, Phase: "filter" } && states[1].State == PhaseState.Failed && states[1].Record!.Failure == "2 questions have no answer yet." && states[0].State == PhaseState.Done,
-                "a phase reached with two questions unanswered stops the pass and says « 2 questions have no answer yet. »", states[1].Record?.Failure ?? "");
+            Program.Check(writer.Incomplete.SequenceEqual(new[] { ("filter", 2) }) && states[1].State == PhaseState.Failed && states[1].Record!.Failure == "2 questions have no answer yet." && states[0].State == PhaseState.Done,
+                "a phase reached with two questions unanswered does not stop the pass: it is not done, it says « 2 questions have no answer yet. », and the writer names it", states[1].Record?.Failure ?? "");
             Program.Check(states[2].WhyNotNow == "Run Text filter first." && PhaseStore.ReadResult(folder, "filter") is null,
-                "the phase after it is not run on top of it, and no result is written for what is not finished", states[2].WhyNotNow ?? "");
+                "a phase is not run ALONE on top of one that is not done, and no result is written for what is not finished", states[2].WhyNotNow ?? "");
 
             writer.Reached(new PhaseReport("filter", "g1", "g2", 5, "routing: 5", result));
             Program.Check(PhaseStates.Of(folder)[1].State == PhaseState.Done, "run again with every question answered, the phase is done", "");

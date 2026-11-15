@@ -179,11 +179,11 @@ internal static class StreamedAnswerChecks
             var asker = model.Askers(ledger, 1, null)("routing");
             Program.Check(asker.Ask("first") == "{\"answer\":\"all\"}" && server.Bodies.Count == 2, "the model is loaded once, before its first question, through the same request as the questions", $"{server.Bodies.Count} requests");
             var stopped = Capture(() => asker.Ask("second"));
-            Program.Check(stopped is PassRefused { Reason: "The answer stopped before the end." } && ledger.Read("routing", out _).Count == 1,
-                "a question cut off stops the pass, says so, and enters no ledger: only the first answer is there", stopped?.Message ?? "no exception");
+            Program.Check(stopped is QuestionNotRecorded && stopped.Message.Contains("The answer stopped before the end.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1,
+                "a question cut off is a question without an answer: said, entered in no ledger (only the first answer is there), and the pass is not stopped", stopped?.Message ?? "no exception");
             var nothing = Capture(() => asker.Ask("third"));
-            Program.Check(nothing is PassRefused { Reason: "The model returned an empty answer. Change the model or its level for this step in Smart defaults." } && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
-                "an empty answer stops the pass too, enters no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
+            Program.Check(nothing is QuestionNotRecorded && nothing.Message.Contains("The model returned an empty answer. Change the model or its level for this step in Smart defaults.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
+                "an empty answer is a question without an answer too: entered in no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
             var loading = new List<string>();
             var first = new Scripted { Respond = _ => Sse("end", Words("ok"), Finished, Done) };
             new PassModel(ProbeOver(first), Server, Chosen, Context) { Heard = loading.Add }.Ask("routing", "q");
@@ -263,14 +263,14 @@ internal static class StreamedAnswerChecks
         string Say(SmartServerSource source, HttpStatusCode status, string body)
         {
             var handler = new Scripted { Respond = _ => new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") } };
-            var refused = Capture(() => new PassModel(ProbeOver(handler), new SmartServer(Url, "k", source), Chosen, Context).Ask("routing", "q")) as PassRefused;
-            return refused?.Reason ?? "(nothing)";
+            var ended = Capture(() => new PassModel(ProbeOver(handler), new SmartServer(Url, "k", source), Chosen, Context).Ask("routing", "q"));
+            return ended is PassRefused refused ? refused.Reason : ended is QuestionNotRecorded ? ended.Message : "(nothing)";
         }
 
         Program.Check(Say(SmartServerSource.ModDefaults, HttpStatusCode.Unauthorized, "{}") == "The AI server did not accept the key. Check it in Mod defaults."
                       && Say(SmartServerSource.Own, HttpStatusCode.Unauthorized, "{}") == "The AI server did not accept the key. Check it in Smart defaults.",
             "the key is said to be set where the pass reads it: Smart defaults when the smart has a server of its own, Mod defaults when it uses that one", Say(SmartServerSource.Own, HttpStatusCode.Unauthorized, "{}"));
-        Program.Check(Say(SmartServerSource.ModDefaults, HttpStatusCode.OK, "{\"hello\":1}") == "The AI server sent something that is not a chat answer. Check the server address in Mod defaults.",
+        Program.Check(Say(SmartServerSource.ModDefaults, HttpStatusCode.OK, "{\"hello\":1}").Contains("The AI server sent something that is not a chat answer. Check the server address in Mod defaults.", StringComparison.Ordinal),
             "a reply that is no chat answer says where the address is set", Say(SmartServerSource.ModDefaults, HttpStatusCode.OK, "{\"hello\":1}"));
     }
 

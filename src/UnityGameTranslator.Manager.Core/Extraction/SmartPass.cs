@@ -142,19 +142,24 @@ public static class SmartPassRunner
             }
             string written = Path.Combine(request.Folder, request.TranslationFile);
             File.WriteAllText(written, result.File.Json);
+            // a pass that went to the end over questions without an answer says so: the file is what was answered, and what is missing is named
+            if (Gaps(phases, request) is { } gaps)
+            {
+                PassJournal.Ended($"pass {pass} went to the end with gaps", gaps);
+                return new SmartPassOutcome(result, gaps, true, answers.Counts(), written);
+            }
+
             return new SmartPassOutcome(result, null, false, answers.Counts(), written);
-        }
-        catch (PhaseIncomplete incomplete)
-        {
-            var phase = PassPhases.Of(incomplete.Phase)!;
-            string kinds = string.Join(", ", phase.Kinds.Select(k => SmartKinds.Of(k)?.Label ?? k));
-            PassJournal.Ended($"pass {pass} stopped at the end of {phase.Label}", $"{incomplete.Unanswered:N0} questions have no answer (a reply that could not be read, or a question that was not asked: each reply is in a ReplyNotRead line above); models: {string.Join(", ", phase.Kinds.Select(k => request.ChoiceOf(k).Choice?.Model ?? "none"))}");
-            return new SmartPassOutcome(null, $"{phase.Label}: {Composition.Amount(incomplete.Unanswered, "question has", "questions have")} no answer yet. What is answered is kept. Ask again, or choose another model for {kinds} in Smart defaults.",
-                true, answers.Counts(), null);
         }
         catch (PhaseReachedStop reached)
         {
             // a phase run alone: its record and its result are written, the file of the whole pass is not
+            if (Gaps(phases, request) is { } gaps)
+            {
+                PassJournal.Ended($"pass {pass} ended {PassPhases.Of(reached.Phase)!.Label} with gaps", gaps);
+                return new SmartPassOutcome(null, gaps, true, answers.Counts(), null);
+            }
+
             return new SmartPassOutcome(null, null, false, answers.Counts(), null, reached.Phase);
         }
         catch (PassRefused ex)
@@ -175,6 +180,15 @@ public static class SmartPassRunner
             Faults.Say("SmartPassRunner.Run", ex, Path.GetFileName(request.GamePath));
             return new SmartPassOutcome(null, ex.Message, false, answers.Counts(), null);
         }
+    }
+
+    /// <summary>What a pass that ended with questions unanswered says: which phases, how many, what is kept, and what to do. Null when every question was answered.</summary>
+    private static string? Gaps(PhaseWriter phases, SmartPassRequest request)
+    {
+        if (phases.Incomplete.Count == 0) return null;
+        var parts = phases.Incomplete.Select(i => $"{PassPhases.Of(i.Phase)!.Label}: {Composition.Amount(i.Unanswered, "question has", "questions have")} no answer").ToList();
+        var kinds = phases.Incomplete.SelectMany(i => PassPhases.Of(i.Phase)!.Kinds).Distinct().Select(k => SmartKinds.Of(k)?.Label ?? k);
+        return $"{string.Join("; ", parts)}. These steps are not done: what was answered is kept. Ask again to answer only those, or choose another model for {string.Join(", ", kinds)} in Smart defaults.";
     }
 
     private static string StageLine(string stage, ColdChainAnswers? answers)

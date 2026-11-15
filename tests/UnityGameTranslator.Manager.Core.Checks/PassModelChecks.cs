@@ -241,9 +241,9 @@ internal static class PassModelChecks
 
             var strict = new Stub { OnlyWithSchema = true, Status = HttpStatusCode.BadRequest, Error = "{\"error\":{\"message\":\"Unsupported parameter: response_format\"}}" };
             var refusing = new PassModel(ProbeOver(strict), server, Chosen(smart), Context).Askers(ledger, 2, null)("holes");
-            var said = Throw<PassRefused>(() => refusing.Ask("a holes question"));
-            Program.Check(said.Reason.Contains("response_format", StringComparison.Ordinal) && Asked(strict).Count == 1 && ledger.Read("holes", out _).Count == 0,
-                "a server that does not take the schema ends the pass with its own words after ONE request, and nothing is recorded for it", said.Reason);
+            var said = Throw<QuestionNotRecorded>(() => refusing.Ask("a holes question"));
+            Program.Check(said.Message.Contains("response_format", StringComparison.Ordinal) && Asked(strict).Count == 1 && ledger.Read("holes", out _).Count == 0,
+                "a server that does not take the schema leaves THAT question without an answer, in its own words, after ONE request, and nothing is recorded for it: the next question is asked", said.Message);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }

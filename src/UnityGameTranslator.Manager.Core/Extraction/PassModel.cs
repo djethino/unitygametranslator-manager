@@ -189,7 +189,12 @@ public sealed class PassModel
             ChatSend guarded = (messages, temperature, maxTokens, seed) =>
             {
                 var answer = chat(messages, temperature, maxTokens, seed);
-                if (answer is null && _probe.LastFailure is { StopsAPass: true } failure) throw Refusal(step, Said(failure), failure);
+                if (answer is null && _probe.LastFailure is { } failure)
+                {
+                    if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
+                    PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure), failure);
+                }
+
                 return answer;
             };
             return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
@@ -205,7 +210,12 @@ public sealed class PassModel
             Calibration.Observe((double)reply.PromptTokens.Value / bytes);
         }
 
-        return reply.Reply ?? throw Refusal(step, Said(reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why")), reply.Failure);
+        if (reply.Reply is { } given) return given;
+        var failure = reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why");
+        if (failure.StopsAPass) throw Refusal(step, Said(failure), failure);
+        // a question without an answer: written to the journal with what the server said, and the next one is asked — nothing of it enters the ledger
+        PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure), failure);
+        throw new QuestionNotRecorded(question, Said(failure));
     }
 
     /// <summary>

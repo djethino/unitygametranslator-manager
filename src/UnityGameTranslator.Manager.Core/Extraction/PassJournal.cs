@@ -25,6 +25,13 @@ public static class PassJournal
         Journal.Event(Topic, $"step={step} action=\"{kind}\" {who} | {facts} | told to the person: \"{reason}\"");
     }
 
+    /// <summary>A question the server could not answer (empty, cut, refused, unreadable): nothing is recorded, the pass goes on to the next one. Every fact the server gave is here.</summary>
+    public static void NoAnswer(string step, string model, string? effort, string reason, AiFailure failure)
+    {
+        string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;
+        Journal.Event("SmartPass.NoAnswer", $"step={step} action=\"{kind}\" model={model} level={effort ?? "recommended"} | {failure.Account} | the question stays unanswered: \"{reason}\"");
+    }
+
     /// <summary>
     /// A reply came and cannot be read as the answer to its question: it is not recorded, the question stays unanswered, and the chain goes on. The reply is kept WHOLE here, with why it
     /// cannot be read — it is the only place a person can see what the model sent.

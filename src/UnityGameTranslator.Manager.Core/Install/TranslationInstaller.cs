@@ -134,23 +134,28 @@ public sealed class TranslationInstaller
             File.WriteAllText(temp, prepared, new UTF8Encoding(false));
             File.Move(temp, target, overwrite: true);
 
-            // ⚠ **The one moment when an ancestor is free and exact.** What was just written IS the
-            // published version, so the two sides provably agree right now — which is the whole
-            // definition of an ancestor.
-            //
-            // Without it the FIRST merge is blind: once both sides have moved, nothing can tell
-            // "I changed this" from "the published version moved", and every disagreement of equal
-            // standing has to be put to the user. The mod writes one on its own downloads
-            // (SaveAncestorFromRemote); taking the same translation from here left the file
-            // without one, so it started life less mergeable than the identical file taken in game.
-            //
-            // ⚠ Additive, and in the mod's own format: a mod that predates any of this reads it if
-            // it looks for one and is unaffected otherwise. Nothing to migrate, and no version of
-            // either program has to move first.
-            //
-            // Never fatal: an ancestor we failed to write costs precision later, not the
-            // translation now.
             var ancestor = Path.Combine(folder, LocalTranslationProbe.AncestorFileName);
+
+            // 🔴 An ancestor says "the two sides agreed on this, and it is the PUBLISHED version". That is true of
+            // exactly one thing: a file taken from the site, which a server hash names. A file with none (Smart's,
+            // an import) never was published: writing it as the ancestor tells the mod every line is common ground,
+            // and the first merge then loses a real disagreement or a deletion (found 2026-11-15, measured on the
+            // plan of starting from a person's translation). No published version, no ancestor — and the one that
+            // stays from another lineage describes an agreement about a file this one is not, so it goes.
+            if (string.IsNullOrWhiteSpace(serverHash))
+            {
+                DropStaleAncestor(ancestor);
+                return new TranslationWriteResult(true, kept, null);
+            }
+
+            // ⚠ **The one moment when an ancestor is free and exact** (a download): what was just written IS the
+            // published version, so the two sides provably agree right now — which is the whole definition of an
+            // ancestor. Without it the FIRST merge is blind: once both sides have moved, nothing can tell "I changed
+            // this" from "the published version moved", and every disagreement of equal standing has to be put to
+            // the user. The mod writes one on its own downloads (SaveAncestorFromRemote).
+            //
+            // ⚠ Additive, and in the mod's own format; never fatal: an ancestor we failed to write costs precision
+            // later, not the translation now.
             try
             {
                 var ancestorTemp = ancestor + ".tmp";
@@ -159,10 +164,8 @@ public sealed class TranslationInstaller
             }
             catch (Exception ancestorFailed) when (Reading.WriteFailed(ancestorFailed))
             {
-                // The translation is in place, which is what was asked for. 🔴 But the ancestor
-                // left there describes the PREVIOUS translation's agreement, and the next merge
-                // would compare against it without knowing (2026-10-07: this was silent). None is
-                // better than a wrong one: dropped, and said.
+                // 🔴 The ancestor left there describes the PREVIOUS translation's agreement, and the next merge would
+                // compare against it without knowing (2026-10-07: this was silent). None is better than a wrong one.
                 Faults.Say("TranslationInstaller ancestor", ancestorFailed, Sanitize.Path(ancestor));
                 DropStaleAncestor(ancestor);
             }

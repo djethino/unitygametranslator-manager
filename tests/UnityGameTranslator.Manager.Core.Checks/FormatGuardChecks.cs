@@ -54,4 +54,31 @@ internal static class FormatGuardChecks
         }
         finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
     }
+
+    /// <summary>🔴 An ancestor is the PUBLISHED version: only a file a server hash names writes one. A Smart file never was published.</summary>
+    public static void Ancestor()
+    {
+        Program.Section("An ancestor is written only for a published version");
+        string game = Path.Combine(Path.GetTempPath(), "ugt-check-ancestor-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(game);
+            var descriptor = new LoaderDescriptor { Id = "bepinex5", UserDataDir = "BepInEx/plugins/UnityGameTranslator" };
+            var installer = new TranslationInstaller(platform: null);
+            var install = new GameInstall { Name = "ancestor", Path = game };
+            string folder = Path.Combine(game, "BepInEx", "plugins", "UnityGameTranslator");
+            string ancestor = Path.Combine(folder, LocalTranslationProbe.AncestorFileName);
+            const string V1 = "{\"_uuid\":\"u\",\"Hello\":{\"v\":\"Bonjour\",\"t\":\"A\"}}";
+
+            var published = installer.Install(install, descriptor, V1, serverHash: new string('a', 64));
+            Program.Check(published.Written && File.Exists(ancestor) && File.ReadAllText(ancestor) == V1, "a download (a server hash names it) keeps its ancestor: what was written IS the published version", published.Failure ?? "");
+
+            var smart = installer.Install(install, descriptor, V1.Replace("\"u\"", "\"other\""), serverHash: null, installedFrom: "UGT Manager (Smart)");
+            Program.Check(smart.Written && !File.Exists(ancestor), "a Smart file, never published, leaves no ancestor, and the one of the other lineage is removed", smart.Failure ?? "");
+
+            var again = installer.Install(install, descriptor, V1, serverHash: null);
+            Program.Check(again.Written && !File.Exists(ancestor), "and none is created where there was none", again.Failure ?? "");
+        }
+        finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
+    }
 }

@@ -44,13 +44,11 @@ public static class SmartCard
     public static string SilentLine(ProgressSnapshot snap) =>
         snap.SilentFor is { } quiet && quiet >= TimeSpan.FromSeconds(1) ? $"Nothing received for {PassProgress.Duration(quiet)}" : "";
 
-    /// <summary>How far the pass is through its steps, 0 to 1: the steps before the one in hand, and the share of it that is done. A place in the chain, not a time (the steps are not equal).</summary>
-    public static double StepsFraction(ProgressSnapshot snap, int steps)
-    {
-        int at = snap.Phase is null ? 0 : Math.Max(0, PassPhases.IndexOf(snap.Phase));
-        double inStep = snap.Total is { } total && total > 0 ? Math.Min(1.0, (double)snap.Done / total) : 0;
-        return Math.Min(1.0, (at + inStep) / steps);
-    }
+    /// <summary>
+    /// How far the step in hand is, 0 to 1, or null when it cannot say (the bar then only moves). The ONE bar of the card, the head's and the step's alike: a bar is read with the number beside it, and that number is
+    /// <see cref="CountLine"/> (the first version of the head drew the five steps under the count of one, and 53 % of a step read as the place in the chain).
+    /// </summary>
+    public static double? StepFraction(ProgressSnapshot snap) => snap.Total is { } total && total > 0 ? Math.Min(1.0, (double)snap.Done / total) : null;
 
     /// <summary>
     /// Where the PASS puts a step's fold, or null when it has no say (the person's own choice stands). While a pass runs only the step in hand is open, the finished ones say what they are on their own line;

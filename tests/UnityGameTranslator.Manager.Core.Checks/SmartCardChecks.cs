@@ -46,9 +46,9 @@ internal static class SmartCardChecks
             "the head says how far the step is, and that the question in hand has said nothing for 12 s", SmartCard.CountLine(snap) + " / " + SmartCard.SilentLine(snap));
         Program.Check(SmartCard.CountLine(snap with { Total = null, Done = 12, Unit = "question" }) == "12 questions so far" && SmartCard.SilentLine(snap with { SilentFor = TimeSpan.FromMilliseconds(300) }) == "" && SmartCard.SilentLine(snap with { SilentFor = null }) == "",
             "a step that cannot say its total says how many so far; a question that spoke a moment ago says no silence", "");
-        double third = SmartCard.StepsFraction(snap, 5);
-        Program.Check(Math.Abs(third - (2 + 22.0 / 104) / 5) < 1e-9 && SmartCard.StepsFraction(snap with { Phase = null, Total = null }, 5) == 0 && SmartCard.StepsFraction(snap with { Phase = "translation", Done = 104 }, 5) == 1.0,
-            "the bar is a place in the five steps: the ones before, and the share of the one in hand", third.ToString("0.000"));
+        double? bar = SmartCard.StepFraction(snap);
+        Program.Check(bar is { } shown && Math.Abs(shown - 22.0 / 104) < 1e-9 && SmartCard.StepFraction(snap with { Total = null }) is null && SmartCard.StepFraction(snap with { Done = 200 }) == 1.0,
+            "the bar says what the number beside it says (22 of 104), head and step alike; a step that cannot say its total has a bar that only moves", bar?.ToString("0.000") ?? "(none)");
 
         // the folds while a pass runs: the step in hand open, every other folded, whatever was opened before; outside a pass the pass only opens what it puts the person at
         Program.Check(SmartCard.FoldSetByPass(true, true, true) == true && SmartCard.FoldSetByPass(true, false, true) == false && SmartCard.FoldSetByPass(true, false, false) == false,

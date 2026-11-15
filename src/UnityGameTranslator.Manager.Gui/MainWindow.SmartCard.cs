@@ -111,14 +111,15 @@ public partial class MainWindow
         if (run is { Running: true })
         {
             var headCount = new TextBlock { FontSize = 12, Foreground = Brush("TextPrimary") };
-            var headBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6 };
+            var headBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsIndeterminate = true };
             var headSilent = new TextBlock { FontSize = 12, Foreground = Brush("StatusWarning") };
             var live = new StackPanel { Spacing = 4, IsVisible = false, Children = { headCount, headBar, headSilent } };
             void ShowHead(ProgressSnapshot snap)
             {
                 live.IsVisible = snap.Phase is not null;
                 headCount.Text = SmartCard.CountLine(snap);
-                headBar.Value = SmartCard.StepsFraction(snap, PassPhases.All.Count);
+                headBar.IsIndeterminate = SmartCard.StepFraction(snap) is null;
+                headBar.Value = SmartCard.StepFraction(snap) ?? 0;
                 headSilent.Text = SmartCard.SilentLine(snap);
                 headSilent.IsVisible = headSilent.Text.Length > 0;
             }
@@ -290,11 +291,8 @@ public partial class MainWindow
             string kind = snap.Stage is null ? "" : SmartKinds.Of(PassSteps.Of(snap.Stage)?.Kind ?? snap.Stage)?.Label ?? snap.Stage;
             run.ShowHead?.Invoke(snap);
             task.Text = "Current task: " + (kind.Length == 0 ? "starting" : kind) + (snap.Task is { } doing ? " — " + doing : "");
-            bar.IsIndeterminate = snap.Total is null;
-            if (snap.Total is { } total && total > 0)
-            {
-                bar.Value = Math.Min(1.0, (double)snap.Done / total);
-            }
+            bar.IsIndeterminate = SmartCard.StepFraction(snap) is null;
+            bar.Value = SmartCard.StepFraction(snap) ?? 0;
 
             count.Text = SmartCard.CountLine(snap);
 

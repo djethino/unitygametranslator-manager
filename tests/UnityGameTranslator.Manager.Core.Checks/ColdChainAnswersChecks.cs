@@ -56,8 +56,8 @@ internal static class ColdChainAnswersChecks
                           && !AskedRoutes.IsDraw("a question", out _, out _), "a draw is told from the question it numbers, and a plain question is no draw", "");
 
             // a question nobody can answer is counted and leaves the line without a translation; a stop is not swallowed
-            var running = new List<string>();
-            var guard = new PassGuard(() => running, 1, long.MaxValue, () => 0);
+            var person = new CancellationTokenSource();
+            var guard = new PassGuard(person.Token);
             int asked = 0;
             var stopping = ColdChainAnswers.Asked(step => new PassAsker(new QuestionLedger(folder), step, "m", "none", "r", 1, guard, q =>
             {
@@ -67,9 +67,8 @@ internal static class ColdChainAnswersChecks
             }));
             Program.Check(stopping.Translation("Hello") == "T:Hello" && stopping.Translation("unknown") is null && stopping.Unanswered("translation") == 1,
                 "a question nobody can answer is counted, and the text has no translation yet", stopping.Unanswered("translation").ToString());
-            running.Add("E:\\Games\\SomeGame");
-            Program.Check(Throws<PassStopped>(() => stopping.Translation("Another")) && stopping.Unanswered("translation") == 1, "a game that starts stops the pass: it is neither an answer nor a miss", "");
-            running.Clear();
+            person.Cancel();
+            Program.Check(Throws<OperationCanceledException>(() => stopping.Translation("Another")) && stopping.Unanswered("translation") == 1, "the person's stop ends the pass: it is neither an answer nor a miss", "");
             Program.Check(stopping.Translation("Hello") == "T:Hello" && asked == 2, "what was answered is not asked again, whatever happened to the others", asked.ToString());
             var counts = stopping.Counts().Single(c => c.Step == "translation");
             Program.Check(counts.Asked == 1 && counts.Reused == 1 && counts.Unanswered == 1, "the count of a step says asked, already answered and unanswerable", $"{counts.Asked} {counts.Reused} {counts.Unanswered}");

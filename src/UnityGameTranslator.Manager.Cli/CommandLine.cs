@@ -1076,7 +1076,7 @@ public static class CommandLine
         if (through is not null && PassPhases.Of(through) is null) { Console.WriteLine($"No such phase: {through}."); return 1; }
 
         string? data = SmartPassPlan.DataFolder(game.Path);
-        var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, RunningGames.Sweep(games).Paths, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(), server, choiceOf, from, into);
+        var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(), server, choiceOf, from, into);
         var refusals = SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList());
         if (refusals.Count > 0)
         {
@@ -1090,7 +1090,7 @@ public static class CommandLine
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
         var progress = new PassProgress();
         string last = "";
-        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, () => RunningGames.Sweep(games).Paths, Through: through, Progress: progress);
+        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress);
         var outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
         {
             if (line == last) return;

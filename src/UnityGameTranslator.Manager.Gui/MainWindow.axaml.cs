@@ -1948,10 +1948,7 @@ public partial class MainWindow : Window
         // had appeared.
         if (_selected is not null && (sweep.IsRunning(_selected) != was.IsRunning(_selected) || launchChanged))
             await ShowSelectedAsync();
-        // 🔴 The Smart page answers to EVERY game that runs, not only the one it shows (a pass does not start while any game plays: it takes the machine's memory and its graphics card). Its
-        // Start is greyed with the name of the game that runs: when that game closes the page is drawn again, in place, or Start stays greyed for a reason that is gone.
-        else if (_shownReport is { } smartShown && _gameTab == GameTab.Smart)
-            RedrawSmart(smartShown);
+
 
         // A window open over the card greys its own write verbs the same way (see BackupsWindow).
         if (_openBackups is { } open) open.Window.SetRunning(sweep.IsRunning(open.Game));

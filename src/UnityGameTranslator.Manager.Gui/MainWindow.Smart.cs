@@ -473,7 +473,7 @@ public partial class MainWindow
             _smartEstimates[path] = estimate = data is null ? 0 : PassEstimate.Peak(data);
         }
 
-        return new SmartPassInputs(report.Game.Runtime, path, _running.Paths, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(),
+        return new SmartPassInputs(report.Game.Runtime, path, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryLeft(),
             SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind),
             Languages.NameOf(SmartLanguagesOf(report, held).From), Languages.NameOf(SmartLanguagesOf(report, held).Into));
     }
@@ -590,7 +590,7 @@ public partial class MainWindow
         RedrawSmart(report);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, SmartGameState.Folder(_platform, path), _smartProbe,
-            inputs.Server, inputs.ChoiceOf, () => _running.Paths, Through: through, Progress: run.Pass);
+            inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass);
         run.Pass.Changed = snap =>
         {
             run.Snap = snap;

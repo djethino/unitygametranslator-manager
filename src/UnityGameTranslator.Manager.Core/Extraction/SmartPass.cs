@@ -12,7 +12,7 @@ public enum SmartWayOut { None, OpenSmartDefaults, OpenModDefaults }
 public sealed record SmartRefusal(string Text, SmartWayOut WayOut);
 
 /// <summary>What a pass is about to be asked to do: the game, what the machine has, what is chosen.</summary>
-public sealed record SmartPassInputs(UnityRuntime Runtime, string GamePath, IReadOnlyCollection<string> RunningGames, long Estimate, long FreeMemory,
+public sealed record SmartPassInputs(UnityRuntime Runtime, string GamePath, long Estimate, long FreeMemory,
                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, string? From, string? Into);
 
 /// <summary>
@@ -52,8 +52,6 @@ public static class SmartPassPlan
         var refusals = new List<SmartRefusal>();
         if (WhyUnreadable(i.Runtime, i.GamePath) is { } unreadable) return new[] { new SmartRefusal(unreadable, SmartWayOut.None) };
 
-        if (new PassGuard(() => i.RunningGames, i.Estimate, i.FreeMemory, () => 0).WhyNotNow() is { } machine) refusals.Add(new SmartRefusal(machine, SmartWayOut.None));
-
         if (Spaces.IsBlank(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
         else if (Spaces.IsBlank(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
         else if (Names.Equals(i.From, i.Into)) refusals.Add(new SmartRefusal("The game's language and the translation's are the same.", SmartWayOut.None));
@@ -69,9 +67,8 @@ public static class SmartPassPlan
 
 /// <summary>What a pass is run on.</summary>
 /// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
-/// <param name="RunningGames">The folders of the games running right now, asked again at each question.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
-                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, Func<IReadOnlyCollection<string>> RunningGames, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null);
+                                      SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
@@ -121,17 +118,11 @@ public static class SmartPassRunner
 
         ColdChainAnswers? answers = null;
         string where = "";
-        var guard = new PassGuard(request.RunningGames, PassEstimate.Peak(dataFolder), GameInventory.MemoryLeft(), stop: stop,
+        var guard = new PassGuard(stop: stop,
             seen: stage => { where = stage; progress?.Invoke(StageLine(stage, answers)); });
         // what the wait for a model is, as it goes: said beside where the pass is
         model.Progress = request.Progress;
         model.Heard = text => progress?.Invoke(StageLine(where, answers) + " · " + text);
-        if (guard.WhyNotNow() is { } why)
-        {
-            PassJournal.Ended($"pass {pass} did not start", why);
-            return new SmartPassOutcome(null, why, false, none, null);
-        }
-
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
         var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
@@ -165,11 +156,6 @@ public static class SmartPassRunner
         {
             // a phase run alone: its record and its result are written, the file of the whole pass is not
             return new SmartPassOutcome(null, null, false, answers.Counts(), null, reached.Phase);
-        }
-        catch (PassStopped ex)
-        {
-            PassJournal.Ended($"pass {pass} stopped by its guard during {ex.Stage}", ex.Reason);
-            return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
         catch (PassRefused ex)
         {

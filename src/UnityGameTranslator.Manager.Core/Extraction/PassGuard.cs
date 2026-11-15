@@ -2,91 +2,34 @@ using System.Diagnostics;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
 
-/// <summary>A pass stopped by its guard, and why: a named outcome, never a failure nobody explains.</summary>
-public sealed class PassStopped : Exception
-{
-    public PassStopped(string stage, string reason) : base($"The pass stopped during {stage}: {reason}") { Stage = stage; Reason = reason; }
-
-    public string Stage { get; }
-    public string Reason { get; }
-}
-
 /// <summary>
-/// WHAT A HEAVY PASS OWES THE MACHINE IT RUNS ON — a pass reads a whole game and may hold gigabytes: it does not start while a game is
-/// running (the person is playing, the machine is theirs), it does not start when the memory free cannot hold what it announces, it
-/// stops when a game starts, it works at low priority, and it says so when it goes well past what it announced.
+/// WHERE A PASS LOOKS BEFORE EACH PIECE OF WORK: the person's stop, and the stage it tells the screen. Checked where the work is, never by waiting: the chain calls <see cref="Check"/> between its
+/// steps, from the reading of the files (its own progress) and before each question it asks (<see cref="PassAsker"/>), so a stop comes at the end of the unit in hand; what was answered is in the
+/// ledger and a new pass picks up where this one was.
 ///
-/// Checked where the work is, never by waiting: the chain calls <see cref="Check"/> between its steps, from the reading of the files
-/// (its own progress) and before each question it asks (<see cref="PassAsker"/>), so a stop comes at the end of the unit in hand,
-/// not at the next tick of a clock; what was answered is in the ledger and a new pass picks up where this one was. A refusal gives its
-/// reason and what reopens the button: the game closed, the memory freed (an event, never a delay to wait out).
-///
-/// 🔴 Written after a measure run while a game was open: a rule kept in a message is a rule forgotten at the next heavy run.
-/// What counts as « a game is running » is not decided here: it is given (the Manager's own sweep of the games it knows,
-/// <see cref="Detection.RunningGames"/>). What the pass will take is not a number set by hand: <see cref="PassEstimate"/>.
+/// 🔴 It used to refuse a start while a game ran or the memory free was under an estimate, to stop a pass when a game started and when it held twice its estimate. None of it was in the prototype
+/// that measured the chain for a month, and nobody asked for it for the pass (2026-11-15): the pass works at low priority (<see cref="Lowered"/>) and says what it takes (<see cref="PassEstimate"/>),
+/// and that is all.
 /// </summary>
 public sealed class PassGuard
 {
-    /// <summary>
-    /// How far past its announcement a pass may go before it is stopped: twice. The estimate takes the top of eight measured games
-    /// (<see cref="PassEstimate"/>), so a pass past twice its estimate is not a heavy game, it is a defect of the estimate or of the reading —
-    /// said as one, not stopped as a routine.
-    /// </summary>
-    public const double Overrun = 2.0;
-
-    private readonly Func<IReadOnlyCollection<string>> _runningGames;
-    private readonly long _freeMemory;
-    private readonly Func<long> _held;
     private readonly CancellationToken _stop;
     private readonly Action<string>? _seen;
 
-    /// <param name="runningGames">The folders of the games running right now.</param>
-    /// <param name="estimate">What the pass announces it will take (<see cref="PassEstimate.Peak"/>).</param>
-    /// <param name="freeMemory">What the machine has free now (<see cref="GameFiles.GameInventory.MemoryLeft"/>).</param>
-    /// <param name="held">What the pass holds now; the process's working set when none is given.</param>
     /// <param name="stop">The person's stop: a pass is stopped at its next question, never in the middle of one.</param>
     /// <param name="seen">Told the stage each time the guard looks (before each question and each step): how a screen shows where the pass is.</param>
-    public PassGuard(Func<IReadOnlyCollection<string>> runningGames, long estimate, long freeMemory, Func<long>? held = null, CancellationToken stop = default, Action<string>? seen = null)
+    public PassGuard(CancellationToken stop = default, Action<string>? seen = null)
     {
         _stop = stop;
         _seen = seen;
-        _runningGames = runningGames;
-        Estimate = estimate;
-        _freeMemory = freeMemory;
-        _held = held ?? (() => { using var me = Process.GetCurrentProcess(); return me.WorkingSet64; });
     }
 
-    /// <summary>What the pass announced it would take, in bytes.</summary>
-    public long Estimate { get; }
-
-    /// <summary>
-    /// Why a pass may not start now, or null: a game is running, or the memory free is less than the pass announces. Said BEFORE the
-    /// click, where the control is greyed, with what reopens it.
-    /// </summary>
-    public string? WhyNotNow()
-    {
-        var running = _runningGames();
-        if (running.Count > 0)
-            return $"A game is running ({string.Join(", ", running.Select(Path.GetFileName))}). Close it first: reading a game takes the machine's memory.";
-        if (Estimate > _freeMemory)
-            return $"Reading this game takes about {Estimate / 1048576:N0} MB and {_freeMemory / 1048576:N0} MB are free. Close other programs, then try again.";
-        return null;
-    }
-
-    /// <summary>
-    /// Stops the pass, saying why, when a game is running or the pass holds more than <see cref="Overrun"/> times what it announced.
-    /// </summary>
-    /// <exception cref="PassStopped">The reason is in the exception.</exception>
+    /// <summary>Looks before a piece of work: stops the pass when the person asked to, and tells the stage.</summary>
+    /// <exception cref="OperationCanceledException">The person's stop.</exception>
     public void Check(string stage)
     {
         _stop.ThrowIfCancellationRequested();
         _seen?.Invoke(stage);
-        var running = _runningGames();
-        if (running.Count > 0)
-            throw new PassStopped(stage, $"a game started ({string.Join(", ", running.Select(Path.GetFileName))}). What was answered is kept: a new pass takes up where this one stopped.");
-        long held = _held();
-        if (held > Estimate * Overrun)
-            throw new PassStopped(stage, $"it holds {held / 1048576:N0} MB, more than {Overrun:0} times the {Estimate / 1048576:N0} MB announced: the estimate is wrong for this game, and that is a defect to report.");
     }
 
     /// <summary>

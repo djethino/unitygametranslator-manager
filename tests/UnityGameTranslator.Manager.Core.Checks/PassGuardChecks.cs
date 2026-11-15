@@ -3,46 +3,24 @@ using UnityGameTranslator.Manager.Core.Extraction;
 
 namespace UnityGameTranslator.Manager.Core.Checks;
 
-/// <summary>What a heavy pass owes the machine: no start while a game runs or the memory cannot hold it, a stop when a game starts, a stop far over what it announced, a lowered priority; and what a stopped pass loses (nothing).</summary>
+/// <summary>What a pass does before each piece of work (the person's stop, the stage it tells) and the priority it works at; and what a pass announces of the memory it takes.</summary>
 internal static class PassGuardChecks
 {
     public static void Owing()
     {
-        Program.Section("Pass guard: what a heavy pass owes the machine");
+        Program.Section("Pass guard: the stop, the stage, the low priority");
 
-        var running = new List<string>();
-        long held = 100L << 20;
-        long estimate = 1L << 30, free = 4L << 30;
-        var guard = new PassGuard(() => running, estimate, free, () => held);
+        // 🔴 No game running, no memory and no estimate stops a pass or keeps it from starting (none of it was in the prototype, nobody asked for it): the guard knows the person's stop and the stage
+        var seen = new List<string>();
+        using var stop = new CancellationTokenSource();
+        var guard = new PassGuard(stop.Token, seen.Add);
+        guard.Check("reading the files");
+        Program.Check(seen.SequenceEqual(new[] { "reading the files" }), "each look tells the stage, so a screen can show where the pass is", string.Join(",", seen));
 
-        Program.Check(guard.WhyNotNow() is null, "with no game running and memory enough a pass may start", guard.WhyNotNow() ?? "");
-        guard.Check("a step");
-
-        var tight = new PassGuard(() => running, estimate, estimate - 1, () => held);
-        Program.Check(tight.WhyNotNow() is string few && few.Contains("MB are free") && few.Contains("Close other programs"), "a game that needs more than the memory free is refused before the click, with the reason and what reopens it", tight.WhyNotNow() ?? "");
-
-        running.Add(Path.Combine("E:", "Games", "SomeGame"));
-        Program.Check(guard.WhyNotNow() is string why && why.Contains("SomeGame") && why.Contains("Close it first"), "a game running says which, and what to do, before the click", guard.WhyNotNow() ?? "");
-        PassStopped? stopped = null;
-        try { guard.Check("reading the files"); } catch (PassStopped ex) { stopped = ex; }
-        Program.Check(stopped is { Stage: "reading the files" } && stopped.Reason.Contains("SomeGame") && stopped.Reason.Contains("takes up where"), "a game that starts stops the pass at its next piece of work, says where, and that what was answered is kept", stopped?.Message ?? "no stop");
-        running.Clear();
-
-        held = estimate * 19 / 10;   // nearly twice what was announced: a heavy game, not a defect
-        guard.Check("a heavy but announced step");
-        held = estimate * 3;   // three times: a defect
-        stopped = null;
-        try { guard.Check("the keys"); } catch (PassStopped ex) { stopped = ex; }
-        Program.Check(stopped is { Stage: "the keys" } && stopped.Reason.Contains("defect"), "a pass far over what it announced is stopped as a defect of the estimate, not as a routine", stopped?.Message ?? "no stop");
-
-        // the chain stops at its first step when the guard says no — before it reads the record or the game
-        running.Add(Path.Combine("E:", "Games", "SomeGame"));
-        held = 0;
-        bool refused = false;
-        try { ColdChain.Run(new ColdChainInput("nowhere", new PrototypeRecord("nowhere"), "G", null, "English", "French", "u", 32768, guard)); }
-        catch (PassStopped) { refused = true; }
-        Program.Check(refused, "the chain does not start while a game runs", "");
-        running.Clear();
+        stop.Cancel();
+        bool stopped = false;
+        try { guard.Check("a question"); } catch (OperationCanceledException) { stopped = true; }
+        Program.Check(stopped && seen.Count == 1, "the person's stop ends the pass at the next piece of work, and the stage is not told for the work that does not happen", seen.Count.ToString());
 
         var before = Process.GetCurrentProcess().PriorityClass;
         using (PassGuard.Lowered(out var why2))

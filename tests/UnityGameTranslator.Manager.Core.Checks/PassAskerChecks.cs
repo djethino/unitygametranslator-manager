@@ -17,21 +17,20 @@ internal static class PassAskerChecks
             string rule = QuestionLedger.RuleOf("Say whether the text is in the language.");
             var questions = Enumerable.Range(0, 10).Select(i => "Is this text " + i + "?\nIt says: " + (char)('a' + i)).ToList();
             var calls = new List<string>();
-            var running = new List<string>();
-            string Model(string q) { calls.Add(q); if (calls.Count == 4) running.Add(Path.Combine("E:", "Games", "SomeGame")); return "answer to " + q.Split('\n')[0]; }
-            var guard = new PassGuard(() => running, 1L << 30, 4L << 30, () => 0);
+            var person = new CancellationTokenSource();
+            string Model(string q) { calls.Add(q); if (calls.Count == 4) person.Cancel(); return "answer to " + q.Split('\n')[0]; }
+            var guard = new PassGuard(person.Token);
 
-            // the first pass: a game starts while it asks its fourth question; the fifth is not asked
+            // the first pass: the person stops it while it asks its fourth question; the fifth is not asked
             var ledger = new QuestionLedger(interrupted);
             var first = new PassAsker(ledger, "routing", "m", "low", rule, 1, guard, Model);
-            PassStopped? stopped = null;
-            try { foreach (var q in questions) first.Ask(q); } catch (PassStopped ex) { stopped = ex; }
-            Program.Check(stopped is { Stage: "routing" } && first.Asked == 4 && calls.Count == 4, "a game that starts stops the pass at the end of the question in hand: four asked, the fifth not", $"asked {first.Asked}");
+            bool stopped = false;
+            try { foreach (var q in questions) first.Ask(q); } catch (OperationCanceledException) { stopped = true; }
+            Program.Check(stopped && first.Asked == 4 && calls.Count == 4, "the person's stop ends the pass at the end of the question in hand: four asked, the fifth not", $"asked {first.Asked}");
             Program.Check(ledger.Read("routing", out _).Count == 4, "and what was answered is already in the record", "");
 
-            // the game is closed, the pass is taken up again with the same number
-            running.Clear();
-            var second = new PassAsker(new QuestionLedger(interrupted), "routing", "m", "low", rule, 1, guard, Model);
+            // the pass is taken up again with the same number
+            var second = new PassAsker(new QuestionLedger(interrupted), "routing", "m", "low", rule, 1, new PassGuard(), Model);
             foreach (var q in questions) second.Ask(q);
             Program.Check(second.Reused == 4 && second.Asked == 6 && calls.Count == 10 && calls.Distinct().Count() == 10,
                 "taken up again, it asks the six questions left and none of the four answered: ten questions, ten calls, none twice", $"reused {second.Reused}, asked {second.Asked}, calls {calls.Count}");

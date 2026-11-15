@@ -658,9 +658,14 @@ public sealed class AiServerProbe
         // all on its reasoning and wrote nothing (`finish_reason: length`, an empty content). The grammar ends the object; the person can Stop; the server's own limit is the only one.
         int? maxTokens = schema is null ? Math.Max(200, (userContent ?? systemPrompt).Length * 2) : null;
 
-        return await SendAsync(baseUrl, model, messages, 0.0, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard)
+        // The temperature of a question with a schema is the prototype's (`Ai.cs:90`, 0.2, the one every recorded answer was measured at); a line to translate keeps the mod's and the Model test's 0.
+        double temperature = schema is null ? 0.0 : StructuredTemperature;
+        return await SendAsync(baseUrl, model, messages, temperature, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard)
             .ConfigureAwait(false);
     }
+
+    /// <summary>The temperature the prototype asked every question of the smart chain at (`prototypes/recipe-probe/Ai.cs:90`).</summary>
+    public const double StructuredTemperature = 0.2;
 
     /// <summary>What a structured question came back with: the reply, or why there is none.</summary>
     /// <param name="Reply">The model's reply, as it came (a JSON text when the server honoured the schema).</param>
@@ -1220,7 +1225,9 @@ public sealed class AiServerProbe
     {
         try
         {
-            var json = await _http.GetStringAsync(OllamaRoot(baseUrl) + "/api/ps", ct)
+            // no time limit (the prototype's Ollama calls had ten minutes): the person stops what they do not want to wait for
+            using var client = _chatClients();
+            var json = await client.GetStringAsync(OllamaRoot(baseUrl) + "/api/ps", ct)
                                   .ConfigureAwait(false);
 
             using var document = JsonDocument.Parse(json);
@@ -1273,7 +1280,9 @@ public sealed class AiServerProbe
             var payload = JsonSerializer.Serialize(new { model, keep_alive = 0 });
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-            await _http.PostAsync(OllamaRoot(baseUrl) + "/api/generate", content, ct)
+            // unloading a large model takes the time it takes: no limit but the person's Stop
+            using var client = _chatClients();
+            await client.PostAsync(OllamaRoot(baseUrl) + "/api/generate", content, ct)
                        .ConfigureAwait(false);
         }
         catch (Exception ex) when (Reading.RequestFailed(ex, ct))

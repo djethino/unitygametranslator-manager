@@ -101,6 +101,16 @@ internal static class StoppedPassJournalChecks
         Program.Check(thinking.Bodies.Skip(1).All(b => !b.Contains("max_tokens", StringComparison.Ordinal) && !b.Contains("max_completion_tokens", StringComparison.Ordinal)),
             "a question with a schema is sent with no cap on its answer: the prototype never capped one, and a cap taken from the length of the QUESTION starved a model that reasons", string.Join(" | ", thinking.Bodies.Select(b => b.Length > 120 ? b[..120] : b)));
 
+        Program.Check(thinking.Bodies.Skip(1).All(b => b.Contains("\"temperature\":0.2", StringComparison.Ordinal)),
+            "and at the prototype's temperature (0.2), the one every recorded answer was measured at", string.Join(" | ", thinking.Bodies.Skip(1).Select(b => b.Length > 160 ? b[^160..] : b)));
+
+        // the translation of a line keeps the request of the mod: a cap taken from the line, temperature 0
+        var translating = new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"Bonjour\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") };
+        Capture(() => new PassModel(ProbeOver(translating), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context).Ask("translation", "Hello"));
+        var asked = translating.Bodies.Skip(1).FirstOrDefault() ?? "";
+        Program.Check(asked.Contains("\"max_tokens\":200", StringComparison.Ordinal) && asked.Contains("\"temperature\":0", StringComparison.Ordinal) && !asked.Contains("\"temperature\":0.", StringComparison.Ordinal),
+            "the translation of a line is asked as the mod asks it: the budget of the mod's formula (here 200) and temperature 0", asked.Length > 200 ? asked[^200..] : asked);
+
         // 3. an empty reply carries the reason the model gave for stopping
         before = Text().Length;
         var empty = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") }),

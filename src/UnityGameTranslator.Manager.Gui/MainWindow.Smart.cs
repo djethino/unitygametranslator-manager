@@ -393,7 +393,9 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 10 };
         string? fileLine = state.LastReading?.Lines.FirstOrDefault(l => l.StartsWith("file:", StringComparison.Ordinal));
         panel.Children.Add(Note(fileLine is null ? "A translation file is ready." : "A translation file is ready (" + fileLine.Substring("file: ".Length) + ")."));
-        panel.Children.Add(Note("It starts a translation line of its own: it is not linked to a published one."));
+        // what Apply will do, by the way this pass was started: said before the click (the pass's own file is not what is posed when the game already has a translation)
+        var startedAs = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStarts.Recorded(folder);
+        panel.Children.Add(Note(SmartStarts.WhatApplyDoes(startedAs, HeldTranslation(report) is not null)));
 
         var descriptor = InstalledDescriptor(report);
         var standing = ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl);
@@ -404,17 +406,20 @@ public partial class MainWindow
         var recorded = SmartStarts.Recorded(folder);
         var chosenStart = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(report.Game.Path);
         string? otherStart = recorded == chosenStart ? null : $"This pass was started as \"{SmartStarts.Label(recorded)}\". \"{SmartStarts.Label(chosenStart)}\" needs another pass.";
-        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null;
+        // 🔴 nothing waits when the game's file already holds this pass: Apply is grey, has no number, and the fact is said (a second click would only write the same lines again)
+        bool waits = SmartApplyWaits(report, file, recorded);
+        bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null && waits;
 
-        var apply = ScopeMark.Marked(EditSide.Local, "Apply (1)", ready);
+        var apply = ScopeMark.Marked(EditSide.Local, waits ? "Apply (1)" : "Apply", ready);
         apply.Classes.Add("primary");
         ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
             : running ? GameWrites.RunningRefusal
-            : tooNew ?? otherStart ?? standing.Reason ?? "Puts this translation in this game. What is there now is backed up first.");
+            : tooNew ?? otherStart ?? standing.Reason ?? (waits ? "Puts this translation in this game. What is there now is backed up first." : "This game's translation already holds this pass."));
         apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
         panel.Children.Add(apply);
         if (tooNew is not null && report.InstalledPluginVersion is not null) panel.Children.Add(Note(tooNew, Tone.Warning));
         if (otherStart is not null) panel.Children.Add(Note(otherStart, Tone.Warning));
+        else if (!waits && report.InstalledPluginVersion is not null) panel.Children.Add(Note("This game's translation already holds this pass.", Tone.Success));
 
         var export = new Button { Content = "Export...", HorizontalAlignment = HorizontalAlignment.Left };
         export.Click += async (_, _) =>
@@ -431,6 +436,22 @@ public partial class MainWindow
         };
         panel.Children.Add(export);
         return panel;
+    }
+
+    private readonly Dictionary<string, (long Mine, long Pass, SmartStart Start, bool Waits)> _applyWaits = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether applying this pass the way it was started would change the game's file. Remembered against the two files' stamps: the card is redrawn at every gesture, and a file of a big game is not read for each.</summary>
+    private bool SmartApplyWaits(GameReport report, string passFile, SmartStart start)
+    {
+        string? mineFile = report.LocalTranslation?.Path;
+        bool hasMine = mineFile is not null && File.Exists(mineFile);
+        long Stamp(string f) => File.GetLastWriteTimeUtc(f).Ticks ^ new FileInfo(f).Length;
+        if (!hasMine) return true;
+        long mine = Stamp(mineFile!), pass = Stamp(passFile);
+        if (_applyWaits.TryGetValue(report.Game.Path, out var known) && known.Mine == mine && known.Pass == pass && known.Start == start) return known.Waits;
+        bool waits = SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start);
+        _applyWaits[report.Game.Path] = (mine, pass, start, waits);
+        return waits;
     }
 
     private async Task ApplySmartFileAsync(GameReport report, string file)
@@ -459,9 +480,9 @@ public partial class MainWindow
 
             // what will be written, said as counts before anything is: the file's and the pass's, never a sentence made up
             if (start == SmartStart.FromTranslation)
-                body.Children.Add(new TextBlock { Text = completed.Announcement + ". The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+                body.Children.Add(new TextBlock { Text = completed.Announcement + ". A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
             else
-                body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " The current file is backed up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+                body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!) + " A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
         }
         else if (hasLines)
         {
@@ -475,12 +496,12 @@ public partial class MainWindow
         var disagreements = (SmartGameState.Read(folder).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
         if (hasLines && start == SmartStart.FromTranslation && disagreements.Count > 0)
         {
-            body.Children.Add(new TextBlock { Text = "Your own lines write these terms in more than one way. They are kept as they are.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
+            body.Children.Add(new TextBlock { Text = "The validated lines of this translation write these terms in more than one way. They are kept as they are.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
             foreach (var line in disagreements) body.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
         }
 
-        if (start != SmartStart.FromTranslation || !hasLines)
-            body.Children.Add(new TextBlock { Text = "This translation starts a line of its own: it is not linked to a published one.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
+        if (!hasLines)
+            body.Children.Add(new TextBlock { Text = "It is not linked to a published translation.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary"), FontSize = 12 });
 
         var configured = LocalTranslationProbe.ReadTargetLanguage(report.Game.Path, descriptor);
         if (!string.IsNullOrWhiteSpace(configured) && SmartLanguagesOf(report).Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))

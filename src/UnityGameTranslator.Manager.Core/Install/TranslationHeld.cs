@@ -103,6 +103,13 @@ public static class SmartStarts
         _ => "Start from zero: everything",
     };
 
+    /// <summary>What `Apply` will do with the file of the pass, said before it is clicked: by the way the pass was started, and by whether the game has a translation at all.</summary>
+    public static string WhatApplyDoes(SmartStart start, bool gameHasLines) =>
+        !gameHasLines ? "Apply puts this translation in the game. It is not linked to a published translation."
+        : start == SmartStart.FromTranslation ? "Apply completes this game's translation with it. Its validated lines are not changed."
+        : start == SmartStart.ZeroLinesOnly ? "Apply replaces the lines of this game's translation with it. What is not a line stays."
+        : "Apply replaces this game's translation with it. It becomes a new translation, not linked to a published one.";
+
     /// <summary>What this start replaces, as one sentence; null when it replaces nothing.</summary>
     public static string? Replaces(SmartStart start, TranslationHeld held)
     {

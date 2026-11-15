@@ -49,6 +49,11 @@ internal static class SmartCardChecks
         Program.Check(failed[0].State == "Finished" && !failed[0].Open && failed[1].State == "Failed: 3 questions have no answer yet." && failed[1].Open && Verbs(failed[1].Gestures) == "Continue" && failed[1].CanReset && failed[2].State == "Needs step 2",
             "a failed step is open, says the fact, offers Continue and Reset; a finished one is folded; the next needs it", string.Join(" | ", failed.Select(s => s.State)));
 
+        // 🔴 before the first step answers the pass is reading the game's files: there is no step 0 to run, and no step 0 to wait for (seen on the screen, 2026-11-15)
+        var reading = SmartCard.Head(none, 0, RunScope.Whole, null, null);
+        var readingSteps = SmartCard.Steps(none, new Dictionary<string, int>(), RunScope.Whole, null, null);
+        Program.Check(reading.State == "Reading the game's files" && readingSteps.All(s => s.State == "Waits for the game's files to be read") && !SmartCard.Head(none, 0, RunScope.Step, null, null).State.Contains("step 0", StringComparison.Ordinal),
+            "before any step answers, the pass says it reads the game's files, and the steps wait for that, not for a step 0", reading.State + " / " + readingSteps[0].State);
         // the reason of a refusal is written once, on the step that would have been offered
         var noServer = SmartCard.Steps(none, new Dictionary<string, int>(), RunScope.None, null, "No AI server is set.");
         Program.Check(noServer[0].Why == "No AI server is set." && Verbs(noServer[0].Gestures) == "" && noServer[1].Why is null, "no server: the first step is not offered and says why, once", noServer[0].Why ?? "");

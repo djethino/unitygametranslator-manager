@@ -191,6 +191,7 @@ internal static class Program
         Run("GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked", GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked);
         Run("SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated", SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated);
         Run("SmartCompletionChecks.RefusesWhatItCannotPutTogether", SmartCompletionChecks.RefusesWhatItCannotPutTogether);
+        Run("SmartCompletionChecks.NothingWaitsOnceApplied", SmartCompletionChecks.NothingWaitsOnceApplied);
         Run("SmartCompletionChecks.StartFromZero", SmartCompletionChecks.StartFromZero);
         Run("SmartCompletionChecks.StartFromZeroEverythingEndToEnd", SmartCompletionChecks.StartFromZeroEverythingEndToEnd);
         Run("SmartCompletionChecks.WritesAsASmartCompletion", SmartCompletionChecks.WritesAsASmartCompletion);

@@ -97,6 +97,24 @@ internal static class SmartCompletionChecks
         Program.Check(Obj(brought.Json!)["_variables"]!.AsArray().Count == 1, "a variable the file does not hold comes in with the lines that cite it", "");
     }
 
+    /// <summary>🔴 Apply waits for something only when the game's file does not already hold the pass: a second click would write the same lines again and take a backup of them.</summary>
+    public static void NothingWaitsOnceApplied()
+    {
+        Program.Section("Nothing waits once the game's file holds the pass");
+        var completed = SmartCompletion.Of(Mine, Pass).Json!;
+        Program.Check(SmartCompletion.WouldChange(Mine, Pass, SmartStart.FromTranslation) && !SmartCompletion.WouldChange(completed, Pass, SmartStart.FromTranslation),
+            "completing: the person's file waits for the pass, the completed file does not", "");
+        var zero = SmartCompletion.Of(Mine, Pass, fromZero: true).Json!;
+        Program.Check(SmartCompletion.WouldChange(Mine, Pass, SmartStart.ZeroLinesOnly) && !SmartCompletion.WouldChange(zero, Pass, SmartStart.ZeroLinesOnly),
+            "zero, lines only: the same", "");
+        Program.Check(SmartCompletion.WouldChange(Mine, Pass, SmartStart.ZeroEverything) && !SmartCompletion.WouldChange(Pass, Pass, SmartStart.ZeroEverything),
+            "zero, everything: the file waits until it holds exactly the pass's lines", "");
+        Program.Check(SmartCompletion.WouldChange(null, Pass, SmartStart.FromTranslation) && SmartCompletion.WouldChange("not json", Pass, SmartStart.FromTranslation),
+            "a game with no translation always has something to put; a file that cannot be compared is not said to be done", "");
+        var edited = Obj(completed); edited["Window"]!["v"] = "Autre";
+        Program.Check(SmartCompletion.WouldChange(edited.ToJsonString(), Pass, SmartStart.FromTranslation), "a line of the pass altered after it was applied is an unvalidated line the pass would replace again: something waits", "");
+    }
+
     public static void StartFromZero()
     {
         Program.Section("Start from zero, lines only: the lines go, everything else stays");

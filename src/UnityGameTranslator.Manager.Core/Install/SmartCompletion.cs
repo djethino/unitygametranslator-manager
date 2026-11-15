@@ -96,6 +96,34 @@ public static class SmartCompletion
         return new SmartCompleted(json, result, null);
     }
 
+    /// <summary>
+    /// Whether applying the pass the way it was started would change the game's file: false when the game's file ALREADY holds it (a second `Apply` would write the same lines again, take a backup of
+    /// them and say it did something). Lines are compared as the JSON nodes the file holds; what is not a line (metadata, the count of unpublished lines) is not what a pass brings.
+    /// </summary>
+    /// <param name="mineJson">The game's file, or null when it has none (then there is always something to put).</param>
+    public static bool WouldChange(string? mineJson, string passJson, SmartStart start)
+    {
+        if (mineJson is null) return true;
+        try
+        {
+            if (JsonNode.Parse(mineJson) is not JsonObject mine || JsonNode.Parse(passJson) is not JsonObject pass) return true;
+            // « everything »: the pass's file takes the file's place, so the file must hold exactly the pass's lines
+            JsonObject? target = start == SmartStart.ZeroEverything ? pass : (Of(mineJson, passJson, fromZero: start == SmartStart.ZeroLinesOnly) is { Json: { } json } ? JsonNode.Parse(json) as JsonObject : null);
+            if (target is null) return true;
+            var wanted = LinesOf(target);
+            var held = LinesOf(mine);
+            return wanted.Count != held.Count || wanted.Any(l => !held.TryGetValue(l.Key, out var node) || !JsonNode.DeepEquals(node, l.Value));
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            Journal.Note("SmartCompletion", "a translation file could not be compared with the pass: " + ex.GetType().Name);
+            return true;
+        }
+    }
+
+    private static Dictionary<string, JsonNode?> LinesOf(JsonObject file) =>
+        file.Where(p => TranslationFileLines.IsLine(p.Key, p.Value)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
     /// <summary>Why two files cannot be put together: a variable both declare under the same number, differently. Null when they can.</summary>
     private static string? ConflictingVariables(JsonObject mine, JsonObject pass)
     {

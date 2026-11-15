@@ -38,6 +38,9 @@ public static class SmartCard
 
     public const string WholeScope = "Runs this step and the ones after it.";
     public const string StepScope = "Runs this step, then stops.";
+
+    /// <summary>What a running pass is doing before its first step has answered.</summary>
+    public const string ReadingFiles = "Reading the game's files";
     public const string ContinueScope = "Reads the answers kept, asks only what is missing, then stops. It finishes at once when nothing is missing.";
 
     private static string PauseScope(RunScope scope) => scope == RunScope.Whole
@@ -53,8 +56,9 @@ public static class SmartCard
         int done = phases.Count(p => p.State == PhaseState.Done);
         if (scope != RunScope.None)
         {
+            // before the first step answers, the pass is reading the game's files: there is no step 0, and it is said as what it is
             int at = runningPhase is null ? 0 : PassPhases.IndexOf(runningPhase) + 1;
-            string state = scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count}" : $"Running step {at} only";
+            string state = runningPhase is null ? ReadingFiles : scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count}" : $"Running step {at} only";
             return new CardHead(state, new[] { new CardGesture("Pause", PauseScope(scope)) }, answersKept > 0 ? "Reset is off while a step runs. Pause it first." : null);
         }
 
@@ -84,7 +88,7 @@ public static class SmartCard
             string state;
             CardTone tone;
             if (hereNow) { state = scope == RunScope.Whole ? "Running (whole pass)" : "Running (this step only)"; tone = CardTone.Plain; }
-            else if (running && scope == RunScope.Whole && i > runningAt && status.State != PhaseState.Done) { state = $"Waits for step {runningAt + 1}"; tone = CardTone.Muted; }
+            else if (running && scope == RunScope.Whole && i > runningAt && status.State != PhaseState.Done) { state = runningAt < 0 ? "Waits for the game's files to be read" : $"Waits for step {runningAt + 1}"; tone = CardTone.Muted; }
             else
                 switch (status.State)
                 {

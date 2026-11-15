@@ -74,6 +74,9 @@ internal static class SmartStartChecks
         }
         finally { if (Directory.Exists(started)) Directory.Delete(started, true); }
 
+        Program.Check(SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, true).StartsWith("Apply completes", StringComparison.Ordinal) && SmartStarts.WhatApplyDoes(SmartStart.ZeroEverything, true).Contains("new translation", StringComparison.Ordinal)
+                      && SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, false).Contains("not linked", StringComparison.Ordinal) && !SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, true).Contains("not linked", StringComparison.Ordinal),
+            "what Apply will do is said by the way the pass started: completing keeps the link, a new translation is said to be one", SmartStarts.WhatApplyDoes(SmartStart.ZeroLinesOnly, true));
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
         Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated). It becomes a new translation.",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");

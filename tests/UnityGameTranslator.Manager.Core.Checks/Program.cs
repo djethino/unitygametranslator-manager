@@ -184,6 +184,7 @@ internal static class Program
         Run("SmartCardChecks.Offers", SmartCardChecks.Offers);
         Run("FormatGuardChecks.Doors", FormatGuardChecks.Doors);
         Run("FormatGuardChecks.Ancestor", FormatGuardChecks.Ancestor);
+        Run("SmartStartChecks.Words", SmartStartChecks.Words);
         Run("ReplyFormsChecks.RealShapes", ReplyFormsChecks.RealShapes);
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);

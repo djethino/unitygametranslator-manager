@@ -1,0 +1,138 @@
+using System.Text.Json;
+using UnityGameTranslator.Common;
+using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Model;
+
+namespace UnityGameTranslator.Manager.Core.Install;
+
+/// <summary>
+/// WHAT A GAME'S TRANSLATION FILE HOLDS, counted from the file: its lines by who stands behind them, and the sections that are not lines
+/// (fonts, font rules, image replacements, exclusions, variables, settings) and its identity (the lineage it belongs to).
+///
+/// Read before a Smart pass is started on a game that already has a translation (the three ways to start name what each one replaces and keeps,
+/// <see cref="SmartStart"/>) and before it is written (the announcement counts). 🔴 Counted, never believed: the sentence on the screen is built from
+/// THIS file's own figures, and a section the file does not hold is not listed.
+/// </summary>
+/// <param name="Validated">Lines a person wrote, reviewed or ruled must stay as they are: `H`, `V` and `S`.</param>
+/// <param name="Unvalidated">Lines a machine wrote and nobody has validated: `A` — and a bare line, which the format reads as `A`.</param>
+/// <param name="Interface">`M`, the mod's own interface lines of an older file: not lines of the game.</param>
+/// <param name="HasSettings">The game's settings section (`_settings`) holds something.</param>
+/// <param name="HasIdentity">The file carries its lineage: a `_uuid`.</param>
+public sealed record TranslationHeld(
+    int Validated, int Unvalidated, int Interface,
+    int Fonts, int FontRules, int ImageReplacements, int Exclusions, int Variables, bool HasSettings, bool HasIdentity)
+{
+    /// <summary>Lines of the game (what a pass writes): everything but the mod's interface lines.</summary>
+    public int GameLines => Validated + Unvalidated;
+
+    /// <summary>The sections that are not lines, as « fonts (3) » — only those the file holds, in a fixed order.</summary>
+    public IReadOnlyList<string> Sections()
+    {
+        var list = new List<string>();
+        if (Fonts > 0) list.Add($"fonts ({Fonts})");
+        if (FontRules > 0) list.Add($"font rules ({FontRules})");
+        if (ImageReplacements > 0) list.Add($"image replacements ({ImageReplacements})");
+        if (Exclusions > 0) list.Add($"exclusions ({Exclusions})");
+        if (Variables > 0) list.Add($"variables ({Variables})");
+        if (HasSettings) list.Add("settings");
+        return list;
+    }
+
+    /// <summary>The file read as JSON text; null when it is not a translation file (an object).</summary>
+    public static TranslationHeld? Of(string json)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
+        catch (JsonException)
+        {
+            // a file that is not JSON holds nothing this can count: the caller says « not readable », never zero lines
+            Journal.Note("TranslationHeld", "a translation file that is not JSON was asked what it holds: not counted");
+            return null;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            int validated = 0, unvalidated = 0, iface = 0;
+            foreach (var property in root.EnumerateObject())
+            {
+                if (!TranslationFileLines.IsLine(property.Name, property.Value)) continue;
+                string tag = property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "A";
+                switch (tag)
+                {
+                    case "H": case "V": case "S": validated++; break;
+                    case "M": iface++; break;
+                    default: unvalidated++; break;   // A, a line with no tag, and a tag nobody knows (read as the ordinary case, like the mod does)
+                }
+            }
+
+            int Count(string name) => root.TryGetProperty(name, out var section)
+                ? section.ValueKind switch { JsonValueKind.Array => section.GetArrayLength(), JsonValueKind.Object => section.EnumerateObject().Count(), _ => 0 }
+                : 0;
+
+            return new TranslationHeld(validated, unvalidated, iface, Count("_fonts"), Count("_font_overrides"), Count("_image_replacements"), Count("_exclusions"), Count("_variables"),
+                Count("_settings") > 0, root.TryGetProperty("_uuid", out var uuid) && uuid.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(uuid.GetString()));
+        }
+    }
+}
+
+/// <summary>The three ways to start a Smart pass on a game that already has a translation, chosen BEFORE the pass is started (decided by the user, 2026-11-15).</summary>
+public enum SmartStart
+{
+    /// <summary>The default and the safe one: nothing is erased; the pass reads the lines a person validated and completes the file.</summary>
+    FromTranslation,
+
+    /// <summary>The lines of the game go; fonts, font rules, image replacements, exclusions, variables, settings and the translation's identity stay.</summary>
+    ZeroLinesOnly,
+
+    /// <summary>The lines and every section go, and the translation starts a line of its own.</summary>
+    ZeroEverything,
+}
+
+/// <summary>The words of the three starts, from what the file holds: what is replaced and what is kept, never a sentence that says less than it does.</summary>
+public static class SmartStarts
+{
+    public static string Label(SmartStart start) => start switch
+    {
+        SmartStart.FromTranslation => "Start from this game's translation",
+        SmartStart.ZeroLinesOnly => "Start from zero: lines only",
+        _ => "Start from zero: everything",
+    };
+
+    /// <summary>What this start replaces, as one sentence; null when it replaces nothing.</summary>
+    public static string? Replaces(SmartStart start, TranslationHeld held)
+    {
+        if (start == SmartStart.FromTranslation) return null;
+        var parts = new List<string> { $"the {Composition.Amount(held.GameLines, "line", "lines")} in this game ({held.Validated} validated, {held.Unvalidated} unvalidated)" };
+        if (start == SmartStart.ZeroEverything)
+        {
+            parts.AddRange(held.Sections());
+            if (held.HasIdentity) parts.Add("this translation's identity");
+        }
+
+        return "Replaces " + Join(parts) + ".";
+    }
+
+    /// <summary>What this start keeps beyond the lines it does not touch, as one sentence; null when there is nothing to say.</summary>
+    public static string? Keeps(SmartStart start, TranslationHeld held)
+    {
+        switch (start)
+        {
+            case SmartStart.FromTranslation:
+                return held.GameLines == 0 ? null : $"Keeps all {Composition.Amount(held.GameLines, "line", "lines")}. The {held.Validated} validated ones are never changed; the {held.Unvalidated} unvalidated ones are replaced when the pass writes another text.";
+            case SmartStart.ZeroLinesOnly:
+                var kept = held.Sections().ToList();
+                if (held.HasIdentity) kept.Add("this translation's identity");
+                return kept.Count == 0 ? null : "Keeps " + Join(kept) + ".";
+            default:
+                return null;
+        }
+    }
+
+    private static string Join(IReadOnlyList<string> parts) =>
+        parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+}

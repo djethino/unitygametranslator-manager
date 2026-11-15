@@ -542,17 +542,20 @@ public sealed class TranslationInstaller
 
         if (node is not JsonObject root) return json;
 
-        if (root["_source"] is not JsonObject source)
+        // 🔴 `_source` says where the file stands against the server and is « written only once the file has met it » (spec/translation-file): a file with nothing to put in it has none, never an empty one
+        // (seen on a file the Smart pass laid, 2026-11-15, which carried `"_source": {}` for the languages alone).
+        JsonObject? source = root["_source"] as JsonObject;
+        if (source is null && (!string.IsNullOrWhiteSpace(serverHash) || siteId is > 0))
         {
             source = new JsonObject();
             root["_source"] = source;
         }
 
-        if (!string.IsNullOrWhiteSpace(serverHash)) source["hash"] = serverHash;
+        if (source is not null && !string.IsNullOrWhiteSpace(serverHash)) source["hash"] = serverHash;
 
         // ⚠ Written beside the hash, and it is what lets a mod with nobody signed in ask the
         // public endpoint whether this translation has moved. See the parameter.
-        if (siteId is > 0) source["site_id"] = siteId.Value;
+        if (siteId is > 0 && source is not null) source["site_id"] = siteId.Value;
 
         // The pair the site holds it under (see Install's parameter). Only a stated language: an
         // unsettled one says nothing, and writing "auto" would claim a pair nobody gave.

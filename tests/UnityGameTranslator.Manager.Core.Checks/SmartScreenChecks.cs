@@ -34,6 +34,9 @@ internal static class SmartScreenChecks
 
         Program.Check(File.ReadAllText(files[4]).Contains("else if (!forThisStart) { }", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Keeps(start, held!)", StringComparison.Ordinal),
             "a pass is announced done only for the start it was made for; the confirmation of a start from zero says what stays", "");
+        string window = File.ReadAllText(Path.Combine(gui, "MainWindow.axaml.cs"));
+        Program.Check(window.Contains("if (_selected is { } gone && !_games.Any(", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("start != SmartStart.FromTranslation && report.LinesAtStake", StringComparison.Ordinal),
+            "a game no longer found has no card after a scan; both starts from zero say how many lines were never published", "");
         // rule 1: nothing a person chooses on the tab is written but by its Apply (N)
         Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
             "the tab writes the game's preference in ONE place, and it is Apply (N)", "");

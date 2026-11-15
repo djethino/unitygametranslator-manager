@@ -490,9 +490,11 @@ public partial class MainWindow
         {
             // « zero, everything »: the pass's file takes the place of the file, a translation line of its own
             body.Children.Add(new TextBlock { Text = SmartStarts.Replaces(start, held!, TranslationHeld.Of(json)?.GameLines) + " A backup is made first.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
-            if (report.LinesAtStake is > 0 and var atStake)
-                body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of it were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
         }
+
+        // 🔴 what the two starts from zero destroy that nothing else holds: the lines of this translation that were never published (the backup keeps them, the game stops using them)
+        if (hasLines && start != SmartStart.FromTranslation && report.LinesAtStake is > 0 and var atStake)
+            body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of this game's translation were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
 
         // where their own lines disagree about a term: said, never rewritten to agree (a validated line is not touched; the word the pass wrote is a line nobody validated yet)
         var disagreements = (SmartGameState.Read(folder).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();

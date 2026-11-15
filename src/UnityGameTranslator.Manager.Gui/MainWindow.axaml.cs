@@ -635,6 +635,10 @@ public partial class MainWindow : Window
         _games.AddRange(found.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase));
         _scannedOnce = true;
 
+        // 🔴 A game that is no longer found has no card: it offered its acts (Apply, Resume…) on a folder the list no longer holds (seen when a folder was removed from « My folders »). The overview below
+        // is then drawn, as for a scan that finds nothing selected.
+        if (_selected is { } gone && !_games.Any(g => string.Equals(g.Path, gone.Path, StringComparison.OrdinalIgnoreCase))) { _selected = null; _shownReport = null; }
+
         // Before the rows are built, so the first thing drawn is already right rather than correct
         // itself four seconds later.
         var toSweep = _games.ToList();

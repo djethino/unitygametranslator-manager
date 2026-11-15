@@ -176,11 +176,17 @@ internal static class SmartCompletionChecks
             File.WriteAllText(file, Mine);
             File.WriteAllText(ancestor, "{\"_uuid\":\"own-lineage\"}");
 
-            var written = new TranslationInstaller(platform: null).Install(install, descriptor, Pass, serverHash: null, installedFrom: "UGT Manager (Smart)", reason: BackupReason.SmartReplaced);
+            var written = new TranslationInstaller(platform: null).Install(install, descriptor, Pass, serverHash: null, installedFrom: "UGT Manager (Smart)", languages: ("English", "French"), reason: BackupReason.SmartReplaced);
             var now = Obj(File.ReadAllText(file));
             Program.Check(written.Written && now["_uuid"]!.ToString() == "pass-lineage" && now["_forked_from"] is null && now["_fonts"] is null && now["Engine"]!["v"]!.ToString() == "Machine moteur" && now["Old"] is null,
                 "the file is the pass's: its lines, its identity, none of the old file's lines, fonts or link to the published translation", written.Failure ?? "");
             Program.Check(!File.Exists(ancestor), "the ancestor of the old lineage is gone: it described an agreement about another file", "");
+            Program.Check(now["_source"] is null && now["_source_language"]!.ToString() == "English", "a file nothing has met yet has no `_source` (not an empty one) though it states its languages", now["_source"]?.ToJsonString() ?? "");
+
+            // an empty `_source` is schema-valid and reads as « never synced » (no hash): the old files that carry one stay what they were
+            File.WriteAllText(file, "{\"_uuid\":\"u\",\"_source\":{},\"A\":{\"v\":\"a\",\"t\":\"V\"}}");
+            var empty = UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.Read(game, descriptor);
+            Program.Check(empty is { SourceHash: null } && empty.EntryCount == 1, "a file with an empty `_source` is read as never synced", empty?.SourceHash ?? "(none)");
             var back = TranslationBackupStore.List(game, descriptor);
             Program.Check(back.Count == 1 && back[0].Reason == BackupReason.SmartReplaced, "what was there is kept, under the reason « replaced »", back.Count == 1 ? back[0].Reason.ToString() : back.Count.ToString());
         }

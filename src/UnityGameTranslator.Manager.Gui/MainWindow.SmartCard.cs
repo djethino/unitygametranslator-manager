@@ -26,7 +26,7 @@ public partial class MainWindow
         var inputs = SmartInputs(report, decided, held);
         var refusals = SmartPassPlan.Refusals(inputs);
         string? refusal = refusals.Count > 0 ? refusals[0].Text : null;
-        var phases = PhaseStates.Of(folder);
+        var phases = PhaseStates.Of(folder, HeldTranslation(report) is null ? null : SmartStartOf(path));
         bool known = !Spaces.IsBlank(inputs.From) && !Spaces.IsBlank(inputs.Into);
         var context = known ? new PassContext(report.Game.Name, inputs.From!, inputs.Into!) : null;
         var kept = new Dictionary<string, SmartReuse?>();

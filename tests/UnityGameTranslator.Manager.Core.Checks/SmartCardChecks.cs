@@ -54,6 +54,13 @@ internal static class SmartCardChecks
         var readingSteps = SmartCard.Steps(none, new Dictionary<string, int>(), RunScope.Whole, null, null);
         Program.Check(reading.State == "Reading the game's files" && readingSteps.All(s => s.State == "Waits for the game's files to be read") && !SmartCard.Head(none, 0, RunScope.Step, null, null).State.Contains("step 0", StringComparison.Ordinal),
             "before any step answers, the pass says it reads the game's files, and the steps wait for that, not for a step 0", reading.State + " / " + readingSteps[0].State);
+        // 🔴 a pass whose translation step was made for another start than the one chosen now is not finished: the head resumes it, the step says why and offers its verb (an impasse seen on the screen, 2026-11-15)
+        var other = Phases(PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.OtherStart);
+        var otherHead = SmartCard.Head(other, 800, RunScope.None, null, null);
+        var otherSteps = SmartCard.Steps(other, new Dictionary<string, int> { ["translation"] = 800 }, RunScope.None, null, null);
+        Program.Check(otherHead.State == "4 of 5 steps are finished" && Verbs(otherHead.Gestures).Contains("Resume", StringComparison.Ordinal)
+                      && otherSteps[4].State.StartsWith("Made for another start", StringComparison.Ordinal) && Verbs(otherSteps[4].Gestures) == "Continue" && otherSteps[4].Open,
+            "a step made for another start is not finished: the head resumes, the step names why and offers Continue", otherHead.State + " / " + otherSteps[4].State + " / " + Verbs(otherSteps[4].Gestures));
         // the reason of a refusal is written once, on the step that would have been offered
         var noServer = SmartCard.Steps(none, new Dictionary<string, int>(), RunScope.None, null, "No AI server is set.");
         Program.Check(noServer[0].Why == "No AI server is set." && Verbs(noServer[0].Gestures) == "" && noServer[1].Why is null, "no server: the first step is not offered and says why, once", noServer[0].Why ?? "");

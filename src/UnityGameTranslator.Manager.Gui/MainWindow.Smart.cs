@@ -393,9 +393,10 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 10 };
         string? fileLine = state.LastReading?.Lines.FirstOrDefault(l => l.StartsWith("file:", StringComparison.Ordinal));
         panel.Children.Add(Note(fileLine is null ? "A translation file is ready." : "A translation file is ready (" + fileLine.Substring("file: ".Length) + ")."));
-        // what Apply will do, by the way this pass was started: said before the click (the pass's own file is not what is posed when the game already has a translation)
+        // what Apply will do, by the way this pass was started: said before the click — unless the start chosen now is another one: then this file is not what Apply will pose, and the note below says so
         var startedAs = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStarts.Recorded(folder);
-        panel.Children.Add(Note(SmartStarts.WhatApplyDoes(startedAs, HeldTranslation(report) is not null)));
+        bool sameStart = HeldTranslation(report) is null || SmartStartOf(report.Game.Path) == startedAs;
+        if (sameStart) panel.Children.Add(Note(SmartStarts.WhatApplyDoes(startedAs, HeldTranslation(report) is not null)));
 
         var descriptor = InstalledDescriptor(report);
         var standing = ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl);
@@ -405,7 +406,7 @@ public partial class MainWindow
         // 🔴 a file is applied the way its pass was started: another choice asks for another pass, said, never a quiet difference
         var recorded = SmartStarts.Recorded(folder);
         var chosenStart = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(report.Game.Path);
-        string? otherStart = recorded == chosenStart ? null : $"This pass was started as \"{SmartStarts.Label(recorded)}\". \"{SmartStarts.Label(chosenStart)}\" needs another pass.";
+        string? otherStart = recorded == chosenStart ? null : $"This file was made for \"{SmartStarts.Label(recorded)}\". \"{SmartStarts.Label(chosenStart)}\" needs the translation step again.";
         // 🔴 nothing waits when the game's file already holds this pass: Apply is grey, has no number, and the fact is said (a second click would only write the same lines again)
         bool waits = SmartApplyWaits(report, file, recorded);
         bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null && waits;

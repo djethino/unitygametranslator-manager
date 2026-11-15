@@ -94,6 +94,7 @@ public static class SmartCard
                 {
                     case PhaseState.Done: state = "Finished"; tone = CardTone.Good; break;
                     case PhaseState.Failed: state = "Failed: " + status.Record?.Failure; tone = CardTone.Warning; break;
+                    case PhaseState.OtherStart: state = hasAnswers ? $"Made for another start · {Composition.Amount(kept, "answer", "answers")} kept" : "Made for another start"; tone = CardTone.Warning; break;
                     case PhaseState.OutOfDate: state = $"Out of date: step {i} ({TitleOf(phases[i - 1].Phase.Id)}) was run again after it"; tone = CardTone.Warning; break;
                     default:
                         // answers kept and no record that the step ended: whether a question is missing is known only by reading them, so the card says what it keeps and no more
@@ -117,7 +118,7 @@ public static class SmartCard
 
             string? whyNotReset = running ? "Reset is off while a step runs. Pause it first." : null;
             bool canReset = !running && hasAnswers;
-            bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate || (!running && isNext);
+            bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate or PhaseState.OtherStart || (!running && isNext);
             cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset));
         }
 

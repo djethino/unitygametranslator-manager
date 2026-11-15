@@ -271,7 +271,8 @@ public sealed class PhaseWriter : IPhaseSink
 }
 
 /// <summary>Where a phase stands: from the records alone, nothing recomputed.</summary>
-public enum PhaseState { NotRun, Done, OutOfDate, Failed }
+/// <summary>`OtherStart`: the step ran to its end, but for another way of starting than the one chosen now (the lines a person stands behind were given to it, or were not): it is made again, and says so.</summary>
+public enum PhaseState { NotRun, Done, OutOfDate, Failed, OtherStart }
 
 /// <param name="WhyNotNow">Why the phase cannot be run now (the one before it is not done, or is out of date), or null.</param>
 public sealed record PhaseStatus(PassPhase Phase, PhaseState State, PhaseRecord? Record, string? WhyNotNow);
@@ -282,7 +283,8 @@ public sealed record PhaseStatus(PassPhase Phase, PhaseState State, PhaseRecord?
 /// </summary>
 public static class PhaseStates
 {
-    public static IReadOnlyList<PhaseStatus> Of(string folder)
+    /// <param name="chosen">The way the pass is to start NOW (null when the game has no translation to start from): a translation step made for another one is not finished.</param>
+    public static IReadOnlyList<PhaseStatus> Of(string folder, Install.SmartStart? chosen = null)
     {
         var records = PhaseStore.Read(folder);
         var statuses = new List<PhaseStatus>();
@@ -295,6 +297,7 @@ public static class PhaseStates
                 : before is { Record: { } previous } && previous.Given != record.Taken ? PhaseState.OutOfDate
                 : before is not null && before.Record is null ? PhaseState.OutOfDate
                 : PhaseState.Done;
+            if (state == PhaseState.Done && chosen is { } start && phase.Id == "translation" && Install.SmartStarts.Recorded(folder) != start) state = PhaseState.OtherStart;
             string? why = before is null ? null
                 : before.State == PhaseState.Done ? null
                 : before.State == PhaseState.OutOfDate ? $"{before.Phase.Label} is out of date. Run it again first."

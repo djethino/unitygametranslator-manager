@@ -77,6 +77,29 @@ internal static class SmartStartChecks
         Program.Check(SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, true).StartsWith("Apply completes", StringComparison.Ordinal) && SmartStarts.WhatApplyDoes(SmartStart.ZeroEverything, true).Contains("new translation", StringComparison.Ordinal)
                       && SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, false).Contains("not linked", StringComparison.Ordinal) && !SmartStarts.WhatApplyDoes(SmartStart.FromTranslation, true).Contains("not linked", StringComparison.Ordinal),
             "what Apply will do is said by the way the pass started: completing keeps the link, a new translation is said to be one", SmartStarts.WhatApplyDoes(SmartStart.ZeroLinesOnly, true));
+        // the state of the translation step against the start chosen now
+        string phased = Path.Combine(Path.GetTempPath(), "ugt-check-phased-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var chain = new List<UnityGameTranslator.Manager.Core.Extraction.PhaseRecord>();
+            string passed = "start";
+            foreach (var phase in UnityGameTranslator.Manager.Core.Extraction.PassPhases.All)
+            {
+                chain.Add(new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord(phase.Id, DateTimeOffset.Now, passed, phase.Id + "!", 1, "x", Array.Empty<string>()));
+                passed = phase.Id + "!";
+            }
+
+            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(phased, chain);
+            SmartStarts.Remember(phased, SmartStart.FromTranslation);
+            Program.Check(UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased, SmartStart.FromTranslation)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done
+                          && UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done,
+                "the same start as the pass's, or none chosen (a game with no translation): the last step is finished", "");
+            var changed = UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased, SmartStart.ZeroEverything);
+            Program.Check(changed[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed.Take(changed.Count - 1).All(p => p.State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done),
+                "another start chosen: only the translation step is no longer finished", changed[^1].State.ToString());
+        }
+        finally { if (Directory.Exists(phased)) Directory.Delete(phased, true); }
+
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
         Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated). It becomes a new translation.",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");

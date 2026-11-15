@@ -5136,9 +5136,10 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _openBlocks = new(StringComparer.Ordinal);
 
     /// <summary>Opens it where it was left, and remembers where it is left.</summary>
-    private Expander Remembering(Expander expander, string key)
+    /// <param name="opened">Where the PASS puts it, when it does (the step in hand opens, the others fold while a pass runs): set before the memory listens, so it is never taken for the person's own choice.</param>
+    private Expander Remembering(Expander expander, string key, bool? opened = null)
     {
-        expander.IsExpanded = _openBlocks.Contains(key);
+        expander.IsExpanded = opened ?? _openBlocks.Contains(key);
 
         expander.PropertyChanged += (_, e) =>
         {

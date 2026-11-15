@@ -185,6 +185,7 @@ internal static class Program
         Run("PassWaitChecks.Waiting", PassWaitChecks.Waiting);
         Run("SmartCardChecks.Offers", SmartCardChecks.Offers);
         Run("SmartCardChecks.Resumed", SmartCardChecks.Resumed);
+        Run("SmartCardChecks.Following", SmartCardChecks.Following);
         Run("FormatGuardChecks.Doors", FormatGuardChecks.Doors);
         Run("FormatGuardChecks.Ancestor", FormatGuardChecks.Ancestor);
         Run("FormatGuardChecks.ContentNotStamp", FormatGuardChecks.ContentNotStamp);

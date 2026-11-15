@@ -104,8 +104,29 @@ public partial class MainWindow
         }
 
         row.Children.Add(buttons);
-        row.Children.Add(new TextBlock { Text = head.State, FontWeight = Avalonia.Media.FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("TextPrimary") });
+        row.Children.Add(new TextBlock { Text = head.State, FontWeight = Avalonia.Media.FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") });
         block.Children.Add(row);
+
+        // 🔴 where the eye lands says how far the pass is, as the step says it (the same words, SmartCard.CountLine) and the silence of the question in hand; kept as the pass goes
+        if (run is { Running: true })
+        {
+            var headCount = new TextBlock { FontSize = 12, Foreground = Brush("TextPrimary") };
+            var headBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6 };
+            var headSilent = new TextBlock { FontSize = 12, Foreground = Brush("StatusWarning") };
+            var live = new StackPanel { Spacing = 4, IsVisible = false, Children = { headCount, headBar, headSilent } };
+            void ShowHead(ProgressSnapshot snap)
+            {
+                live.IsVisible = snap.Phase is not null;
+                headCount.Text = SmartCard.CountLine(snap);
+                headBar.Value = SmartCard.StepsFraction(snap, PassPhases.All.Count);
+                headSilent.Text = SmartCard.SilentLine(snap);
+                headSilent.IsVisible = headSilent.Text.Length > 0;
+            }
+
+            run.ShowHead = ShowHead;
+            ShowHead(run.Snap ?? run.Pass.Snapshot());
+            block.Children.Add(live);
+        }
         if (head.Why is { } why) block.Children.Add(Note(why, Tone.Neutral));
 
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
@@ -215,13 +236,22 @@ public partial class MainWindow
         // 🔴 the ordinary Expander, with the theme's colours and its motion: no second way to fold. A step that the PASS opens (the one that starts, the one that fails) is built already open; what the
         // person opens or folds is kept for the session, and never makes the page be drawn again.
         // inside the card it has no frame of its own (a local style, not a second theme): the card is the surface, the line of the step is the header
+        // 🔴 while a pass runs only the step in hand is open: the finished ones say what they are on their own line, and their detail is no reason for the one that runs to fall under the window
+        // (user, 2026-11-15). Outside a pass: a step the PASS puts the person at (that failed, that is next) is open, what they opened is where they left it. What the pass decides is never kept as theirs.
+        bool passRuns = run is { Running: true };
         var fold = Remembering(new Expander
         {
             Header = header, Content = block, HorizontalAlignment = HorizontalAlignment.Stretch,
             Background = Brushes.Transparent, BorderThickness = new Avalonia.Thickness(0), Padding = new Avalonia.Thickness(0, 4, 0, 8),
-        }, $"smart-step-{phase.Id}");
-        // a step the pass puts the person at (the one that runs, that failed, that is next) is open; what they opened is where they left it
-        if (step.Open) fold.IsExpanded = true;
+        }, $"smart-step-{phase.Id}", SmartCard.FoldSetByPass(passRuns, hereNow, step.Open));
+
+        // brought into view ONCE, when the step in hand changes: not at every fragment, which would take the scroll from the person
+        if (hereNow && run is not null && run.BroughtPhase != phase.Id)
+        {
+            run.BroughtPhase = phase.Id;
+            fold.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => fold.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
+        }
+
         return fold;
     }
 
@@ -258,16 +288,17 @@ public partial class MainWindow
         void Show(ProgressSnapshot snap)
         {
             string kind = snap.Stage is null ? "" : SmartKinds.Of(PassSteps.Of(snap.Stage)?.Kind ?? snap.Stage)?.Label ?? snap.Stage;
+            run.ShowHead?.Invoke(snap);
             task.Text = "Current task: " + (kind.Length == 0 ? "starting" : kind) + (snap.Task is { } doing ? " — " + doing : "");
             bar.IsIndeterminate = snap.Total is null;
             if (snap.Total is { } total && total > 0)
             {
                 bar.Value = Math.Min(1.0, (double)snap.Done / total);
-                count.Text = $"{snap.Done:N0} of {total:N0} ({Math.Min(100, snap.Done * 100 / total)} %)";
             }
-            else count.Text = $"{snap.Done:N0} {snap.Unit}s so far";
 
-            silent.Text = snap.SilentFor is { } quiet && quiet >= TimeSpan.FromSeconds(1) ? $"Nothing received for {PassProgress.Duration(quiet)}" : "";
+            count.Text = SmartCard.CountLine(snap);
+
+            silent.Text = SmartCard.SilentLine(snap);
             silent.IsVisible = silent.Text.Length > 0 && !attention.IsVisible;
             left.Text = snap.LeftWords ?? "";
             left.IsVisible = snap.LeftWords is not null;

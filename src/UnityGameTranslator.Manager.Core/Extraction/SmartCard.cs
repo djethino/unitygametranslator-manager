@@ -36,6 +36,28 @@ public static class SmartCard
         _ => phaseId,
     };
 
+    /// <summary>How far the step in hand is: « 22 of 104 (21 %) » when the step knows its total, « 12 questions so far » when it cannot say.</summary>
+    public static string CountLine(ProgressSnapshot snap) =>
+        snap.Total is { } total && total > 0 ? $"{snap.Done:N0} of {total:N0} ({Math.Min(100, snap.Done * 100 / total)} %)" : $"{snap.Done:N0} {snap.Unit}s so far";
+
+    /// <summary>« Nothing received for 12 s » once the question in hand has said nothing for a second; empty otherwise. The fact, never a verdict.</summary>
+    public static string SilentLine(ProgressSnapshot snap) =>
+        snap.SilentFor is { } quiet && quiet >= TimeSpan.FromSeconds(1) ? $"Nothing received for {PassProgress.Duration(quiet)}" : "";
+
+    /// <summary>How far the pass is through its steps, 0 to 1: the steps before the one in hand, and the share of it that is done. A place in the chain, not a time (the steps are not equal).</summary>
+    public static double StepsFraction(ProgressSnapshot snap, int steps)
+    {
+        int at = snap.Phase is null ? 0 : Math.Max(0, PassPhases.IndexOf(snap.Phase));
+        double inStep = snap.Total is { } total && total > 0 ? Math.Min(1.0, (double)snap.Done / total) : 0;
+        return Math.Min(1.0, (at + inStep) / steps);
+    }
+
+    /// <summary>
+    /// Where the PASS puts a step's fold, or null when it has no say (the person's own choice stands). While a pass runs only the step in hand is open, the finished ones say what they are on their own line;
+    /// otherwise a step the pass puts the person at (failed, next) is open and the rest is where they left it.
+    /// </summary>
+    public static bool? FoldSetByPass(bool passRuns, bool hereNow, bool open) => passRuns ? hereNow : open ? true : null;
+
     public const string WholeScope = "Runs this step and the ones after it.";
     public const string StepScope = "Runs this step, then stops.";
 
@@ -65,7 +87,8 @@ public static class SmartCard
         {
             // before the first step answers, the pass is reading the game's files: there is no step 0, and it is said as what it is
             int at = runningPhase is null ? 0 : PassPhases.IndexOf(runningPhase) + 1;
-            string state = runningPhase is null ? ReadingFiles : scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count}" : $"Running step {at} only";
+            // 🔴 the head carries the step in hand BY NAME, where the eye lands (user, 2026-11-15: « je n'ai aucun indicateur d'avancée, rien qui me dit à quelle étape je suis »)
+            string state = runningPhase is null ? ReadingFiles : scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count} — {TitleOf(runningPhase)}" : $"Running step {at} only — {TitleOf(runningPhase)}";
             return new CardHead(state, new[] { new CardGesture("Pause", PauseScope(scope)) }, answersKept > 0 ? "Reset is off while a step runs. Pause it first." : null);
         }
 

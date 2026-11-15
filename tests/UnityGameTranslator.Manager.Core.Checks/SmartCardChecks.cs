@@ -19,7 +19,7 @@ internal static class SmartCardChecks
         var two = Phases(PhaseState.Done, PhaseState.Done);
         var steps = SmartCard.Steps(two, new Dictionary<string, int> { ["families"] = 85, ["filter"] = 104, ["formatting"] = 30 }, RunScope.Whole, "formatting", null);
         var head = SmartCard.Head(two, 219, RunScope.Whole, "formatting", null);
-        Program.Check(steps[0].State == "Finished" && steps[1].State == "Finished" && steps[2].State == "Running (whole pass)" && steps[3].State == "Waits for step 3" && head.State == "Running the whole pass: step 3 of 5",
+        Program.Check(steps[0].State == "Finished" && steps[1].State == "Finished" && steps[2].State == "Running (whole pass)" && steps[3].State == "Waits for step 3" && head.State == "Running the whole pass: step 3 of 5 — Find what the player really sees",
             "two steps already in the register and the third in hand: two finished, the third running, the others waiting for it, the head at step 3", string.Join(" | ", steps.Select(s => s.State)) + " / " + head.State);
 
         // the page is drawn again when the step in hand is no longer the one it was drawn for, and only then (no drawing at every fragment)
@@ -34,6 +34,36 @@ internal static class SmartCardChecks
         string card = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.SmartCard.cs"));
         Program.Check(start.Contains("SmartCard.StepMoved(run.DrawnPhase, latest.Phase, run.Through)", StringComparison.Ordinal) && card.Contains("if (run is not null) run.DrawnPhase = hereNow;", StringComparison.Ordinal),
             "each change of the pass's progress asks whether the step in hand moved, and the page records the step it was drawn for", "");
+    }
+
+    /// <summary>Where a person looks while a pass runs: the head says the step in hand BY NAME with how far it is and the silence, and only that step is open (user, 2026-11-15).</summary>
+    public static void Following()
+    {
+        Program.Section("The Smart card: the head follows the pass, and only the step in hand is open");
+
+        var snap = new ProgressSnapshot("formatting", "unit", 22, 104, null, "shaping", "m: 2,411 characters received", 0, TimeSpan.FromSeconds(12));
+        Program.Check(SmartCard.CountLine(snap) == "22 of 104 (21 %)" && SmartCard.SilentLine(snap) == "Nothing received for 12 s",
+            "the head says how far the step is, and that the question in hand has said nothing for 12 s", SmartCard.CountLine(snap) + " / " + SmartCard.SilentLine(snap));
+        Program.Check(SmartCard.CountLine(snap with { Total = null, Done = 12, Unit = "question" }) == "12 questions so far" && SmartCard.SilentLine(snap with { SilentFor = TimeSpan.FromMilliseconds(300) }) == "" && SmartCard.SilentLine(snap with { SilentFor = null }) == "",
+            "a step that cannot say its total says how many so far; a question that spoke a moment ago says no silence", "");
+        double third = SmartCard.StepsFraction(snap, 5);
+        Program.Check(Math.Abs(third - (2 + 22.0 / 104) / 5) < 1e-9 && SmartCard.StepsFraction(snap with { Phase = null, Total = null }, 5) == 0 && SmartCard.StepsFraction(snap with { Phase = "translation", Done = 104 }, 5) == 1.0,
+            "the bar is a place in the five steps: the ones before, and the share of the one in hand", third.ToString("0.000"));
+
+        // the folds while a pass runs: the step in hand open, every other folded, whatever was opened before; outside a pass the pass only opens what it puts the person at
+        Program.Check(SmartCard.FoldSetByPass(true, true, true) == true && SmartCard.FoldSetByPass(true, false, true) == false && SmartCard.FoldSetByPass(true, false, false) == false,
+            "while a pass runs only the step in hand is open", "");
+        Program.Check(SmartCard.FoldSetByPass(false, false, true) == true && SmartCard.FoldSetByPass(false, false, false) is null,
+            "with no pass: a step the pass puts the person at is open, and for the others the person's own choice stands", "");
+
+        // the wiring the pure rules cannot see: the head listens to the pass, the fold is decided before the memory listens (what the pass opens is never kept as the person's), the page is brought to the step once
+        string gui = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui"));
+        string card = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.SmartCard.cs"));
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.axaml.cs"));
+        Program.Check(card.Contains("run.ShowHead = ShowHead;", StringComparison.Ordinal) && card.Contains("run.ShowHead?.Invoke(snap);", StringComparison.Ordinal)
+                      && card.Contains("SmartCard.FoldSetByPass(passRuns, hereNow, step.Open)", StringComparison.Ordinal) && card.Contains("run.BroughtPhase != phase.Id", StringComparison.Ordinal)
+                      && window.Contains("expander.IsExpanded = opened ?? _openBlocks.Contains(key);", StringComparison.Ordinal) && !card.Contains("if (step.Open) fold.IsExpanded = true;", StringComparison.Ordinal),
+            "the head listens to the pass, the pass's fold is set before the memory listens, and the page is brought to the step in hand once", "");
     }
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
@@ -52,8 +82,8 @@ internal static class SmartCardChecks
 
         var whole = SmartCard.Head(Phases(PhaseState.Done), 30, RunScope.Whole, "filter", null);
         var single = SmartCard.Head(Phases(PhaseState.Done), 30, RunScope.Step, "filter", null);
-        Program.Check(Verbs(whole.Gestures) == "Pause" && whole.State == "Running the whole pass: step 2 of 5" && whole.Why == "Reset is off while a step runs. Pause it first."
-                      && Verbs(single.Gestures) == "Pause" && single.State == "Running step 2 only",
+        Program.Check(Verbs(whole.Gestures) == "Pause" && whole.State == "Running the whole pass: step 2 of 5 — Keep the texts in the game's language" && whole.Why == "Reset is off while a step runs. Pause it first."
+                      && Verbs(single.Gestures) == "Pause" && single.State == "Running step 2 only — Keep the texts in the game's language",
             "while something runs the head offers Pause alone, says which scope runs, and says in words why Reset is off", whole.State + " / " + single.State);
 
         var refused = SmartCard.Head(none, 0, RunScope.None, null, "No AI server is set.");

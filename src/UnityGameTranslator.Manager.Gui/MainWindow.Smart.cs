@@ -47,6 +47,10 @@ public partial class MainWindow
 
         /// <summary>The step in hand the page was last drawn for (null: the files are being read): what <see cref="SmartCard.StepMoved"/> compares the progress with.</summary>
         public string? DrawnPhase;
+
+        /// <summary>What the head of the card does with each change of the pass's progress (null when it shows none), and the step the page was last brought into view for: once per step, never at every fragment.</summary>
+        public Action<ProgressSnapshot>? ShowHead;
+        public string? BroughtPhase;
         public bool Running;
         public SmartPassOutcome? Outcome;
 

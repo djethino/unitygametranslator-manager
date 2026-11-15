@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    PARITY WITH THE PROTOTYPE, opt-in (never run by the checks, never shipped): the Manager's readings of a game's files and code against the
+    prototype's own outputs as WITNESS — every path is an argument, a witness is streamed (caches reach several GB). The rule of the port: the prototype is
+    the reference; a reading is accepted when it gives, for the same game, the same output. No AI, no network, nothing written in a game.
+    The witnesses and the games' folders live outside this repository (the driver that names them is private).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- the bench compares with another culture on purpose (it proves a reading does not depend on the machine's) -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/UnityGameTranslator.Manager.Core/UnityGameTranslator.Manager.Core.csproj" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+</Project>

@@ -164,14 +164,14 @@ internal static class StreamedAnswerChecks
         try
         {
             var ledger = new QuestionLedger(folder);
-            // 0: loading the model; 1: the first question, answered; 2: the second question, cut off; 3: the third, empty
+            // 0: loading the model; 1: the first question, answered; 2 and 3: the second question, cut off and cut off again (it is asked once more); 4: the third, empty
             var server = new Scripted
             {
                 Respond = n => n switch
                 {
                     0 => Sse("end", Words("Hi"), Finished, Done),
                     1 => Sse("end", Words("{\"answer\":\"all\"}"), Finished, Done),
-                    2 => Sse("end", Words("{\"ans")),
+                    2 or 3 => Sse("end", Words("{\"ans")),
                     _ => Sse("end", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}", Done),
                 },
             };
@@ -182,8 +182,17 @@ internal static class StreamedAnswerChecks
             Program.Check(stopped is QuestionNotRecorded && stopped.Message.Contains("The answer stopped before the end.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1,
                 "a question cut off is a question without an answer: said, entered in no ledger (only the first answer is there), and the pass is not stopped", stopped?.Message ?? "no exception");
             var nothing = Capture(() => asker.Ask("third"));
-            Program.Check(nothing is QuestionNotRecorded && nothing.Message.Contains("The model returned an empty answer. Change the model or its level for this step in Smart defaults.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 4,
+            Program.Check(nothing is QuestionNotRecorded && nothing.Message.Contains("The model returned an empty answer. Change the model or its level for this step in Smart defaults.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 5,
                 "an empty answer is a question without an answer too: entered in no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
+            // 🔴 a request that DIES on the way is asked once more (the prototype did): cut once and answered the second time, it is answered; not there twice, it stops the pass
+            var again = new Scripted { Respond = n => n == 1 ? Sse("drop", Words("{\"ans")) : Sse("end", Words("{\"answer\":\"all\"}"), Finished, Done) };
+            var retried = new PassModel(ProbeOver(again), Server, Chosen, Context).Ask("routing", "q");
+            Program.Check(retried == "{\"answer\":\"all\"}" && again.Bodies.Count == 3, "an answer cut off by a dropped connection is asked once more, and answered: load, the question, the question again", $"{again.Bodies.Count} requests");
+            var calls = 0;
+            var deaf = new Scripted { Respond = n => n == 0 ? Sse("end", Words("Hi"), Finished, Done) : (++calls > 0 ? throw new HttpRequestException("refused") : null!) };
+            var deafEnded = Capture(() => new PassModel(ProbeOver(deaf), Server, Chosen, Context).Ask("routing", "q"));
+            Program.Check(deafEnded is PassRefused { Reason: var deafSaid } && deafSaid.StartsWith("Cannot reach the AI server", StringComparison.Ordinal) && calls == 2,
+                "a server that is not there when asked, and not there the second time, stops the pass after exactly one more try", $"{calls} tries");
             var loading = new List<string>();
             var first = new Scripted { Respond = _ => Sse("end", Words("ok"), Finished, Done) };
             new PassModel(ProbeOver(first), Server, Chosen, Context) { Heard = loading.Add }.Ask("routing", "q");

@@ -540,7 +540,7 @@ public sealed class AiServerProbe
         (messages, temperature, maxTokens, seed) =>
         {
             var wire = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray();
-            return SendAsync(baseUrl, model, wire, temperature, maxTokens, effort, ct, seed, apiKey, heard: heard)
+            return AskAgainOnceAsync(() => SendAsync(baseUrl, model, wire, temperature, maxTokens, effort, ct, seed, apiKey, heard: heard), heard, ct)
                 .GetAwaiter().GetResult();
         };
 
@@ -660,8 +660,26 @@ public sealed class AiServerProbe
 
         // The temperature of a question with a schema is the prototype's (`Ai.cs:90`, 0.2, the one every recorded answer was measured at); a line to translate keeps the mod's and the Model test's 0.
         double temperature = schema is null ? 0.0 : StructuredTemperature;
-        return await SendAsync(baseUrl, model, messages, temperature, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard)
+        return await AskAgainOnceAsync(() => SendAsync(baseUrl, model, messages, temperature, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard), heard, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A request that DIED on the way — nothing answered at the address, or the stream closed before its end — is asked once more, as the prototype did (`Ai.cs:144-177`: one more try on a dropped
+    /// connection or a runner that stopped). The stream gives the signal at once, so nothing is watched by a clock. The second failure is the answer: it stops the pass when the server is not there,
+    /// and leaves the question without an answer when only the answer was cut.
+    /// </summary>
+    private async Task<string?> AskAgainOnceAsync(Func<Task<string?>> send, Action<string>? heard, CancellationToken ct)
+    {
+        var answer = await send().ConfigureAwait(false);
+        if (answer is null && LastFailure is { Kind: AiFailureKind.Unreachable or AiFailureKind.Cut } died && !ct.IsCancellationRequested)
+        {
+            Journal.Event("AiServerProbe.AskedAgain", died.Account);
+            heard?.Invoke("The request died: asking again…");
+            answer = await send().ConfigureAwait(false);
+        }
+
+        return answer;
     }
 
     /// <summary>The temperature the prototype asked every question of the smart chain at (`prototypes/recipe-probe/Ai.cs:90`).</summary>

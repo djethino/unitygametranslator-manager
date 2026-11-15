@@ -160,25 +160,21 @@ public partial class MainWindow
         if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result));
         head.Children.Add(gestures);
 
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var toggle = new Button { Content = open ? "▾" : "▸", FontSize = 11, Padding = new Avalonia.Thickness(4, 0), Background = Avalonia.Media.Brushes.Transparent };
-        ToolTip.SetTip(toggle, open ? "Fold this step." : "Open this step.");
-        toggle.Click += (_, _) => { held.Opened[phase.Id] = !open; RedrawSmart(report); };
-        title.Children.Add(toggle);
-        title.Children.Add(new TextBlock { Text = $"{step.Number}  {step.Title}", FontWeight = open ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(step.Tone == CardTone.Muted ? "TextMuted" : "TextPrimary") });
+        var title = new TextBlock { Text = $"{step.Number}  {step.Title}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(step.Tone == CardTone.Muted ? "TextMuted" : "TextPrimary") };
         head.Children.Add(title);
-        block.Children.Add(head);
+        var header = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
+        header.Children.Add(head);
 
         string tone = step.Tone switch { CardTone.Good => "TextPrimary", CardTone.Warning => "StatusWarning", CardTone.Muted => "TextMuted", _ => "TextSecondary" };
         string said = step.State + (status.State == PhaseState.Done && record is not null ? $" · {PassPhases.CountWords(phase.Id, record.Count)}" : "");
-        block.Children.Add(new TextBlock { Text = said, FontSize = 12, Margin = new Avalonia.Thickness(26, 0, 0, 0), TextWrapping = TextWrapping.Wrap, Foreground = Brush(tone) });
-        if (step.Why is { } why) block.Children.Add(Note(why, Tone.Warning));
+        header.Children.Add(new TextBlock { Text = said, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush(tone) });
+        if (step.Why is { } why) header.Children.Add(Note(why, Tone.Warning));
 
+        // the body of the fold: what moves while the step runs, then what is only wanted when the step is open
         if (hereNow && run is not null) block.Children.Add(RunningDetails(report, run, phase));
-        if (!open) return Indented(block);
 
         // what is shown only when the step is open: the model (and where to change it), what it needs of a model, what is kept, Reset
-        var details = new StackPanel { Spacing = 4, Margin = new Avalonia.Thickness(26, 0, 0, 0) };
+        var details = new StackPanel { Spacing = 4 };
         var models = string.Join(", ", phase.Kinds.Select(k => inputs.ChoiceOf(k).Choice?.Model).Where(m => m is not null).Distinct());
         var modelLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         modelLine.Children.Add(new TextBlock { Text = "Model: " + (models.Length > 0 ? models : "none chosen"), FontSize = 12, Foreground = Brush("TextSecondary"), VerticalAlignment = VerticalAlignment.Center });
@@ -209,21 +205,18 @@ public partial class MainWindow
         else if (step.WhyNotReset is { } whyNot && status.State != PhaseState.NotRun) details.Children.Add(Note(whyNot));
 
         block.Children.Add(details);
-        return Indented(block);
-    }
 
-    private static Control Indented(Control block) => new Border
-    {
-        Child = block,
-        Padding = new Avalonia.Thickness(0, 6),
-        BorderThickness = new Avalonia.Thickness(0, 1, 0, 0),
-        BorderBrush = Brush("BorderSubtle"),
-    };
+        // 🔴 the ordinary Expander, with the theme's colours and its motion: no second way to fold. A step that the PASS opens (the one that starts, the one that fails) is built already open; what the
+        // person opens or folds is kept for the session, and never makes the page be drawn again.
+        var fold = new Expander { Header = header, Content = block, IsExpanded = open, HorizontalAlignment = HorizontalAlignment.Stretch };
+        fold.PropertyChanged += (_, e) => { if (e.Property == Expander.IsExpandedProperty) held.Opened[phase.Id] = fold.IsExpanded; };
+        return fold;
+    }
 
     /// <summary>What a person looks at while a step runs: the task in hand (the state of the model, or the wait for the server with its gesture), how far it is, and what has no answer so far. Updated in place.</summary>
     private Control RunningDetails(GameReport report, SmartRun run, PassPhase phase)
     {
-        var panel = new StackPanel { Spacing = 4, Margin = new Avalonia.Thickness(26, 0, 0, 0) };
+        var panel = new StackPanel { Spacing = 4 };
         var task = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") };
         var count = new TextBlock { FontSize = 12, Foreground = Brush("TextPrimary") };
         var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsIndeterminate = true };

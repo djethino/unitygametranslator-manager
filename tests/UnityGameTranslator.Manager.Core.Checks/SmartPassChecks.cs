@@ -45,7 +45,7 @@ internal static class SmartPassChecks
             Program.Check(Refusals(Ready(game)).Count == 0, "a game that can be read, a server, a model for every kind and two languages that differ: nothing refuses", "");
 
             // 🔴 neither a game that runs nor little memory free keeps a pass from starting (none of it was in the prototype, nobody asked for it): the memory is told, never a reason to grey the button
-            Program.Check(Refusals(Ready(game, free: 100L << 20)).Count == 0 && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).StartsWith("About 3", StringComparison.Ordinal) && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).Contains("MB free", StringComparison.Ordinal),
+            Program.Check(Refusals(Ready(game, free: 100L << 20)).Count == 0 && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).StartsWith("It needs about 3", StringComparison.Ordinal) && SmartPassPlan.MemoryLine(3500L << 20, 6000L << 20).Contains("MB are free", StringComparison.Ordinal),
                 "little memory free refuses nothing; the pass says what it announces and what is free", "");
 
             var noServer = SmartPassPlan.Refusals(Ready(game, server: new SmartServer(null, null, SmartServerSource.NotSet)));

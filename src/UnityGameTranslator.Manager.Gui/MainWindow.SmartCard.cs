@@ -105,7 +105,7 @@ public partial class MainWindow
 
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
         var facts = new List<string> { state.Answers == 0 ? "No answer is kept for this game." : $"{Composition.Amount(state.Answers, "answer", "answers")} kept ({size}), on this computer, never sent." };
-        facts.Add("Memory: " + SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory));
+        facts.Add(SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory));
         block.Children.Add(Note(string.Join(" · ", facts)));
 
         // the reading of the game's files comes before every step: said here, with what it could not read

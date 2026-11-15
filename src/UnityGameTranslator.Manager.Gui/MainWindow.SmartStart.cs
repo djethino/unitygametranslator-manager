@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Install;
 using UnityGameTranslator.Manager.Core.Model;
 using static UnityGameTranslator.Manager.Gui.Ui;
@@ -35,7 +36,12 @@ public partial class MainWindow
         string path = report.Game.Path;
         var chosen = SmartStartOf(path);
         var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(Intro("This game already has a translation. Choose how the pass starts, before you start it."));
+        string folder = SmartGameState.Folder(_platform, path);
+        bool reached = SmartStarts.Reached(folder);
+        panel.Children.Add(Intro("This game already has a translation. Choose how the pass starts."));
+        // a pass already past the translation step: changing the start asks for that step again, and nothing answered is lost
+        if (reached && chosen != SmartStarts.Recorded(folder))
+            panel.Children.Add(Note($"This pass was started as \"{SmartStarts.Label(SmartStarts.Recorded(folder))}\". Changing it runs the translation step again. The answers kept stay.", Tone.Warning));
         foreach (var start in new[] { SmartStart.FromTranslation, SmartStart.ZeroLinesOnly, SmartStart.ZeroEverything })
         {
             var text = new StackPanel { Spacing = 1 };

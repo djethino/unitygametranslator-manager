@@ -169,6 +169,15 @@ public static class PhaseStore
         File.Move(temp, path, overwrite: true);
     }
 
+    /// <summary>Makes a phase read as NOT RUN again — its record and its result gone — and keeps every answer: the next run asks only what the ledger does not hold.</summary>
+    public static void Forget(string folder, string phase)
+    {
+        var records = Read(folder);
+        if (records.ContainsKey(phase)) Write(folder, records.Values.Where(r => r.Id != phase));
+        string result = ResultFile(folder, phase);
+        if (File.Exists(result)) File.Delete(result);
+    }
+
     public static void WriteResult(string folder, string phase, PhaseResult result)
     {
         Directory.CreateDirectory(folder);

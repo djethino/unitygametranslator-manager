@@ -7,7 +7,7 @@ internal static class SmartStartChecks
 {
     private const string File = """
     {
-      "_engine_version": 1, "_uuid": "u-1",
+      "_engine_version": 1, "_uuid": "u-1", "_forked_from": { "site_id": 12 },
       "_fonts": { "a": {}, "b": {}, "c": {} },
       "_font_overrides": [ {}, {} ],
       "_exclusions": [ {} ],
@@ -25,7 +25,7 @@ internal static class SmartStartChecks
     {
         Program.Section("What a translation holds, and the three ways to start on it");
         var held = TranslationHeld.Of(File);
-        Program.Check(held is { Validated: 5, Unvalidated: 4, Interface: 1, Fonts: 3, FontRules: 2, ImageReplacements: 0, Exclusions: 1, Variables: 2, HasSettings: true, HasIdentity: true },
+        Program.Check(held is { Validated: 5, Unvalidated: 4, Interface: 1, Fonts: 3, FontRules: 2, ImageReplacements: 0, Exclusions: 1, Variables: 2, HasSettings: true, HasLink: true },
             "lines are counted by who stands behind them (H, V, S validated; A, untagged and bare unvalidated; M the mod's own), sections by what they hold; an underscored name that holds a line is a line, a section nobody knows is not",
             held is null ? "null" : held.ToString());
         Program.Check(TranslationHeld.Of("not json") is null && TranslationHeld.Of("[1,2]") is null, "a file that is not a translation is not counted as an empty one", "");
@@ -34,9 +34,9 @@ internal static class SmartStartChecks
         Program.Check(SmartStarts.Replaces(SmartStart.FromTranslation, held) is null && SmartStarts.Keeps(SmartStart.FromTranslation, held)!.StartsWith("Keeps all 9 lines.", StringComparison.Ordinal),
             "starting from the translation replaces nothing and says that the validated lines are never changed", SmartStarts.Keeps(SmartStart.FromTranslation, held) ?? "");
         Program.Check(SmartStarts.Replaces(SmartStart.ZeroLinesOnly, held) == "Replaces the 9 lines in this game (5 validated, 4 unvalidated)."
-                      && SmartStarts.Keeps(SmartStart.ZeroLinesOnly, held) == "Keeps fonts (3), font rules (2), exclusions (1), variables (2), settings and this translation's identity.",
+                      && SmartStarts.Keeps(SmartStart.ZeroLinesOnly, held) == "Keeps fonts (3), font rules (2), exclusions (1), variables (2) and settings. It stays linked to the published translation.",
             "zero, lines only: the lines are named with their two counts, and what stays is listed", SmartStarts.Replaces(SmartStart.ZeroLinesOnly, held) + " " + SmartStarts.Keeps(SmartStart.ZeroLinesOnly, held));
-        Program.Check(SmartStarts.Replaces(SmartStart.ZeroEverything, held) == "Replaces the 9 lines in this game (5 validated, 4 unvalidated), fonts (3), font rules (2), exclusions (1), variables (2), settings and this translation's identity."
+        Program.Check(SmartStarts.Replaces(SmartStart.ZeroEverything, held) == "Replaces the 9 lines in this game (5 validated, 4 unvalidated), fonts (3), font rules (2), exclusions (1), variables (2) and settings. It becomes a new translation, no longer linked to the published one."
                       && SmartStarts.Keeps(SmartStart.ZeroEverything, held) is null,
             "zero, everything: every section that goes is named, and nothing else is promised to stay", SmartStarts.Replaces(SmartStart.ZeroEverything, held) ?? "");
 
@@ -53,8 +53,29 @@ internal static class SmartStartChecks
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 
+        // a pass started one way and started again another way: the step that read the person's lines is made again, the answers stay
+        string started = Path.Combine(Path.GetTempPath(), "ugt-check-begin-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(started);
+            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(started, new[]
+            {
+                new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord("placeholders", DateTimeOffset.Now, "a", "b", 1, "x", Array.Empty<string>()),
+                new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord("translation", DateTimeOffset.Now, "b", "c", 1, "x", Array.Empty<string>()),
+            });
+            System.IO.File.WriteAllText(Path.Combine(started, "translation.json"), "{}");
+            System.IO.File.WriteAllText(Path.Combine(started, "routing.ledger.jsonl"), "kept");
+            Program.Check(!SmartStarts.Begin(started, SmartStart.FromTranslation) && System.IO.File.Exists(Path.Combine(started, "translation.json")), "started the same way again: nothing is undone", "");
+            Program.Check(SmartStarts.Begin(started, SmartStart.ZeroLinesOnly), "started another way: the translation step is made again", "");
+            var left = UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Read(started);
+            Program.Check(!left.ContainsKey("translation") && left.ContainsKey("placeholders") && !System.IO.File.Exists(Path.Combine(started, "translation.json")) && System.IO.File.ReadAllText(Path.Combine(started, "routing.ledger.jsonl")) == "kept",
+                "its record and its file go, the steps before it and every answer kept stay", string.Join(",", left.Keys));
+            Program.Check(SmartStarts.Recorded(started) == SmartStart.ZeroLinesOnly, "and the new way is the one kept", "");
+        }
+        finally { if (Directory.Exists(started)) Directory.Delete(started, true); }
+
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
-        Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated).",
+        Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated). It becomes a new translation.",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");
         Program.Check(new[] { SmartStart.FromTranslation, SmartStart.ZeroLinesOnly, SmartStart.ZeroEverything }.Select(SmartStarts.Label).Distinct().Count() == 3
                       && SmartStarts.Label(SmartStart.FromTranslation) == "Start from this game's translation",

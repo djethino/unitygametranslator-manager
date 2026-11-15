@@ -192,6 +192,7 @@ internal static class Program
         Run("SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated", SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated);
         Run("SmartCompletionChecks.RefusesWhatItCannotPutTogether", SmartCompletionChecks.RefusesWhatItCannotPutTogether);
         Run("SmartCompletionChecks.StartFromZero", SmartCompletionChecks.StartFromZero);
+        Run("SmartCompletionChecks.StartFromZeroEverythingEndToEnd", SmartCompletionChecks.StartFromZeroEverythingEndToEnd);
         Run("SmartCompletionChecks.WritesAsASmartCompletion", SmartCompletionChecks.WritesAsASmartCompletion);
         Run("LineEndingChecks.ManyWaysOneFile", LineEndingChecks.ManyWaysOneFile);
         Run("PublishFormatChecks.Wall", PublishFormatChecks.Wall);

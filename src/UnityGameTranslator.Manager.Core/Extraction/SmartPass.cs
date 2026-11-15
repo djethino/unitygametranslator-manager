@@ -42,8 +42,8 @@ public static class SmartPassPlan
         return DataFolder(gamePath) is null ? "UGT Manager cannot find the data folder of this game." : null;
     }
 
-    /// <summary>The memory a pass announces, and what the machine has.</summary>
-    public static string MemoryLine(long estimate, long free) => $"About {estimate / 1048576:N0} MB of memory, {free / 1048576:N0} MB free.";
+    /// <summary>The RAM a pass needs at its peak, and what the machine has free: two measured facts, said as such.</summary>
+    public static string MemoryLine(long estimate, long free) => $"It needs about {estimate / 1048576:N0} MB of RAM. {free / 1048576:N0} MB are free.";
 
     /// <summary>Every reason the pass cannot start now, in the order a person fixes them; empty when it may.</summary>
     /// <param name="kinds">The kinds of action the pass will ask a model: all of them for a whole pass, those of a phase for a phase run alone. A kind with no model chosen is a reason only if it is asked.</param>

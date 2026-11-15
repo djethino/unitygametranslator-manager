@@ -141,4 +141,31 @@ internal static class SmartCompletionChecks
         }
         finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
     }
+
+    public static void StartFromZeroEverythingEndToEnd()
+    {
+        Program.Section("Start from zero, everything: the pass's file takes the file's place, and what was there is backed up");
+        string game = Path.Combine(Path.GetTempPath(), "ugt-check-everything-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var descriptor = new UnityGameTranslator.Manager.Core.Model.LoaderDescriptor { Id = "bepinex5", PluginDir = "BepInEx/plugins", UserDataDir = "BepInEx/plugins/UnityGameTranslator" };
+            var install = new UnityGameTranslator.Manager.Core.Model.GameInstall { Name = "everything", Path = game };
+            string folder = Path.Combine(game, "BepInEx", "plugins", "UnityGameTranslator");
+            Directory.CreateDirectory(folder);
+            File.Copy(typeof(TranslationFormat).Assembly.Location, Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.PluginAssemblyName));
+            string file = Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.TranslationFileName);
+            string ancestor = Path.Combine(folder, UnityGameTranslator.Manager.Core.Detection.LocalTranslationProbe.AncestorFileName);
+            File.WriteAllText(file, Mine);
+            File.WriteAllText(ancestor, "{\"_uuid\":\"own-lineage\"}");
+
+            var written = new TranslationInstaller(platform: null).Install(install, descriptor, Pass, serverHash: null, installedFrom: "UGT Manager (Smart)", reason: BackupReason.SmartReplaced);
+            var now = Obj(File.ReadAllText(file));
+            Program.Check(written.Written && now["_uuid"]!.ToString() == "pass-lineage" && now["_forked_from"] is null && now["_fonts"] is null && now["Engine"]!["v"]!.ToString() == "Machine moteur" && now["Old"] is null,
+                "the file is the pass's: its lines, its identity, none of the old file's lines, fonts or link to the published translation", written.Failure ?? "");
+            Program.Check(!File.Exists(ancestor), "the ancestor of the old lineage is gone: it described an agreement about another file", "");
+            var back = TranslationBackupStore.List(game, descriptor);
+            Program.Check(back.Count == 1 && back[0].Reason == BackupReason.SmartReplaced, "what was there is kept, under the reason « replaced »", back.Count == 1 ? back[0].Reason.ToString() : back.Count.ToString());
+        }
+        finally { if (Directory.Exists(game)) Directory.Delete(game, true); }
+    }
 }

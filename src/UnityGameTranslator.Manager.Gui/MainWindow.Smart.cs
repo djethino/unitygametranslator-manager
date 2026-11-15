@@ -338,7 +338,7 @@ public partial class MainWindow
         var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
         var mineLines = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Lines(File.ReadAllText(mineFile)) : null;
         string smartFolder = SmartGameState.Folder(_platform, path);
-        SmartStarts.Remember(smartFolder, start);
+        SmartStarts.Begin(smartFolder, start);
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,

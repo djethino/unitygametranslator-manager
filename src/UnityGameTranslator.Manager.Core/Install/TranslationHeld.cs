@@ -1,6 +1,7 @@
 using System.Text.Json;
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Diagnostics;
+using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Model;
 
 namespace UnityGameTranslator.Manager.Core.Install;
@@ -17,10 +18,10 @@ namespace UnityGameTranslator.Manager.Core.Install;
 /// <param name="Unvalidated">Lines a machine wrote and nobody has validated: `A` — and a bare line, which the format reads as `A`.</param>
 /// <param name="Interface">`M`, the mod's own interface lines of an older file: not lines of the game.</param>
 /// <param name="HasSettings">The game's settings section (`_settings`) holds something.</param>
-/// <param name="HasIdentity">The file carries its lineage: a `_uuid`.</param>
+/// <param name="HasLink">The file is linked to a translation published on the site: it was taken from one (a fork, `_forked_from`) or sent to one (`_source`).</param>
 public sealed record TranslationHeld(
     int Validated, int Unvalidated, int Interface,
-    int Fonts, int FontRules, int ImageReplacements, int Exclusions, int Variables, bool HasSettings, bool HasIdentity)
+    int Fonts, int FontRules, int ImageReplacements, int Exclusions, int Variables, bool HasSettings, bool HasLink)
 {
     /// <summary>Lines of the game (what a pass writes): everything but the mod's interface lines.</summary>
     public int GameLines => Validated + Unvalidated;
@@ -74,7 +75,7 @@ public sealed record TranslationHeld(
                 : 0;
 
             return new TranslationHeld(validated, unvalidated, iface, Count("_fonts"), Count("_font_overrides"), Count("_image_replacements"), Count("_exclusions"), Count("_variables"),
-                Count("_settings") > 0, root.TryGetProperty("_uuid", out var uuid) && uuid.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(uuid.GetString()));
+                Count("_settings") > 0, root.TryGetProperty("_forked_from", out var forked) && forked.ValueKind == JsonValueKind.Object || root.TryGetProperty("_source", out var source) && source.ValueKind == JsonValueKind.Object);
         }
     }
 }
@@ -107,13 +108,10 @@ public static class SmartStarts
     {
         if (start == SmartStart.FromTranslation) return null;
         var parts = new List<string> { $"the {Composition.Amount(held.GameLines, "line", "lines")} in this game ({held.Validated} validated, {held.Unvalidated} unvalidated)" };
-        if (start == SmartStart.ZeroEverything)
-        {
-            parts.AddRange(held.Sections());
-            if (held.HasIdentity) parts.Add("this translation's identity");
-        }
+        if (start == SmartStart.ZeroEverything) parts.AddRange(held.Sections());
 
-        return "Replaces " + Join(parts) + ".";
+        // what becomes of the translation itself, said as what it means for the person: it is no longer the one they took or sent
+        return "Replaces " + Join(parts) + "." + (start == SmartStart.ZeroEverything ? " It becomes a new translation" + (held.HasLink ? ", no longer linked to the published one." : ".") : "");
     }
 
     /// <summary>What this start keeps beyond the lines it does not touch, as one sentence; null when there is nothing to say.</summary>
@@ -125,8 +123,8 @@ public static class SmartStarts
                 return held.GameLines == 0 ? null : $"Keeps all {Composition.Amount(held.GameLines, "line", "lines")}. The {held.Validated} validated ones are never changed; the {held.Unvalidated} unvalidated ones are replaced when the pass writes another text.";
             case SmartStart.ZeroLinesOnly:
                 var kept = held.Sections().ToList();
-                if (held.HasIdentity) kept.Add("this translation's identity");
-                return kept.Count == 0 ? null : "Keeps " + Join(kept) + ".";
+                string? link = held.HasLink ? " It stays linked to the published translation." : null;
+                return kept.Count == 0 && link is null ? null : (kept.Count == 0 ? "" : "Keeps " + Join(kept) + ".") + link;
             default:
                 return null;
         }
@@ -169,6 +167,29 @@ public static class SmartStarts
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, ModeFile), start.ToString());
     }
+
+    /// <summary>
+    /// A pass is STARTED: the way it starts is kept with it, and when it differs from the way the pass of this folder was started the part of the pass that depended on it is made again — the translation
+    /// step reads the lines a person stands behind, so its record and the file it made go (every answer the ledger holds stays: the step asks only what it lacks). True when something was undone.
+    /// </summary>
+    public static bool Begin(string folder, SmartStart start)
+    {
+        bool changed = Recorded(folder) != start && PhaseStore.Read(folder).ContainsKey(TranslationPhase);
+        if (changed)
+        {
+            PhaseStore.Forget(folder, TranslationPhase);
+            string made = Path.Combine(folder, "translation.json");
+            if (File.Exists(made)) File.Delete(made);
+        }
+
+        Remember(folder, start);
+        return changed;
+    }
+
+    private const string TranslationPhase = "translation";
+
+    /// <summary>Whether the pass of this folder has gone as far as the translation step: the way it was started then matters, and changing it asks for that step again.</summary>
+    public static bool Reached(string folder) => PhaseStore.Read(folder).ContainsKey(TranslationPhase);
 
     /// <summary>The way the pass of this folder was started; <see cref="SmartStart.FromTranslation"/> when nothing says (a pass of a game that had no translation was given nothing).</summary>
     public static SmartStart Recorded(string folder) =>

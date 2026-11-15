@@ -186,7 +186,7 @@ public sealed class TranslationInstaller
     /// into a backup first (<see cref="BackupReason.SmartCompleted"/>), and written beside then moved. ⚠ The ancestor is NOT touched: completing is a local change like an edit
     /// (<see cref="WriteEditedSession"/>), so what the file last agreed on with a published version is still true.
     /// </summary>
-    public TranslationWriteResult WriteCompleted(GameInstall game, LoaderDescriptor descriptor, string completedJson)
+    public TranslationWriteResult WriteCompleted(GameInstall game, LoaderDescriptor descriptor, string completedJson, BackupReason reason = BackupReason.SmartCompleted)
     {
         if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
         if (FormatGuard.Refusal(game.Path, descriptor, completedJson) is { } tooNew) return new TranslationWriteResult(false, false, tooNew);
@@ -200,7 +200,7 @@ public sealed class TranslationInstaller
         try
         {
             Directory.CreateDirectory(folder);
-            TranslationBackupStore.TakeAutomatic(game.Path, descriptor, BackupReason.SmartCompleted, "UGT Manager (Smart)");
+            TranslationBackupStore.TakeAutomatic(game.Path, descriptor, reason, "UGT Manager (Smart)");
             var kept = File.Exists(target);
             var temp = target + ".tmp";
             File.WriteAllText(temp, FormatGuard.Stamped(completedJson), new UTF8Encoding(false));

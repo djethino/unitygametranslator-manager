@@ -132,6 +132,38 @@ public static class SmartStarts
         }
     }
 
+    /// <summary>The translations a person stands behind in their file (an H with words, a V, an S), by text: what a pass is given and never asks again (<see cref="GivenLines"/>). Null when the file cannot be read.</summary>
+    public static IReadOnlyDictionary<string, string>? Given(string mineJson)
+    {
+        try
+        {
+            if (Detection.LocalTranslationProbe.ReadFile(mineJson) is not { } file) return null;
+            var given = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, line) in file.Lines)
+                if (line.Value is { } text && Merge.IsGameLine(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!) && Merge.IsByHand(string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!, text))
+                    given[key] = text;
+            return given;
+        }
+        catch (JsonException)
+        {
+            Journal.Note("SmartStarts", "a translation file that is not JSON was asked for the lines a person stands behind: none given");
+            return null;
+        }
+    }
+
+    private const string ModeFile = "start.txt";
+
+    /// <summary>Written when a pass is started: the way it was started, so that its file is applied the way it was made (a pass run with a person's lines given is not the pass of a start from zero).</summary>
+    public static void Remember(string folder, SmartStart start)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, ModeFile), start.ToString());
+    }
+
+    /// <summary>The way the pass of this folder was started; <see cref="SmartStart.FromTranslation"/> when nothing says (a pass of a game that had no translation was given nothing).</summary>
+    public static SmartStart Recorded(string folder) =>
+        File.Exists(Path.Combine(folder, ModeFile)) && Enum.TryParse<SmartStart>(File.ReadAllText(Path.Combine(folder, ModeFile)).Trim(), out var start) ? start : SmartStart.FromTranslation;
+
     private static string Join(IReadOnlyList<string> parts) =>
         parts.Count <= 1 ? string.Join("", parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
 }

@@ -42,6 +42,17 @@ internal static class SmartStartChecks
 
         var captured = TranslationHeld.Of("""{ "a": { "v": "", "t": "H" }, "b": { "v": "x", "t": "H" } }""")!;
         Program.Check(captured is { Validated: 1, Unvalidated: 1 }, "an H with nothing in it is a text met in the game and not written: nobody stands behind it (the socle's Merge.IsByHand)", captured.ToString());
+        var given = SmartStarts.Given("""{ "A": { "v": "a", "t": "V" }, "B": { "v": "b", "t": "H" }, "C": { "v": "c", "t": "S" }, "D": { "v": "d", "t": "A" }, "E": { "v": "", "t": "H" }, "F": { "v": "f", "t": "M" }, "G": "g" }""");
+        Program.Check(given is { Count: 3 } && given["A"] == "a" && given["B"] == "b" && given["C"] == "c", "what a pass is given is what a person stands behind (V, H with words, S): not an A, a capture nobody wrote, the mod's interface or a bare line", given is null ? "null" : string.Join(",", given.Keys));
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-start-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Program.Check(SmartStarts.Recorded(folder) == SmartStart.FromTranslation, "a pass that recorded nothing was started from the translation", "");
+            SmartStarts.Remember(folder, SmartStart.ZeroLinesOnly);
+            Program.Check(SmartStarts.Recorded(folder) == SmartStart.ZeroLinesOnly, "the way a pass was started is kept with it", "");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
         Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated).",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");

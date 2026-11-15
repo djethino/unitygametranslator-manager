@@ -1007,7 +1007,9 @@ public sealed class AiServerProbe
     {
         var messages = new[] { new { role = "user", content = "Hi" } };
         await SendAsync(baseUrl, model, messages, 0.0, 1, effort, ct, apiKey: apiKey, heard: heard, loading: true).ConfigureAwait(false);
-        return LastFailure;
+        // 🔴 One token is the point, not an answer: a model that reasons uses it on its reasoning and is « cut at its length limit », or writes nothing. That model IS loaded and has generated; the same
+        // outcome read as a failure left the pass believing it had to load the model again before every question (and let go of the others each time).
+        return LastFailure is { Kind: AiFailureKind.Truncated or AiFailureKind.Empty } ? null : LastFailure;
     }
 
     private async Task<AiTrial> TryOnceAsync(string baseUrl, string model, string? effort,

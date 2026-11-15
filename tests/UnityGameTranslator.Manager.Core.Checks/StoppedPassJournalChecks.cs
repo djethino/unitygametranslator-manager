@@ -111,6 +111,16 @@ internal static class StoppedPassJournalChecks
         Program.Check(asked.Contains("\"max_tokens\":200", StringComparison.Ordinal) && asked.Contains("\"temperature\":0", StringComparison.Ordinal) && !asked.Contains("\"temperature\":0.", StringComparison.Ordinal),
             "the translation of a line is asked as the mod asks it: the budget of the mod's formula (here 200) and temperature 0", asked.Length > 200 ? asked[^200..] : asked);
 
+        // a model that reasons uses the one token of its loading on its reasoning: it is loaded all the same, and is loaded ONCE (not again before every question)
+        int sent = 0;
+        var loadsOnce = new Scripted { Respond = () => sent++ == 0
+            ? Stream("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"}}]}", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]")
+            : Stream("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"answer\\\":\\\"all\\\"}\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") };
+        var loaded = new PassModel(ProbeOver(loadsOnce), new SmartServer(Url, null, SmartServerSource.Own), Chosen, Context);
+        string first = loaded.Ask("routing", "q1"), second = loaded.Ask("routing", "q2");
+        Program.Check(first.Contains("all", StringComparison.Ordinal) && second.Contains("all", StringComparison.Ordinal) && loadsOnce.Bodies.Count == 3,
+            "a loading cut at its one token is a model that is loaded: one request to load, then one per question", $"{loadsOnce.Bodies.Count} requests");
+
         // 3. an empty reply carries the reason the model gave for stopping
         before = Text().Length;
         var empty = Capture(() => new PassModel(ProbeOver(new Scripted { Respond = () => Stream("data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}", "data: [DONE]") }),

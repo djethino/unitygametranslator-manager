@@ -219,7 +219,7 @@ public static class ColdChain
 
         Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units, shaped), shaped.Missing.Count);
         guard?.Check("the game's code");
-        var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
+        var facts = (CodeReaders.For(input.GameFolder, data) ?? throw new InvalidOperationException("no reader reads this game's code: the pass is refused before it starts")).Facts().Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);
         var variables = GameVariables.Find(facts, tokens.Tokens);
         var markup = GameTokens.MarkupReplacements(facts, shaped.Units, tokens.Tokens);

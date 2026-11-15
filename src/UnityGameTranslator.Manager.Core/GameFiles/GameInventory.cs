@@ -145,15 +145,15 @@ public sealed class GameInventory
     public static GameInventory Read(string game, string dataFolder, long memoryBytes, string? engineVersion = null, Action<int, int>? progress = null)
     {
         var notRead = new List<string>();
-        string managed = Path.Combine(dataFolder, "Managed");
-        if (!Directory.Exists(managed) || File.Exists(Path.Combine(game, "GameAssembly.dll")))
+        // the reader of this game's code, chosen by how it was built; none: said, never read in part
+        if (CodeReaders.For(game, dataFolder) is not { } codeReader)
         {
             notRead.Add("this game runs on IL2CPP: its code and the fields of its scripts are not read yet");
             return new GameInventory(Array.Empty<InventorySource>(), Array.Empty<IReadOnlyList<KeyValuePair<string, string>>>(),
                 SceneTree.Read(dataFolder, engineVersion), notRead, engineVersion);
         }
 
-        var code = MonoCodeLiterals.Read(managed);
+        var code = codeReader.Literals();
         foreach (var n in code.NotRead) notRead.Add("code: " + n);
 
         var assets = GameTextAssets.Read(dataFolder, engineVersion);

@@ -187,6 +187,7 @@ internal static class Program
         Run("FormatGuardChecks.ContentNotStamp", FormatGuardChecks.ContentNotStamp);
         Run("FormatGuardChecks.ReadsTheFieldsOfTheFormat2", FormatGuardChecks.ReadsTheFieldsOfTheFormat2);
         Run("SmartStartChecks.Words", SmartStartChecks.Words);
+        Run("SameNameChecks.Notes", SameNameChecks.Notes);
         Run("GivenLinesChecks.NeverAskedAgain", GivenLinesChecks.NeverAskedAgain);
         Run("GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked", GivenLinesChecks.WhatTheirLinesSayAboutATermIsNotAsked);
         Run("SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated", SmartCompletionChecks.CompletesWithoutTouchingWhatIsValidated);

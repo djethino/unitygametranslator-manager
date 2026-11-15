@@ -1030,6 +1030,7 @@ public partial class MainWindow : Window
         _mine.Clear();
         _accounts.Clear();
         _confirmedNames.Clear();
+        _sameName.Clear();
 
         // Where the time goes, per step — see UiStalls. A freeze here was measured once and fixed
         // (2026-09-19), then came back unnoticed (2026-09-27): the breakdown stays.
@@ -1060,6 +1061,9 @@ public partial class MainWindow : Window
             if (account.User is not null) _accounts[path] = account;
             if (confirmed is not null) _confirmedNames[path] = confirmed;
         }
+
+        // After every confirmed name is known: a game's shown name is the one confirmed for it, so two detected names can meet under one.
+        foreach (var (path, note) in SameNameNotes.Of(games.Select(g => new SameNameNotes.Entry(g.Path, ShownName(g), g.Store)))) _sameName[path] = note;
 
         UiStalls.Note(clock.ElapsedMilliseconds,
             $"RecomputeSituations {clock.ElapsedMilliseconds} ms over {games.Length} games: SettleSetupWay {settle} ms; "
@@ -2176,7 +2180,8 @@ public partial class MainWindow : Window
         (string? User, string? Server) Account,
         ServerStandingKind Standing,
         PlayState? Play = null,
-        string? Confirmed = null);
+        string? Confirmed = null,
+        string? SameName = null);
 
     /// <summary>
     /// The game each installation's player confirmed, by path — its name is the game's name
@@ -2184,6 +2189,8 @@ public partial class MainWindow : Window
     /// a changé ?"), the detected one beside it on the card when they differ.
     /// </summary>
     private readonly Dictionary<string, string> _confirmedNames = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The line under the name of a game that shares it with another (<see cref="SameNameNotes"/>), by path. Recomputed with the situations, read by the row and the card.</summary>
+    private readonly Dictionary<string, string> _sameName = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>The name a game is shown under: the one confirmed for it, else the one detected.</summary>
     private string ShownName(GameInstall game) =>
         _confirmedNames.TryGetValue(game.Path, out var confirmed) ? confirmed : game.Name;
@@ -2275,7 +2282,8 @@ public partial class MainWindow : Window
             account,
             ServerIdentity.For(_settings.Current, account, BuildInfo.ApiBaseUrl).Kind,
             _playStates.TryGetValue(game.Path, out var play) ? play : null,
-            _confirmedNames.TryGetValue(game.Path, out var confirmed) ? confirmed : null);
+            _confirmedNames.TryGetValue(game.Path, out var confirmed) ? confirmed : null,
+            _sameName.TryGetValue(game.Path, out var sameName) ? sameName : null);
     }
 
     /// <summary>
@@ -2439,6 +2447,12 @@ public partial class MainWindow : Window
         }
 
         var body = new StackPanel { Spacing = 3, Children = { heading } };
+
+        // A name another game carries too: where this one lives, so two rows of one name can be told apart (user, 2026-11-15). Nothing while the name is alone.
+        if (facts.SameName is { Length: > 0 } sameName)
+        {
+            body.Children.Add(new TextBlock { Text = sameName, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Brush("TextMuted") });
+        }
 
         // Said first, because it changes what every other line on this row is worth: a game that is
         // open cannot be set up or removed until it is closed, whatever its situation says.
@@ -5286,6 +5300,12 @@ public partial class MainWindow : Window
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Brush("TextMuted"),
             });
+        }
+
+        // The same line the list's row carries when another game has this name (SameNameNotes).
+        if (_sameName.TryGetValue(game.Path, out var sameNameNote))
+        {
+            text.Children.Add(new TextBlock { Text = sameNameNote, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted") });
         }
 
         // Right under the name, when the site files this game's translation under another game.

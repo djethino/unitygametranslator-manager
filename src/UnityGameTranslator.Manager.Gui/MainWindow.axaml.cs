@@ -2448,10 +2448,11 @@ public partial class MainWindow : Window
 
         var body = new StackPanel { Spacing = 3, Children = { heading } };
 
+        // Wrapped, never cut (as the card's FolderRow writes a path): two folders with a long shared start differ at the END.
         // A name another game carries too: where this one lives, so two rows of one name can be told apart (user, 2026-11-15). Nothing while the name is alone.
         if (facts.SameName is { Length: > 0 } sameName)
         {
-            body.Children.Add(new TextBlock { Text = sameName, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Brush("TextMuted") });
+            body.Children.Add(new TextBlock { Text = sameName, FontSize = 10, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted") });
         }
 
         // Said first, because it changes what every other line on this row is worth: a game that is

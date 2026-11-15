@@ -41,6 +41,9 @@ public partial class MainWindow
     private sealed class SmartRun
     {
         public CancellationTokenSource Stop = new();
+
+        /// <summary>Cancelled the moment a game is seen starting while this pass runs: the question in flight is cut, the model let go (<see cref="SmartPassRequest.GameStop"/>). Another act than the person's Pause: it says which.</summary>
+        public CancellationTokenSource GameStop = new();
         public bool Running;
         public SmartPassOutcome? Outcome;
 
@@ -328,6 +331,17 @@ public partial class MainWindow
     private string? RunningGameName() =>
         Dispatcher.UIThread.CheckAccess() ? RunningGameNameNow() : Dispatcher.UIThread.Invoke(RunningGameNameNow);
 
+    /// <summary>
+    /// The EVENT « a game has started », read where the window learns it (the sweep, the launch from here): every pass that runs is told at once, so the question it is waiting on is cut and its model let go. The check before
+    /// each request only looks at the next one; a server that must free memory for the game would otherwise wait for the answer of a pass that waits for the server. Nothing waits on a timer: the sweep is the window's own.
+    /// </summary>
+    private void GiveTheServerBack()
+    {
+        if (RunningGameNameNow() is null) return;
+        foreach (var run in _smartRuns.Values)
+            if (run.Running && !run.GameStop.IsCancellationRequested) run.GameStop.Cancel();
+    }
+
     private string? RunningGameNameNow() => _games.FirstOrDefault(g => _running.IsRunning(g)) is { } running ? ShownName(running) : null;
 
     private async Task StartSmartAsync(GameReport report, string? through = null)
@@ -351,7 +365,7 @@ public partial class MainWindow
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName);
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token);
         run.Wait.Changed = attention =>
         {
             run.Attention = attention;

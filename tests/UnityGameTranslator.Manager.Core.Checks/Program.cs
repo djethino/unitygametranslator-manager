@@ -155,6 +155,7 @@ internal static class Program
         Run("FamiliesChecks.Step", FamiliesChecks.Step);
         Run("PassModelChecks.Asking", PassModelChecks.Asking);
         Run("PassModelChecks.GivingTheServerBack", PassModelChecks.GivingTheServerBack);
+        Run("StuckQuestionChecks.Cutting", StuckQuestionChecks.Cutting);
         Run("PassModelChecks.Reasoning", PassModelChecks.Reasoning);
         Run("DerivedLinesChecks.Deriving", DerivedLinesChecks.Deriving);
         Run("LineQuestionChecks.Asking", LineQuestionChecks.Asking);
@@ -208,6 +209,7 @@ internal static class Program
         Run("PhaseChecks.Reading", PhaseChecks.Reading);
         Run("SmartKindWordsChecks.Words", SmartKindWordsChecks.Words);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
+        Run("PassProgressChecks.Quiet", PassProgressChecks.Quiet);
         Run("ReplyFormsChecks.Values", ReplyFormsChecks.Values);
         Run("ReplyFormsChecks.NotAnAnswer", ReplyFormsChecks.NotAnAnswer);
         Run("ReplyFormsChecks.Truncated", ReplyFormsChecks.Truncated);

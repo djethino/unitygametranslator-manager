@@ -70,10 +70,11 @@ public static class SmartPassPlan
 /// <param name="Wait">What a pass that cannot reach its server waits with, and what the screen reads it from; null: such a pass stops and says so.</param>
 /// <param name="ServerNow">The server and key as the settings hold them now, read at each try; null: the one given at the start.</param>
 /// <param name="GameRunning">The name of a game that is running now, or null (<see cref="PassModel.GameRunning"/>): looked at before every request; one running pauses the pass and gives the server back. Null: not looked at (the checks, the command line).</param>
+/// <param name="GameStop">Cancelled by the screen the moment it sees a game start: the question in flight is cut and its connection closed (what a Pause does), the model is let go, and the pass says it is paused for a game. Without it a game that starts while a question is being answered waits for that answer, and a server that must free memory for the game waits for the same answer: both wait.</param>
 /// <param name="Mine">The lines of the translation a person already made (<see cref="ColdChainInput.Mine"/>): the ones they stand behind are never asked, and what they write for a term decides it.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
                                       SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
-                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null);
+                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null, CancellationToken GameStop = default);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
@@ -116,14 +117,17 @@ public static class SmartPassRunner
         }
 
         var context = new PassContext(request.GameName, request.Source, request.Target);
-        var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop, request.Wait, request.ServerNow) { GameRunning = request.GameRunning };
+        // the person's stop and a game's start cut the same way: the request in flight is cancelled, so its connection is closed
+        using var halted = CancellationTokenSource.CreateLinkedTokenSource(stop, request.GameStop);
+        var halt = halted.Token;
+        var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, halt, request.Wait, request.ServerNow) { GameRunning = request.GameRunning };
         // what the server says a prompt costs is kept with the answers, for the model that was asked: a resumed pass cuts its questions the same way
         var calibration = new StoredCalibration(StoredCalibration.PathIn(request.Folder), model.ModelOf("hypotheses"));
         model.Calibration = calibration;
 
         ColdChainAnswers? answers = null;
         string where = "";
-        var guard = new PassGuard(stop: stop,
+        var guard = new PassGuard(stop: halt,
             seen: stage => { where = stage; request.Progress?.Doing(stage, null); progress?.Invoke(StageLine(stage, answers, request.Progress)); });
         // what the wait for a model is, as it goes: said beside where the pass is
         model.Progress = request.Progress;
@@ -180,6 +184,14 @@ public static class SmartPassRunner
             PassJournal.Ended($"pass {pass} paused, a game is running ({paused.Game})", $"stage \"{where}\"");
             model.UnloadOwn();
             return new SmartPassOutcome(null, paused.Message, true, answers.Counts(), null);
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && request.GameStop.IsCancellationRequested)
+        {
+            // a game started while a question was being answered: that question is cut (its connection closed), the model goes, and nothing of it is recorded
+            string game = request.GameRunning?.Invoke() ?? "A game";
+            PassJournal.Ended($"pass {pass} paused, a game started ({game})", $"stage \"{where}\"");
+            model.UnloadOwn();
+            return new SmartPassOutcome(null, new PassPausedForGame(game).Message, true, answers.Counts(), null);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

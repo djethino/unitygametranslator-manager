@@ -643,6 +643,7 @@ public partial class MainWindow : Window
         // itself four seconds later.
         var toSweep = _games.ToList();
         _running = await Task.Run(() => RunningGames.Sweep(toSweep));
+        GiveTheServerBack();
         WatchForRunningGames();
 
         // 🔴 **The first reading of every game's files, off this thread** (2026-10-22). The reports
@@ -1937,6 +1938,7 @@ public partial class MainWindow : Window
 
         var was = _running;
         _running = sweep;
+        GiveTheServerBack();
 
         // ⚠ A sweep changes what we KNOW about a game, never whether it belongs in the list — there
         // is no "Running" filter any more — so rows are updated in place rather than rebuilt.
@@ -2776,6 +2778,7 @@ public partial class MainWindow : Window
 
             _launches.Begin(game.Path, DateTime.UtcNow, ended);
             _running = _running.With(new[] { game.Path });
+            GiveTheServerBack();
             RefreshRowContents();
             if (_selected is not null && SamePath(_selected, game)) await ShowSelectedAsync();
 

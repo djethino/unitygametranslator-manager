@@ -12,6 +12,32 @@ internal static class PassProgressChecks
         public string Get(string question) => question == "none" ? throw new QuestionNotRecorded(question, "nowhere", null, 0, "") : "answer";
     }
 
+    public static void Quiet()
+    {
+        Program.Section("Progress: a question that receives nothing says so, and the time left stops being said");
+
+        var now = new DateTime(2026, 11, 15, 21, 24, 4, DateTimeKind.Utc);
+        var progress = new PassProgress(() => now);
+        progress.Begin("formatting", "question", 79);
+        for (int i = 0; i < 77; i++) { progress.Sent(TimeSpan.FromSeconds(0.5)); progress.Tick(); }
+        Program.Check(progress.Snapshot().SilentFor is null, "nothing is asked: nothing is silent", "");
+
+        progress.Doing("shaping", "m: 22,093 characters received");
+        now += TimeSpan.FromMilliseconds(300);
+        var quick = progress.Snapshot();
+        Program.Check(quick.SilentFor == TimeSpan.FromMilliseconds(300) && quick.LeftWords is not null, "a fragment 0.3 s ago: the pace of the answered questions still holds, and the time left is said", quick.LeftWords ?? "");
+
+        now += TimeSpan.FromMinutes(4);
+        var stuck = progress.Snapshot();
+        Program.Check(stuck.SilentFor == TimeSpan.FromMinutes(4) + TimeSpan.FromMilliseconds(300) && stuck.LeftWords is null,
+            "four minutes without a character: it is said, and « about 2 s left » is no longer said (a question that outlives the whole pace measured is not at that pace)", stuck.LeftWords ?? "(nothing)");
+
+        progress.Doing("shaping", "m: 22,094 characters received");
+        Program.Check(progress.Snapshot().SilentFor == TimeSpan.Zero && progress.Snapshot().LeftWords is not null, "a character arrives: the silence begins again and the estimate is back", "");
+        progress.Doing(null, null);
+        Program.Check(progress.Snapshot().SilentFor is null, "between questions nothing is silent", "");
+    }
+
     public static void Counting()
     {
         Program.Section("Progress: question N of M, and the most the rest can take");

@@ -233,6 +233,8 @@ public partial class MainWindow
         var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsIndeterminate = true };
         var left = new TextBlock { FontSize = 12, Foreground = Brush("TextMuted") };
         var gaps = new TextBlock { FontSize = 12, Foreground = Brush("StatusWarning") };
+        // the question in hand has said nothing for this long: the fact, read again every second (a display clock, nothing is done by it)
+        var silent = new TextBlock { FontSize = 12, Foreground = Brush("StatusWarning") };
 
         // the wait for the server: the fact, when it tries again, and the one gesture that goes on at once (the server was started, the key corrected in Smart defaults, which the pass reads again)
         var fact = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") };
@@ -245,6 +247,7 @@ public partial class MainWindow
         {
             attention.IsVisible = now is not null;
             task.IsVisible = now is null;
+            silent.IsVisible = now is null && silent.Text is { Length: > 0 };
             if (now is null) return;
             fact.Text = now.Fact;
             again.Text = now.SecondsLeft is { } seconds ? $"Trying again in {seconds} s" : "";
@@ -263,6 +266,8 @@ public partial class MainWindow
             }
             else count.Text = $"{snap.Done:N0} {snap.Unit}s so far";
 
+            silent.Text = snap.SilentFor is { } quiet && quiet >= TimeSpan.FromSeconds(1) ? $"Nothing received for {PassProgress.Duration(quiet)}" : "";
+            silent.IsVisible = silent.Text.Length > 0 && !attention.IsVisible;
             left.Text = snap.LeftWords ?? "";
             left.IsVisible = snap.LeftWords is not null;
             gaps.Text = snap.Unanswered > 0 ? $"{Composition.Amount(snap.Unanswered, "question has", "questions have")} no answer so far" : "";
@@ -280,7 +285,14 @@ public partial class MainWindow
         panel.Children.Add(count);
         panel.Children.Add(bar);
         panel.Children.Add(left);
+        panel.Children.Add(silent);
         panel.Children.Add(gaps);
+
+        // 🔴 « about 2 s left » stood for four minutes over a question that received nothing: the picture is read again every second WHILE the pass runs, so what it says about time is never older than a second
+        var clock = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        clock.Tick += (_, _) => { if (!run.Running) clock.Stop(); else Show(run.Pass.Snapshot()); };
+        panel.AttachedToVisualTree += (_, _) => clock.Start();
+        panel.DetachedFromVisualTree += (_, _) => clock.Stop();
         return panel;
     }
 

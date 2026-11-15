@@ -197,7 +197,7 @@ internal static class PassModelChecks
         // the wiring the pure rule cannot see: both ends of a pause let the model go, the screen gives the detection every other guard reads
         string runner = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Core", "Extraction", "SmartPass.cs"));
         string screen = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Gui", "MainWindow.Smart.cs"));
-        Program.Check(runner.Contains("catch (PassPausedForGame paused)", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(runner, @"model\.UnloadOwn\(\);").Count == 2
+        Program.Check(runner.Contains("catch (PassPausedForGame paused)", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(runner, @"model\.UnloadOwn\(\);").Count == 3
                       && runner.Contains("{ GameRunning = request.GameRunning }", StringComparison.Ordinal) && screen.Contains("GameRunning: RunningGameName", StringComparison.Ordinal)
                       && screen.Contains("_games.FirstOrDefault(g => _running.IsRunning(g))", StringComparison.Ordinal),
             "a pause for a game and a pause by the person both let the model go; the screen gives the pass the running games it already knows", "");

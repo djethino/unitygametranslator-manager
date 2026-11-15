@@ -181,6 +181,7 @@ internal static class Program
         Run("StreamedAnswerChecks.Screens", StreamedAnswerChecks.Screens);
         Run("StoppedPassJournalChecks.Stops", StoppedPassJournalChecks.Stops);
         Run("PassWaitChecks.Waiting", PassWaitChecks.Waiting);
+        Run("SmartCardChecks.Offers", SmartCardChecks.Offers);
         Run("ReplyFormsChecks.RealShapes", ReplyFormsChecks.RealShapes);
         Run("SmartReuseChecks.ForTheModelsChosenNow", SmartReuseChecks.ForTheModelsChosenNow);
         Run("NothingKeptChecks.Saying", NothingKeptChecks.Saying);

@@ -1,0 +1,128 @@
+using UnityGameTranslator.Common;
+
+namespace UnityGameTranslator.Manager.Core.Extraction;
+
+/// <summary>How far a run goes: nothing runs, the whole chain (from the head of the card), or one step alone (from its block).</summary>
+public enum RunScope { None, Whole, Step }
+
+/// <summary>How a state reads on the card: plain, a good result, something that needs a look.</summary>
+public enum CardTone { Plain, Good, Warning, Muted }
+
+/// <summary>A gesture the card offers, with what it does said in plain words (its scope), for the person who hovers it.</summary>
+public sealed record CardGesture(string Verb, string Scope);
+
+/// <summary>The head of the card: where the whole pass stands, the gestures of the whole chain, and the reason of a gesture that is not offered (written under the head, not only in a tip).</summary>
+public sealed record CardHead(string State, IReadOnlyList<CardGesture> Gestures, string? Why);
+
+/// <summary>One step's block: its number, its title, its state in words, whether it is open, its gestures and why one is not offered.</summary>
+/// <param name="CanReset">Whether the block offers `Reset`; when it cannot, <paramref name="WhyNotReset"/> says why.</param>
+public sealed record CardStep(PassPhase Phase, int Number, string Title, string State, CardTone Tone, bool Open, IReadOnlyList<CardGesture> Gestures, string? Why, bool CanReset, string? WhyNotReset);
+
+/// <summary>
+/// WHAT THE SMART CARD OFFERS, decided in one place and in plain words (the screen only draws it). Two SCOPES, said everywhere: the HEAD runs the chain (`Start all`, `Resume` do the step in hand and
+/// every one after it, `Pause` stops the chain), a STEP's block acts on that step alone (`Start`, `Continue` do it and STOP, without going on to the next). Both go through the same engine
+/// (<see cref="SmartPassRunner"/>, `Through` absent or the step). A gesture that cannot act is not offered AND says why, in words: none is left grey without a reason.
+/// </summary>
+public static class SmartCard
+{
+    /// <summary>The short sentence an interface shows for what a step does: what it finds, not the name of the kind of action.</summary>
+    public static string TitleOf(string phaseId) => phaseId switch
+    {
+        "families" => "Find the files that hold text",
+        "filter" => "Keep the texts in the game's language",
+        "formatting" => "Find what the player really sees",
+        "placeholders" => "Find the numbers and names inside texts",
+        "translation" => "Translate the texts",
+        _ => phaseId,
+    };
+
+    public const string WholeScope = "Runs this step and the ones after it.";
+    public const string StepScope = "Runs this step, then stops.";
+
+    private static string PauseScope(RunScope scope) => scope == RunScope.Whole
+        ? "Pauses the pass: the question in hand is cut and asked again when you go on."
+        : "Pauses this step: the question in hand is cut and asked again when you go on.";
+
+    /// <param name="answersKept">How many answers this game keeps, for any step.</param>
+    /// <param name="scope">What runs now.</param>
+    /// <param name="runningPhase">The step in hand while something runs.</param>
+    /// <param name="refusal">Why a run cannot start (no server, no model, a language not chosen), or null: said once, under the head.</param>
+    public static CardHead Head(IReadOnlyList<PhaseStatus> phases, int answersKept, RunScope scope, string? runningPhase, string? refusal)
+    {
+        int done = phases.Count(p => p.State == PhaseState.Done);
+        if (scope != RunScope.None)
+        {
+            int at = runningPhase is null ? 0 : PassPhases.IndexOf(runningPhase) + 1;
+            string state = scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count}" : $"Running step {at} only";
+            return new CardHead(state, new[] { new CardGesture("Pause", PauseScope(scope)) }, answersKept > 0 ? "Reset is off while a step runs. Pause it first." : null);
+        }
+
+        var gestures = new List<CardGesture>();
+        string said = done == phases.Count ? "All steps are finished" : done > 0 ? $"{done} of {phases.Count} steps are finished" : answersKept > 0 ? "Started: some answers are kept" : "Nothing done yet";
+        if (done < phases.Count && refusal is null) gestures.Add(new CardGesture(done > 0 || answersKept > 0 ? "Resume" : "Start all", WholeScope));
+        if (answersKept > 0) gestures.Add(new CardGesture("Reset", "Deletes every answer kept for this game's models. The game and its translation are not touched."));
+        return new CardHead(said, gestures, done < phases.Count ? refusal : null);
+    }
+
+    /// <param name="withAnswers">The phases that keep at least one answer.</param>
+    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlySet<string> withAnswers, RunScope scope, string? runningPhase, string? refusal)
+    {
+        var cards = new List<CardStep>();
+        bool running = scope != RunScope.None;
+        bool nextFound = false;
+        for (int i = 0; i < phases.Count; i++)
+        {
+            var status = phases[i];
+            var phase = status.Phase;
+            bool previousDone = i == 0 || phases[i - 1].State == PhaseState.Done;
+            bool hasAnswers = withAnswers.Contains(phase.Id);
+            bool hereNow = running && phase.Id == runningPhase;
+            int runningAt = runningPhase is null ? -1 : PassPhases.IndexOf(runningPhase);
+
+            string state;
+            CardTone tone;
+            if (hereNow) { state = scope == RunScope.Whole ? "Running (whole pass)" : "Running (this step only)"; tone = CardTone.Plain; }
+            else if (running && scope == RunScope.Whole && i > runningAt && status.State != PhaseState.Done) { state = $"Waits for step {runningAt + 1}"; tone = CardTone.Muted; }
+            else
+                switch (status.State)
+                {
+                    case PhaseState.Done: state = "Finished"; tone = CardTone.Good; break;
+                    case PhaseState.Failed: state = "Failed: " + status.Record?.Failure; tone = CardTone.Warning; break;
+                    case PhaseState.OutOfDate: state = $"Out of date: step {i} ({TitleOf(phases[i - 1].Phase.Id)}) was run again after it"; tone = CardTone.Warning; break;
+                    default:
+                        state = !previousDone ? $"Needs step {i}" : hasAnswers ? "Not finished" : "Not run";
+                        tone = !previousDone ? CardTone.Muted : CardTone.Plain;
+                        break;
+                }
+
+            var gestures = new List<CardGesture>();
+            string? why = null;
+            bool offerable = status.State != PhaseState.Done && previousDone && !hereNow;
+            bool isNext = offerable && !nextFound;
+            if (hereNow) gestures.Add(new CardGesture("Pause", PauseScope(scope)));
+            else if (offerable && !running)
+            {
+                if (refusal is not null) { if (isNext) why = refusal; }
+                else gestures.Add(new CardGesture(hasAnswers || status.State == PhaseState.Failed ? "Continue" : "Start", StepScope));
+            }
+            if (offerable) nextFound = true;
+
+            string? whyNotReset = running ? "Reset is off while a step runs. Pause it first." : null;
+            bool canReset = !running && (status.State == PhaseState.Done || hasAnswers || status.State == PhaseState.Failed);
+            bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate || (!running && isNext);
+            cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset));
+        }
+
+        return cards;
+    }
+
+    /// <summary>What a Reset of a step says it will do to the steps after it: they stay, and they are out of date.</summary>
+    public static string ResetWarning(IReadOnlyList<PhaseStatus> phases, string phaseId)
+    {
+        int at = PassPhases.IndexOf(phaseId);
+        int after = phases.Count - at - 1;
+        if (after <= 0) return "";
+        string which = after == 1 ? $"Step {phases.Count}" : $"Steps {at + 2} to {phases.Count}";
+        return $"{which} stay but become out of date: they ask again only the questions that changed.";
+    }
+}

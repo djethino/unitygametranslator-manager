@@ -9,6 +9,123 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://UnityGameTranslatorManager/Theme.axaml" />
       </ResourceDictionary.MergedDictionaries>
+
+      <!--
+        A FOLDED BLOCK IS A CARD THAT OPENS, NOT ANOTHER MATERIAL — AND IT OPENS, IT DOES NOT POP.
+
+        Left to Fluent, an Expander paints a black header over a neutral grey body: two colours this
+        palette does not have, in the middle of navy cards, and its body is shown or hidden in one
+        frame. It read as a foreign control everywhere one was used (a game's own settings, the
+        steps of a pass, the per-action models).
+
+        This theme REPLACES Fluent's for every Expander of the tool: the card's own surface, edge
+        and radius, a header that answers the pointer the way a list row does, a chevron that
+        turns, and a body that unfolds (see Fold: the height follows a number between 0 and 1,
+        because a height cannot be animated towards "as tall as the content").
+
+        ⚠ The header is a ToggleButton with a theme of its own. Fluent's paints a checked toggle in
+        the accent colour, which would turn every open block purple.
+
+        ⚠ Only ExpandDirection Down is drawn: nothing in this tool opens another way.
+      -->
+      <ControlTheme x:Key="FoldHeader" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        <!-- 18, the card's own inset (Ui.Card): a block's title sits under the titles of the cards above it. -->
+        <Setter Property="Padding" Value="18,10" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border x:Name="HeaderSurface"
+                    Background="{TemplateBinding Background}"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Foreground="{TemplateBinding Foreground}"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#HeaderSurface">
+          <Setter Property="Background" Value="{DynamicResource SurfaceCardHover}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#HeaderSurface">
+          <Setter Property="Background" Value="{DynamicResource SurfaceControl}" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#HeaderSurface">
+          <Setter Property="Background" Value="{DynamicResource SurfaceCardHover}" />
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="{x:Type Expander}" TargetType="Expander">
+        <Setter Property="Background" Value="{DynamicResource SurfaceCard}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusCard}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        <Setter Property="Padding" Value="18,4,18,15" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    ClipToBounds="True">
+              <StackPanel>
+                <ToggleButton x:Name="ExpanderHeader"
+                              Theme="{StaticResource FoldHeader}"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <ContentPresenter Content="{TemplateBinding Header}"
+                                      ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                      VerticalAlignment="Center" />
+                    <Path x:Name="Chevron"
+                          Grid.Column="1"
+                          Margin="12,0,0,0"
+                          Width="10" Height="6"
+                          Stretch="Fill"
+                          VerticalAlignment="Center"
+                          Data="M 0,0 L 5,5 L 10,0"
+                          Stroke="{DynamicResource TextSecondary}"
+                          StrokeThickness="1.5"
+                          StrokeLineCap="Round"
+                          StrokeJoin="Round"
+                          RenderTransformOrigin="50%,50%"
+                          RenderTransform="rotate(0deg)">
+                      <Path.Transitions>
+                        <Transitions>
+                          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+                        </Transitions>
+                      </Path.Transitions>
+                    </Path>
+                  </Grid>
+                </ToggleButton>
+                <ugt:Fold x:Name="PART_Fold">
+                  <ContentPresenter x:Name="PART_ContentPresenter"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Padding="{TemplateBinding Padding}"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                </ugt:Fold>
+              </StackPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:expanded /template/ ugt|Fold#PART_Fold">
+          <Setter Property="Progress" Value="1" />
+        </Style>
+        <Style Selector="^:expanded /template/ Path#Chevron">
+          <Setter Property="RenderTransform" Value="rotate(180deg)" />
+        </Style>
+      </ControlTheme>
     </ResourceDictionary>
   </Application.Resources>
 

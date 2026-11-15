@@ -37,9 +37,6 @@ public partial class MainWindow
         public string? Into;
         public IReadOnlyList<string> Models = Array.Empty<string>();
         public string ModelsSaid = "";
-
-        /// <summary>What the person opened or folded on the card this session, by step; a step not here is open or folded by its state (<see cref="SmartCard"/>).</summary>
-        public Dictionary<string, bool> Opened = new(StringComparer.Ordinal);
     }
 
     /// <summary>A pass of one game: running, or finished with what it said.</summary>

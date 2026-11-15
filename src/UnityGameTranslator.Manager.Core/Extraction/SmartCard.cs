@@ -38,6 +38,7 @@ public static class SmartCard
 
     public const string WholeScope = "Runs this step and the ones after it.";
     public const string StepScope = "Runs this step, then stops.";
+    public const string ContinueScope = "Reads the answers kept, asks only what is missing, then stops. It finishes at once when nothing is missing.";
 
     private static string PauseScope(RunScope scope) => scope == RunScope.Whole
         ? "Pauses the pass: the question in hand is cut and asked again when you go on."
@@ -64,8 +65,8 @@ public static class SmartCard
         return new CardHead(said, gestures, done < phases.Count ? refusal : null);
     }
 
-    /// <param name="withAnswers">The phases that keep at least one answer.</param>
-    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlySet<string> withAnswers, RunScope scope, string? runningPhase, string? refusal)
+    /// <param name="answers">How many answers each phase keeps for the models chosen now (a phase not in it keeps none).</param>
+    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlyDictionary<string, int> answers, RunScope scope, string? runningPhase, string? refusal)
     {
         var cards = new List<CardStep>();
         bool running = scope != RunScope.None;
@@ -75,7 +76,8 @@ public static class SmartCard
             var status = phases[i];
             var phase = status.Phase;
             bool previousDone = i == 0 || phases[i - 1].State == PhaseState.Done;
-            bool hasAnswers = withAnswers.Contains(phase.Id);
+            int kept = answers.GetValueOrDefault(phase.Id);
+            bool hasAnswers = kept > 0;
             bool hereNow = running && phase.Id == runningPhase;
             int runningAt = runningPhase is null ? -1 : PassPhases.IndexOf(runningPhase);
 
@@ -90,7 +92,8 @@ public static class SmartCard
                     case PhaseState.Failed: state = "Failed: " + status.Record?.Failure; tone = CardTone.Warning; break;
                     case PhaseState.OutOfDate: state = $"Out of date: step {i} ({TitleOf(phases[i - 1].Phase.Id)}) was run again after it"; tone = CardTone.Warning; break;
                     default:
-                        state = !previousDone ? $"Needs step {i}" : hasAnswers ? "Not finished" : "Not run";
+                        // answers kept and no record that the step ended: whether a question is missing is known only by reading them, so the card says what it keeps and no more
+                        state = !previousDone ? $"Needs step {i}" : hasAnswers ? $"Not finished · {Composition.Amount(kept, "answer", "answers")} kept" : "Not run";
                         tone = !previousDone ? CardTone.Muted : CardTone.Plain;
                         break;
                 }
@@ -103,12 +106,13 @@ public static class SmartCard
             else if (offerable && !running)
             {
                 if (refusal is not null) { if (isNext) why = refusal; }
-                else gestures.Add(new CardGesture(hasAnswers || status.State == PhaseState.Failed ? "Continue" : "Start", StepScope));
+                else if (hasAnswers || status.State == PhaseState.Failed) gestures.Add(new CardGesture("Continue", ContinueScope));
+                else gestures.Add(new CardGesture("Start", StepScope));
             }
             if (offerable) nextFound = true;
 
             string? whyNotReset = running ? "Reset is off while a step runs. Pause it first." : null;
-            bool canReset = !running && (status.State == PhaseState.Done || hasAnswers || status.State == PhaseState.Failed);
+            bool canReset = !running && hasAnswers;
             bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate || (!running && isNext);
             cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset));
         }

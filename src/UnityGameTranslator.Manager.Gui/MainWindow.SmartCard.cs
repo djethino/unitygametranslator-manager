@@ -31,7 +31,7 @@ public partial class MainWindow
         var context = known ? new PassContext(report.Game.Name, inputs.From!, inputs.Into!) : null;
         var kept = new Dictionary<string, SmartReuse?>();
         foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, context, inputs.ChoiceOf, status.Phase.Steps);
-        var withAnswers = phases.Where(p => kept[p.Phase.Id] is { Usable: > 0 }).Select(p => p.Phase.Id).ToHashSet(StringComparer.Ordinal);
+        var withAnswers = phases.Where(p => kept[p.Phase.Id] is { Usable: > 0 }).ToDictionary(p => p.Phase.Id, p => kept[p.Phase.Id]!.Usable, StringComparer.Ordinal);
 
         bool running = run is { Running: true };
         var scope = !running ? RunScope.None : run!.Through is null ? RunScope.Whole : RunScope.Step;
@@ -136,7 +136,6 @@ public partial class MainWindow
     {
         var phase = step.Phase;
         var record = status.Record;
-        bool open = held.Opened.TryGetValue(phase.Id, out var chosen) ? chosen : step.Open;
         bool hereNow = step.Gestures.Any(g => g.Verb == "Pause");
         var block = new StackPanel { Spacing = 6 };
 
@@ -156,7 +155,9 @@ public partial class MainWindow
             gestures.Children.Add(button);
         }
 
-        PhaseResult? result = phase.Id == PassPhases.All[^1].Id ? SmartGameState.TranslationRows(folder) : record is { Given.Length: > 0 } ? PhaseStore.ReadResult(folder, phase.Id) : null;
+        // View shows a RESULT: one the step's own record gave, with something in it (a file with no line is not a result), never one a file left from a pass that did not record its steps
+        PhaseResult? result = record is { Given.Length: > 0 } ? phase.Id == PassPhases.All[^1].Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
+        if (result is { Rows.Count: 0 }) result = null;
         if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result));
         head.Children.Add(gestures);
 
@@ -208,8 +209,14 @@ public partial class MainWindow
 
         // 🔴 the ordinary Expander, with the theme's colours and its motion: no second way to fold. A step that the PASS opens (the one that starts, the one that fails) is built already open; what the
         // person opens or folds is kept for the session, and never makes the page be drawn again.
-        var fold = new Expander { Header = header, Content = block, IsExpanded = open, HorizontalAlignment = HorizontalAlignment.Stretch };
-        fold.PropertyChanged += (_, e) => { if (e.Property == Expander.IsExpandedProperty) held.Opened[phase.Id] = fold.IsExpanded; };
+        // inside the card it has no frame of its own (a local style, not a second theme): the card is the surface, the line of the step is the header
+        var fold = Remembering(new Expander
+        {
+            Header = header, Content = block, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = Brushes.Transparent, BorderThickness = new Avalonia.Thickness(0), Padding = new Avalonia.Thickness(0, 4, 0, 8),
+        }, $"smart-step-{phase.Id}");
+        // a step the pass puts the person at (the one that runs, that failed, that is next) is open; what they opened is where they left it
+        if (step.Open) fold.IsExpanded = true;
         return fold;
     }
 

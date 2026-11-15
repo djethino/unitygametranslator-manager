@@ -107,8 +107,17 @@ public sealed record LineageStanding(PublishOutcome Outcome, string? MainOwner,
                                      bool BranchFrozen = false,
                                      bool? MainMissing = null, bool? MainAbandoned = null,
                                      string? SourceLanguage = null, string? TargetLanguage = null,
-                                     LineageGame? Game = null, bool? GameSwitchPending = null)
+                                     LineageGame? Game = null, bool? GameSwitchPending = null,
+                                     int? KeepsFormat = null)
 {
+    /// <summary>
+    /// The wall a SEND meets when this server keeps a lower format of file than the translation is in — the socle's rule
+    /// (<see cref="Uploads.FormatWall"/>), or null. 🔴 The server was just asked, so « it said no format » means the format 1, never « unknown ».
+    /// <paramref name="fileFormat"/> is the file's own (<see cref="Install.FormatGuard.FormatOf"/>).
+    /// </summary>
+    public string? FormatWall(int fileFormat) =>
+        Uploads.FormatWall(Act, new LocalFacts { FileFormat = fileFormat }, new ServerFacts { Checked = true, KeepsFormat = KeepsFormat })?.Whole;
+
     /// <summary>
     /// The wall a contribution meets when the lineage is filed under another game than the one
     /// confirmed in this game (its Main moved) — the socle's rule (Uploads.GameWall), or null.
@@ -276,7 +285,8 @@ public sealed class TranslationPublisher
                     // The game the lineage is filed under, and whether this branch is held since
                     // its Main moved. Null on a server that predates them.
                     Game: GameOf(root),
-                    GameSwitchPending: Flag(root, "game_switch_pending"));
+                    GameSwitchPending: Flag(root, "game_switch_pending"),
+                    KeepsFormat: KeepsFormatOf(root));
             }
 
             // Somebody else's lineage: we would be contributing to it — if they take contributions.
@@ -295,7 +305,8 @@ public sealed class TranslationPublisher
                                            // so this is what the sender is told, before sending.
                                            SourceLanguage: Text(main, "source_language"),
                                            TargetLanguage: Text(main, "target_language"),
-                                           Game: GameOf(root));
+                                           Game: GameOf(root),
+                                           KeepsFormat: KeepsFormatOf(root));
 
             // Exists without either shape: unknown to us, and inventing a reading would be worse
             // than saying so.
@@ -306,7 +317,7 @@ public sealed class TranslationPublisher
                 return null;
             }
 
-            return new LineageStanding(PublishOutcome.NewTranslation, null, null, null);
+            return new LineageStanding(PublishOutcome.NewTranslation, null, null, null, KeepsFormat: KeepsFormatOf(root));
         }
         catch (Exception ex)
         {
@@ -636,6 +647,10 @@ public sealed class TranslationPublisher
     /// A boolean the server may not have sent. Null is the answer for absent, never false — a
     /// missing field is a server that predates it, not somebody's decision.
     /// </summary>
+    /// <summary>The highest format of file the server says it keeps (`format` of check-uuid); null when it says none, which the socle reads as the format 1.</summary>
+    private static int? KeepsFormatOf(JsonElement root) =>
+        root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.Number && format.TryGetInt32(out var number) ? number : null;
+
     private static bool? Flag(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value)
             ? value.ValueKind switch

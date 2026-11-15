@@ -7075,6 +7075,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 🔴 **A file the server cannot keep is not sent** (user, 2026-11-15): the socle's wall for a translation in a higher format than the
+        // server keeps (common/spec/translation-file/format.md), said before the work is sent, with its way out. The server is asked only at
+        // this click, so unlike the mod's button this cannot be closed earlier: nothing here knows what it keeps before it is asked.
+        if (lineage.FormatWall(FormatGuard.FormatOf(content)) is { } formatWall)
+        {
+            await ConfirmationWindow.TellAsync(this, "This server cannot keep this translation", formatWall);
+            return;
+        }
+
         // 🔴 **Whether it is finished is the author's own word**, and it is asked here because it
         // belongs to the same act. The site has offered it from the start and the mod now does;
         // this window was the only one of the three that could not say it.

@@ -10,6 +10,8 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// 🔴 It used to refuse a start while a game ran or the memory free was under an estimate, to stop a pass when a game started and when it held twice its estimate. None of it was in the prototype
 /// that measured the chain for a month, and nobody asked for it for the pass (2026-11-15): the pass works at low priority (<see cref="Lowered"/>) and says what it takes (<see cref="PassEstimate"/>),
 /// and that is all.
+/// 🔴 What the person then asked for, 2026-11-15 (« pourquoi tu m'as empêché de charger mon modèle »): a game that runs pauses the pass at its next REQUEST and the pass lets its own model go. That is not here, it is where a request leaves
+/// (<see cref="PassModel.GameRunning"/>): this guard looks between pieces of work, the reading of files included, which asks nothing of the server.
 /// </summary>
 public sealed class PassGuard
 {

@@ -150,6 +150,61 @@ internal static class PassModelChecks
             "Recommended for a line of the translation is exactly the first request the mod's own way sends for the same line", Asked(asPass).FirstOrDefault() ?? "");
     }
 
+    public static void GivingTheServerBack()
+    {
+        Program.Section("Pass model: a game that runs gets the server back (user, 2026-11-15)");
+
+        var smart = new SmartSettings { All = new SmartKindChoice { Model = "pass-model", Effort = "low" } };
+        var server = new SmartServer("http://127.0.0.1:1", "the-key", SmartServerSource.Own);
+
+        // a game running: no request leaves, the question in hand is a pause (not a failure), said with the game's name
+        var stub = new Stub();
+        string? running = "Some Game";
+        var model = new PassModel(ProbeOver(stub), server, Chosen(smart), Context) { GameRunning = () => running };
+        var paused = Throw<PassPausedForGame>(() => model.Ask("routing", "How many?"));
+        Program.Check(stub.Bodies.Count == 0 && paused.Game == "Some Game" && paused.Message.StartsWith("Paused: Some Game is running.", StringComparison.Ordinal),
+            "a game that runs pauses the pass BEFORE the request: nothing is sent, and the pause names the game", paused.Message);
+
+        // a line of the game is asked through several requests: each one looks
+        var line = new Stub { Reply = "Bonjour" };
+        var liner = new PassModel(ProbeOver(line), server, Chosen(smart), Context) { GameRunning = () => "Some Game", Tokens = LineQuestion.Ordered(new[] { "#P#" }) };
+        Throw<PassPausedForGame>(() => liner.Ask("translation", LineQuestion.Key("Hi", "")));
+        Program.Check(line.Bodies.Count == 0, "a line of the game is no exception: no request leaves while a game runs", "");
+
+        // the game closed: the same pass asks again, and the model it loaded is the one it lets go
+        running = null;
+        Program.Check(model.Ask("routing", "How many?") == "{\"answer\":\"all\"}", "the game closed, the same question is asked", "");
+        stub.Resident.Add("game-model");
+        running = "Some Game";
+        Throw<PassPausedForGame>(() => model.Ask("routing", "How many?"));
+        model.UnloadOwn();
+        Program.Check(stub.Unloaded.SequenceEqual(new[] { "pass-model" }), "a pass that gives the server back lets go of ITS model only, never the one a game loaded", string.Join(",", stub.Unloaded));
+        model.UnloadOwn();
+        Program.Check(stub.Unloaded.Count == 1, "and once: it holds nothing the second time", string.Join(",", stub.Unloaded));
+
+        // a model that is not the pass's stays on the server while a game runs, even when the game began between the look and the load
+        var race = new Stub();
+        race.Resident.Add("game-model");
+        int looks = 0;
+        var racing = new PassModel(ProbeOver(race), server, Chosen(smart), Context) { GameRunning = () => ++looks == 1 ? null : "Some Game" };
+        racing.Ask("routing", "How many?");
+        Program.Check(race.Unloaded.Count == 0, "the model of a game is not taken off the server by a pass, whenever the game began", string.Join(",", race.Unloaded));
+        var calm = new Stub();
+        calm.Resident.Add("other-model");
+        new PassModel(ProbeOver(calm), server, Chosen(smart), Context).Ask("routing", "How many?");
+        Program.Check(calm.Unloaded.SequenceEqual(new[] { "other-model" }), "with no game running it is as it was: the model that was there goes before the pass's own loads", string.Join(",", calm.Unloaded));
+
+        // the wiring the pure rule cannot see: both ends of a pause let the model go, the screen gives the detection every other guard reads
+        string runner = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Core", "Extraction", "SmartPass.cs"));
+        string screen = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Gui", "MainWindow.Smart.cs"));
+        Program.Check(runner.Contains("catch (PassPausedForGame paused)", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.Matches(runner, @"model\.UnloadOwn\(\);").Count == 2
+                      && runner.Contains("{ GameRunning = request.GameRunning }", StringComparison.Ordinal) && screen.Contains("GameRunning: RunningGameName", StringComparison.Ordinal)
+                      && screen.Contains("_games.FirstOrDefault(g => _running.IsRunning(g))", StringComparison.Ordinal),
+            "a pause for a game and a pause by the person both let the model go; the screen gives the pass the running games it already knows", "");
+    }
+
+    private static string Root([System.Runtime.CompilerServices.CallerFilePath] string path = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
+
     public static void Asking()
     {
         Program.Section("Pass model: each step asked with its own words, model and level");

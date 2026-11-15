@@ -321,6 +321,15 @@ public partial class MainWindow
             Languages.NameOf(SmartLanguagesOf(report).From), Languages.NameOf(SmartLanguagesOf(report).Into));
     }
 
+    /// <summary>
+    /// The name of a game running now, or null: what a pass looks at before every request it sends (<see cref="PassModel.GameRunning"/>). The window's own answer (the sweep and the games being started, the one every guard on
+    /// a running game reads), asked on the interface thread because the pass runs off it. A game that runs gives the server back: the pass pauses and lets its model go.
+    /// </summary>
+    private string? RunningGameName() =>
+        Dispatcher.UIThread.CheckAccess() ? RunningGameNameNow() : Dispatcher.UIThread.Invoke(RunningGameNameNow);
+
+    private string? RunningGameNameNow() => _games.FirstOrDefault(g => _running.IsRunning(g)) is { } running ? ShownName(running) : null;
+
     private async Task StartSmartAsync(GameReport report, string? through = null)
     {
         string path = report.Game.Path;
@@ -342,7 +351,7 @@ public partial class MainWindow
 
         var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines);
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName);
         run.Wait.Changed = attention =>
         {
             run.Attention = attention;

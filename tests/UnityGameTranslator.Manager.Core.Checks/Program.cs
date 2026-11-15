@@ -154,6 +154,7 @@ internal static class Program
         Run("FamiliesChecks.Reading", FamiliesChecks.Reading);
         Run("FamiliesChecks.Step", FamiliesChecks.Step);
         Run("PassModelChecks.Asking", PassModelChecks.Asking);
+        Run("PassModelChecks.GivingTheServerBack", PassModelChecks.GivingTheServerBack);
         Run("PassModelChecks.Reasoning", PassModelChecks.Reasoning);
         Run("DerivedLinesChecks.Deriving", DerivedLinesChecks.Deriving);
         Run("LineQuestionChecks.Asking", LineQuestionChecks.Asking);

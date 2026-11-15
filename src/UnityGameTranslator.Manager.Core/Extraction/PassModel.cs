@@ -80,6 +80,17 @@ public sealed class PassRefused : Exception
 }
 
 /// <summary>
+/// A game is running, so the pass gives the server back to it (user, 2026-11-15: « pourquoi tu m'as empêché de charger mon modèle… pourquoi je n'ai rien pour décharger ton blocage »).
+/// A PAUSE, never a failure: the question in hand is not written to the ledger, what was answered is kept, and Resume asks that question again.
+/// </summary>
+public sealed class PassPausedForGame : Exception
+{
+    public PassPausedForGame(string game) : base($"Paused: {game} is running. What was answered is kept: Resume goes on where it stopped.") { Game = game; }
+
+    public string Game { get; }
+}
+
+/// <summary>
 /// THE DOOR TO A REAL MODEL: what <see cref="PassAsker"/> calls when the ledger does not hold a question. Reads the step's instruction and schema
 /// from <see cref="PassSteps"/>, the model and level from what the person chose (<see cref="SmartResolver"/>) and the server from where the Manager
 /// asks (<see cref="SmartServers"/>), and asks through <see cref="AiServerProbe.AskStructuredAsync"/>.
@@ -97,6 +108,29 @@ public sealed class PassModel
     private readonly PassContext _context;
     private readonly CancellationToken _stop;
     private string? _current;
+
+    /// <summary>
+    /// The name of a game that is running now, or null. Read before EVERY request the pass sends (the event « a game has been launched » is read when the next question would leave, never by a timer): a game running pauses
+    /// the pass (<see cref="PassPausedForGame"/>), and the pass never takes a model off the server while one runs (<see cref="EnsureLoaded"/>). The screen gives it the detection every other guard on a running game uses.
+    /// </summary>
+    public Func<string?>? GameRunning { get; set; }
+
+    private void PauseIfAGameRuns()
+    {
+        if (GameRunning?.Invoke() is { } game) throw new PassPausedForGame(game);
+    }
+
+    /// <summary>
+    /// Lets the model THIS pass loaded go, and only that one: a pass that gives the server back (a game is running, the person paused) must not keep memory a game would load its own model in.
+    /// Never another model: it is not the pass's. Nothing to do when the pass loaded none. The server that does not know the call manages its own memory (<see cref="AiServerProbe.UnloadAsync"/>).
+    /// </summary>
+    public void UnloadOwn()
+    {
+        if (_current is not { } own || Spaces.IsBlank(Server.Url)) return;
+        _current = null;
+        // not under the person's stop: it has been given, and this is what follows it
+        _probe.UnloadAsync(Server.Url!, own, CancellationToken.None).GetAwaiter().GetResult();
+    }
 
     /// <summary>The server as the settings hold it now (<see cref="PassModel(AiServerProbe, SmartServer, Func{string, SmartChoice}, PassContext, CancellationToken, PassWait?, Func{SmartServer}?)"/>).</summary>
     private SmartServer Server => _serverNow?.Invoke() ?? _server;
@@ -190,6 +224,7 @@ public sealed class PassModel
         // 🔴 THE SAME QUESTION until the server answers: a pass that cannot reach it waits (PassWait) and asks again; nothing is recorded or marked unanswered meanwhile
         while (true)
         {
+            PauseIfAGameRuns();
             var server = Server;
             if (Spaces.IsBlank(server.Url)) throw Refusal(step, "no AI server is set");
 
@@ -206,11 +241,13 @@ public sealed class PassModel
                 // a server that is not there is no verdict on THIS line: the pass waits for it, or stops and says so (no-wait); a line the server could not answer is left without a translation
                 ChatSend guarded = (messages, temperature, maxTokens, seed) =>
                 {
+                    PauseIfAGameRuns();
                     var current = Server;
                     var answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
                     while (answer is null && _probe.LastFailure is { } failure && Waits(failure))
                     {
                         Hold(step, choice, failure, current);
+                        PauseIfAGameRuns();
                         current = Server;
                         answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
                     }
@@ -289,7 +326,8 @@ public sealed class PassModel
     private AiFailure? EnsureLoaded(string step, SmartKindChoice choice, SmartServer server)
     {
         if (_current == choice.Model) return null;
-        _probe.FreeOtherModelsAsync(server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
+        // 🔴 a model that is not this pass's is never taken off the server while a game runs: it may be the one the game loaded (the pass is paused at its next request, PauseIfAGameRuns)
+        if (GameRunning?.Invoke() is null) _probe.FreeOtherModelsAsync(server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
         _current = choice.Model;
         var failure = _probe.LoadModelAsync(server.Url!, choice.Model, FieldOf(step, choice), _stop, server.Key, Heard).GetAwaiter().GetResult();
         if (failure is null) return null;

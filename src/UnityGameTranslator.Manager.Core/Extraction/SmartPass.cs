@@ -69,10 +69,11 @@ public static class SmartPassPlan
 /// <param name="Folder">The folder this game's answers and file are kept in (<see cref="SmartGameState.Folder"/>).</param>
 /// <param name="Wait">What a pass that cannot reach its server waits with, and what the screen reads it from; null: such a pass stops and says so.</param>
 /// <param name="ServerNow">The server and key as the settings hold them now, read at each try; null: the one given at the start.</param>
+/// <param name="GameRunning">The name of a game that is running now, or null (<see cref="PassModel.GameRunning"/>): looked at before every request; one running pauses the pass and gives the server back. Null: not looked at (the checks, the command line).</param>
 /// <param name="Mine">The lines of the translation a person already made (<see cref="ColdChainInput.Mine"/>): the ones they stand behind are never asked, and what they write for a term decides it.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
                                       SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
-                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null);
+                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null);
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>
@@ -115,7 +116,7 @@ public static class SmartPassRunner
         }
 
         var context = new PassContext(request.GameName, request.Source, request.Target);
-        var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop, request.Wait, request.ServerNow);
+        var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, stop, request.Wait, request.ServerNow) { GameRunning = request.GameRunning };
         // what the server says a prompt costs is kept with the answers, for the model that was asked: a resumed pass cuts its questions the same way
         var calibration = new StoredCalibration(StoredCalibration.PathIn(request.Folder), model.ModelOf("hypotheses"));
         model.Calibration = calibration;
@@ -173,9 +174,17 @@ public static class SmartPassRunner
             phases.Failed(ex.Message);
             return new SmartPassOutcome(null, ex.Message, true, answers.Counts(), null);
         }
+        catch (PassPausedForGame paused)
+        {
+            // the pass gives the server back: the model it loaded goes, so the game can load its own at once; what was answered is kept
+            PassJournal.Ended($"pass {pass} paused, a game is running ({paused.Game})", $"stage \"{where}\"");
+            model.UnloadOwn();
+            return new SmartPassOutcome(null, paused.Message, true, answers.Counts(), null);
+        }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             PassJournal.Ended($"pass {pass} stopped by the person", $"stage \"{where}\"");
+            model.UnloadOwn();
             return new SmartPassOutcome(null, "Paused. What was answered is kept: Resume goes on where it stopped.", true, answers.Counts(), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DirectoryNotFoundException or FileNotFoundException)

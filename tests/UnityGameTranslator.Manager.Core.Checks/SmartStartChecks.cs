@@ -40,6 +40,8 @@ internal static class SmartStartChecks
                       && SmartStarts.Keeps(SmartStart.ZeroEverything, held) is null,
             "zero, everything: every section that goes is named, and nothing else is promised to stay", SmartStarts.Replaces(SmartStart.ZeroEverything, held) ?? "");
 
+        var captured = TranslationHeld.Of("""{ "a": { "v": "", "t": "H" }, "b": { "v": "x", "t": "H" } }""")!;
+        Program.Check(captured is { Validated: 1, Unvalidated: 1 }, "an H with nothing in it is a text met in the game and not written: nobody stands behind it (the socle's Merge.IsByHand)", captured.ToString());
         var bare = TranslationHeld.Of("""{ "a": { "v": "x", "t": "V" } }""")!;
         Program.Check(SmartStarts.Keeps(SmartStart.ZeroLinesOnly, bare) is null && SmartStarts.Replaces(SmartStart.ZeroEverything, bare) == "Replaces the 1 line in this game (1 validated, 0 unvalidated).",
             "a file with no section and no identity lists none: nothing is invented, one line is said in the singular", SmartStarts.Replaces(SmartStart.ZeroEverything, bare) ?? "");

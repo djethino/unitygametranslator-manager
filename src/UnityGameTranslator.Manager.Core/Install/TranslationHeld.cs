@@ -62,12 +62,11 @@ public sealed record TranslationHeld(
             {
                 if (!TranslationFileLines.IsLine(property.Name, property.Value)) continue;
                 string tag = property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "A";
-                switch (tag)
-                {
-                    case "H": case "V": case "S": validated++; break;
-                    case "M": iface++; break;
-                    default: unvalidated++; break;   // A, a line with no tag, and a tag nobody knows (read as the ordinary case, like the mod does)
-                }
+                string? text = property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                if (tag == "M") iface++;
+                // 🔴 who stands behind a line is the socle's rule (Merge.IsByHand): an `H` with nothing in it is a text MET in the game and not yet written, so nobody stands behind it
+                else if (Merge.IsByHand(tag, text ?? "")) validated++;
+                else unvalidated++;   // A, a line with no tag, an empty H, and a tag nobody knows (read as the ordinary case, like the mod does)
             }
 
             int Count(string name) => root.TryGetProperty(name, out var section)

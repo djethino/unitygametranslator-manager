@@ -19,19 +19,21 @@ internal static class SmartScreenChecks
         Program.Section("Smart screens: what the neighbours' rules ask of every screen");
 
         string gui = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui"));
-        var files = new[] { "MainWindow.Smart.cs", "SmartDefaultsWindow.cs", "SmartChoicesBlock.cs", "ModelListing.cs" }.Select(f => Path.Combine(gui, f)).ToList();
+        var files = new[] { "MainWindow.Smart.cs", "SmartDefaultsWindow.cs", "SmartChoicesBlock.cs", "ModelListing.cs", "MainWindow.SmartCard.cs" }.Select(f => Path.Combine(gui, f)).ToList();
         Program.Check(files.All(File.Exists), "the sources of the Smart screens are found", string.Join(", ", files.Where(f => !File.Exists(f)).Select(Path.GetFileName)));
         if (!files.All(File.Exists)) return;
 
-        string page = File.ReadAllText(files[0]);
+        // the page is drawn by two files of one window: the tab (MainWindow.Smart.cs) and the card of the pass (MainWindow.SmartCard.cs)
+        string page = File.ReadAllText(files[0]) + "\n" + File.ReadAllText(files[4]);
 
         // rule 1: nothing a person chooses on the tab is written but by its Apply (N)
         Program.Check(Regex.Matches(page, @"_preferences\.Set\(").Count == 1 && page.Contains("preference.UseSmartDefaults = ", StringComparison.Ordinal),
             "the tab writes the game's preference in ONE place, and it is Apply (N)", "");
 
         // jamais d'impasse: the control that starts is enabled by the absence of refusals and says the first one when it is not
-        Program.Check(page.Contains("start.IsEnabled = refusals.Count == 0;", StringComparison.Ordinal) && page.Contains("refusals[0].Text", StringComparison.Ordinal),
-            "Start is greyed while a refusal stands, and its tooltip says the first one", "");
+        Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal)", StringComparison.Ordinal)
+                      && page.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal)", StringComparison.Ordinal),
+            "no gesture that starts is offered while a refusal stands, and the first reason is written under the head and the step", "");
 
         // rule 3: an act on the card replaces the page in place, never the whole card with its arrival
         Program.Check(Regex.Matches(page, @"ShowTabBody\(shown, inPlace: true\)").Count == 1 && !Regex.IsMatch(page, @"ShowTabBody\([^)]*\)(?<!inPlace: true\))\s*;") ,
@@ -58,8 +60,8 @@ internal static class SmartScreenChecks
         Program.Check(offenders.Count == 0, "no sentence of the Smart screens says my, mine, below, above or here", string.Join(" | ", offenders));
 
         // a button carries a verb, a window its name: the labels the neighbours already use
-        Program.Check(page.Contains("\"Open Smart defaults\"", StringComparison.Ordinal) && page.Contains("\"Open Mod defaults\"", StringComparison.Ordinal) && page.Contains("\"Delete recorded answers\"", StringComparison.Ordinal)
+        Program.Check(page.Contains("\"Open Smart defaults\"", StringComparison.Ordinal) && page.Contains("\"Open Mod defaults\"", StringComparison.Ordinal) && page.Contains("\"Reset\"", StringComparison.Ordinal)
                       && page.Contains("\"Export...\"", StringComparison.Ordinal),
-            "the buttons use the words their neighbours use: Open …, Delete recorded answers, Export...", "");
+            "the buttons use the words their neighbours use: Open …, Reset, Export...", "");
     }
 }

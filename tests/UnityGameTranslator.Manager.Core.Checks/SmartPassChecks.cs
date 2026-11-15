@@ -99,7 +99,7 @@ internal static class SmartPassChecks
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
             var stopped = SmartPassRunner.Run(Request(), null, cancelled.Token);
-            Program.Check(stopped.Result is null && stopped.Stopped && stopped.Said!.Contains("You stopped", StringComparison.Ordinal) && silent.Requests == 0,
+            Program.Check(stopped.Result is null && stopped.Stopped && stopped.Said!.StartsWith("Paused.", StringComparison.Ordinal) && silent.Requests == 0,
                 "a stop is a stop, said as one: nothing is asked and the answers kept stay for the next pass", stopped.Said ?? "");
 
             var unreadable = SmartPassRunner.Run(Request(Path.Combine(game, "nowhere")), null, default);

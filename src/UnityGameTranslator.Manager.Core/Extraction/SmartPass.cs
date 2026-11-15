@@ -121,10 +121,10 @@ public static class SmartPassRunner
         ColdChainAnswers? answers = null;
         string where = "";
         var guard = new PassGuard(stop: stop,
-            seen: stage => { where = stage; progress?.Invoke(StageLine(stage, answers)); });
+            seen: stage => { where = stage; request.Progress?.Doing(stage, null); progress?.Invoke(StageLine(stage, answers, request.Progress)); });
         // what the wait for a model is, as it goes: said beside where the pass is
         model.Progress = request.Progress;
-        model.Heard = text => progress?.Invoke(StageLine(where, answers) + " · " + text);
+        model.Heard = text => { request.Progress?.Doing(where, text); progress?.Invoke(StageLine(where, answers, request.Progress) + " · " + text); };
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
         var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
@@ -174,7 +174,7 @@ public static class SmartPassRunner
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             PassJournal.Ended($"pass {pass} stopped by the person", $"stage \"{where}\"");
-            return new SmartPassOutcome(null, "You stopped the pass. What was answered is kept: a new pass takes up where this one stopped.", true, answers.Counts(), null);
+            return new SmartPassOutcome(null, "Paused. What was answered is kept: Resume goes on where it stopped.", true, answers.Counts(), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DirectoryNotFoundException or FileNotFoundException)
         {
@@ -193,12 +193,13 @@ public static class SmartPassRunner
         return $"{string.Join("; ", parts)}. These steps are not done: what was answered is kept. Ask again to answer only those, or choose another model for {string.Join(", ", kinds)} in Smart defaults.";
     }
 
-    private static string StageLine(string stage, ColdChainAnswers? answers)
+    private static string StageLine(string stage, ColdChainAnswers? answers, PassProgress? shown)
     {
         if (answers is null) return stage;
         int asked = 0, reused = 0;
         foreach (var (_, a, r, _) in answers.Counts()) { asked += a; reused += r; }
         int unanswered = answers.Counts().Sum(c => c.Unanswered);
+        shown?.Unanswered(unanswered);
         // what has no answer so far is told while it happens, not at the end
         return $"{stage}: {asked} asked, {reused} already answered" + (unanswered > 0 ? $", {Composition.Amount(unanswered, "question has", "questions have")} no answer so far" : "");
     }

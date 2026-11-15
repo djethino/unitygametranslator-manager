@@ -6,7 +6,10 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Unit">What is counted: « question », « place », « container », « unit », « text ».</param>
 /// <param name="Total">How many there are; null when the phase cannot say before it has run (the families' maximum is a total: « at most »).</param>
 /// <param name="Left">At most how long is left at the pace measured in THIS run; null until a question has been sent and answered, and whenever the total is not known.</param>
-public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left)
+/// <param name="Stage">The step of the ledger being asked now (`routing`, `shaping-transforms`…), or null between questions.</param>
+/// <param name="Task">What the model is doing for it, as the person reads it: « Waiting for the model m… », « 1,204 characters received », « Asking again (2 of 2)… »; null when nothing is asked.</param>
+/// <param name="Unanswered">How many questions have no answer so far in this run.</param>
+public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left, string? Stage = null, string? Task = null, int Unanswered = 0)
 {
     /// <summary>« question 12 of 80 », « text 1,204 of 8,376 », « place 40 »: what is done so far, as the person reads it.</summary>
     public string Words => Total is { } total ? $"{Unit} {Math.Min(Done + 1, total):N0} of {total:N0}" : $"{Unit} {Done + 1:N0}";
@@ -28,6 +31,22 @@ public sealed class PassProgress
     private int _done, _sentQuestions;
     private int? _total;
     private TimeSpan _sentTime, _pending;
+    private string? _stage, _task;
+    private int _unanswered;
+
+    /// <summary>The step being asked, and what the model is doing for it, said by the pass as it goes.</summary>
+    public void Doing(string? stage, string? task)
+    {
+        lock (_lock) { _stage = stage; _task = task; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>How many questions have no answer so far in this run.</summary>
+    public void Unanswered(int count)
+    {
+        lock (_lock) { if (_unanswered == count) return; _unanswered = count; }
+        Changed?.Invoke(Snapshot());
+    }
 
     /// <summary>Called, from the pass's thread, whenever the picture changes.</summary>
     public Action<ProgressSnapshot>? Changed { get; set; }
@@ -77,7 +96,7 @@ public sealed class PassProgress
         lock (_lock)
         {
             TimeSpan? left = _total is { } total && _sentQuestions > 0 && total > _done ? TimeSpan.FromTicks(_sentTime.Ticks / _sentQuestions * (total - _done)) : null;
-            return new ProgressSnapshot(_phase, _unit, _done, _total, left);
+            return new ProgressSnapshot(_phase, _unit, _done, _total, left, _stage, _task, _unanswered);
         }
     }
 

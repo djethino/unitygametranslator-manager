@@ -16,8 +16,15 @@ namespace UnityGameTranslator.Manager.Core.Install;
 /// </summary>
 public static class FormatGuard
 {
+    /// <summary>
+    /// The format of a file: that of what it CONTAINS (<see cref="TranslationFormat.OfContent"/> — a `_lists` section, or a line with a field of the format 2), and never less than
+    /// the one it says it is (its `_engine_version`). 🔴 The stamp alone let a file whose content is of the format 2, stamped 1, go into a game whose mod reads 1 and to a server
+    /// that keeps 1 (2026-11-15): every door asks THIS. 1 when the text is not a translation file.
+    /// </summary>
+    public static int FormatOf(string json) => Math.Max(StampOf(json), ContentFormatOf(json));
+
     /// <summary>The format a file says it is: its `_engine_version`, 1 when it says nothing or is not readable as a translation file.</summary>
-    public static int FormatOf(string json)
+    public static int StampOf(string json)
     {
         try
         {
@@ -32,6 +39,39 @@ public static class FormatGuard
         }
 
         return 1;
+    }
+
+    /// <summary>The format of what the file CONTAINS, whatever it says it is (<see cref="TranslationFormat.OfContent"/>); 1 when it is not a translation file.</summary>
+    public static int ContentFormatOf(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return 1;
+            // the lines as this tool reads them everywhere (their fields of the format 2 included): a second reading here would be a second truth
+            var file = LocalTranslationProbe.ReadFile(json);
+            return file is null ? 1 : TranslationFormat.OfContent(doc.RootElement.TryGetProperty("_lists", out _), file.Value.Lines.Select(l => l.Value));
+        }
+        catch (JsonException)
+        {
+            Journal.Note("FormatGuard", "a translation file that is not JSON was asked its content format: read as format 1");
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// The file with its `_engine_version` raised to the format of its content when the stamp is lower; the same text, byte for byte, when it is not.
+    /// 🔴 Every writer of a translation file of this tool passes what it writes through here: a Manager that marks a term in a format 1 file (or merges a line
+    /// of the format 2 into one) must say so in the stamp, or the next reader — the mod, the site, this tool — trusts a number the file contradicts.
+    /// </summary>
+    public static string Stamped(string json)
+    {
+        int content = ContentFormatOf(json);
+        if (content <= StampOf(json)) return json;
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        if (node is not System.Text.Json.Nodes.JsonObject root) return json;
+        root["_engine_version"] = content;
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
 
     /// <summary>The sentence a person reads when a file is of a newer format than the game's mod reads: the fact, the two formats, the way out.</summary>

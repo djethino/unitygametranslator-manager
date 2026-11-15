@@ -586,7 +586,7 @@ internal static class ConfigContractChecks
 
     private static string Show(object? value) => value is null ? "null" : $"\"{value}\"";
 
-    private static string? Find(params string[] parts)
+    internal static string? Find(params string[] parts)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)

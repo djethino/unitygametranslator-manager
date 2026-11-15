@@ -113,7 +113,7 @@ public sealed class TranslationInstaller
 
         try
         {
-            var prepared = StampSource(json, serverHash, siteId, languages);
+            var prepared = StampSource(FormatGuard.Stamped(json), serverHash, siteId, languages);
 
             Directory.CreateDirectory(folder);
 
@@ -229,7 +229,7 @@ public sealed class TranslationInstaller
 
         try
         {
-            var prepared = StampMerged(mergedJson, serverHash, aheadOfServer);
+            var prepared = StampMerged(FormatGuard.Stamped(mergedJson), serverHash, aheadOfServer);
 
             Directory.CreateDirectory(folder);
 
@@ -318,6 +318,9 @@ public sealed class TranslationInstaller
     {
         if (WhyNotNow(game) is { } refusal) return new TranslationWriteResult(false, false, refusal);
 
+        // 🔴 what the browser's editor sends back is a file like any other: never a format the installed mod does not read
+        if (FormatGuard.Refusal(game.Path, descriptor, receivedJson) is { } tooNew) return new TranslationWriteResult(false, false, tooNew);
+
         var gamePath = game.Path;
         var folder = UserDataInventory.DataFolder(gamePath, descriptor);
         if (folder is null)
@@ -327,7 +330,7 @@ public sealed class TranslationInstaller
 
         try
         {
-            var prepared = StampEdits(sentJson, receivedJson);
+            var prepared = StampEdits(sentJson, FormatGuard.Stamped(receivedJson));
 
             Directory.CreateDirectory(folder);
 

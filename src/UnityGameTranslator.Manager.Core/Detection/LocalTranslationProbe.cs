@@ -318,7 +318,50 @@ public static class LocalTranslationProbe
         if (value.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.String)
             tag = t.GetString();
 
-        return new TranslationLine(text, tag);
+        var line = new TranslationLine(text, tag);
+
+        // 🔴 The fields of the format 2 (spec/translation-file/schema.json, $defs/lineV2), read as the file holds them: the content hash writes them after v and t, so a
+        // reader that dropped them would hash a file with terms differently from the mod and the site (found 2026-11-15, when the socle passed to the format 2). An empty
+        // field is an absent one, like the hash writes it.
+        if (value.TryGetProperty("term", out var term) && term.ValueKind == JsonValueKind.True) line.Term = true;
+        line.Forms = StringPairs(value, "forms");
+        line.Class = StringPairs(value, "class");
+        if (value.TryGetProperty("oracle", out var oracle) && oracle.ValueKind == JsonValueKind.String && oracle.GetString() is { Length: > 0 } oracleText) line.Oracle = oracleText;
+
+        if (value.TryGetProperty("use", out var use) && use.ValueKind == JsonValueKind.Object)
+        {
+            var uses = new List<KeyValuePair<string, LineUse>>();
+            foreach (var entry in use.EnumerateObject())
+            {
+                if (entry.Value.ValueKind == JsonValueKind.String) uses.Add(new(entry.Name, new LineUse { Form = entry.Value.GetString() }));
+                else if (entry.Value.ValueKind == JsonValueKind.Object) uses.Add(new(entry.Name, new LineUse { ByClass = StringPairs(entry.Value) }));
+                else uses.Add(new(entry.Name, default));   // neither a form nor a class map: hashed as JSON null, like the contract says
+            }
+
+            if (uses.Count > 0) line.Use = uses;
+        }
+
+        if (value.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Array && links.GetArrayLength() > 0)
+        {
+            string? Of(JsonElement link, string name) => link.ValueKind == JsonValueKind.Object && link.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+            line.Links = links.EnumerateArray().Select(l => new LineLink { To = Of(l, "to"), Form = Of(l, "form"), Case = Of(l, "case"), By = Of(l, "by"), Was = Of(l, "was"), Own = Of(l, "own") }).ToList();
+        }
+
+        if (value.TryGetProperty("unlinked", out var unlinked) && unlinked.ValueKind == JsonValueKind.Array && unlinked.GetArrayLength() > 0)
+            line.Unlinked = unlinked.EnumerateArray().Select(u => u.ValueKind == JsonValueKind.Object && u.TryGetProperty("to", out var to) && to.ValueKind == JsonValueKind.String ? to.GetString()! : "").ToList();
+
+        return line;
+    }
+
+    /// <summary>An object of strings (a line's `forms`, `class`) as pairs, or null when it holds none.</summary>
+    private static IReadOnlyList<KeyValuePair<string, string>>? StringPairs(JsonElement owner, string name) =>
+        owner.TryGetProperty(name, out var map) ? StringPairs(map) : null;
+
+    private static IReadOnlyList<KeyValuePair<string, string>>? StringPairs(JsonElement map)
+    {
+        if (map.ValueKind != JsonValueKind.Object) return null;
+        var pairs = map.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String).Select(p => new KeyValuePair<string, string>(p.Name, p.Value.GetString()!)).ToList();
+        return pairs.Count == 0 ? null : pairs;
     }
 
     /// <summary>

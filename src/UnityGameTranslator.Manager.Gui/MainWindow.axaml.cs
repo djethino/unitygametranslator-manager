@@ -1939,6 +1939,8 @@ public partial class MainWindow : Window
         var was = _running;
         _running = sweep;
         GiveTheServerBack();
+        // a game was closed: a pass it had paused goes on (nothing else does)
+        await ResumePassesPausedByGameAsync();
 
         // ⚠ A sweep changes what we KNOW about a game, never whether it belongs in the list — there
         // is no "Running" filter any more — so rows are updated in place rather than rebuilt.
@@ -1958,6 +1960,8 @@ public partial class MainWindow : Window
         // had appeared.
         if (_selected is not null && (sweep.IsRunning(_selected) != was.IsRunning(_selected) || launchChanged))
             await ShowSelectedAsync();
+        // the Smart tab greys its gestures while ANY game runs, not only this one: it is replaced in place when that answer changes
+        else if (_shownReport is { } smartShown) RedrawSmart(smartShown);
 
 
         // A window open over the card greys its own write verbs the same way (see BackupsWindow).

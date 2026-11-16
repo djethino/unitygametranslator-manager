@@ -44,4 +44,8 @@ public static class PassJournal
 
     /// <summary>A pass ended for a reason that is not a question: a game started, the memory, the person's stop, a phase left unanswered, a step not ready.</summary>
     public static void Ended(string how, string fact) => Journal.Event(Topic, $"{how} | {fact}");
+
+    /// <summary>A pass paused for a game goes on by itself: the game it was paused for has closed and no other one runs.</summary>
+    public static void Resumed(string gameOfThePass, string closedGame) =>
+        Journal.Event("SmartPass.Resumed", $"{gameOfThePass} | the pass was paused for {closedGame}, which was closed; no game runs now");
 }

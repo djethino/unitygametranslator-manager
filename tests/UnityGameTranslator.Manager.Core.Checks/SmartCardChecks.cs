@@ -68,6 +68,67 @@ internal static class SmartCardChecks
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 
+    /// <summary>A game that runs greys the gestures that start a pass, with the reason, and a pass it paused goes on when it closes: never one the person paused (user, 2026-11-15/16).</summary>
+    public static void GameRuns()
+    {
+        Program.Section("The Smart card: a running game greys the Start gestures with the reason, and a pass it paused goes on by itself");
+
+        string reason = SmartCard.GameRunningReason("Some Game");
+        Program.Check(reason == "Some Game is running. Close it first: a pass pauses while a game runs.", "the reason names the game and says what to do, in the words of the Apply refusal (Close it first)", reason);
+
+        var none = Phases();
+        var head = SmartCard.Head(none, 0, RunScope.None, null, null, "Some Game");
+        Program.Check(Verbs(head.Gestures) == "Start all" && head.Gestures[0].WhyNot == reason && head.Why == reason,
+            "a game runs: Start all stays where it is, greyed with the reason on it, and the reason is written under the head", Verbs(head.Gestures) + " / " + head.Why);
+        var free = SmartCard.Head(none, 0, RunScope.None, null, null);
+        Program.Check(free.Gestures[0].WhyNot is null && free.Why is null, "no game runs: nothing is greyed, nothing is said", "");
+
+        var resume = SmartCard.Head(none, 514, RunScope.None, null, null, "Some Game");
+        Program.Check(Verbs(resume.Gestures) == "Resume+Reset" && resume.Gestures[0].WhyNot == reason && resume.Gestures[1].WhyNot is null,
+            "Resume is greyed too, and Reset stays: deleting what was answered writes nothing in the game", Verbs(resume.Gestures));
+
+        var steps = SmartCard.Steps(Phases(PhaseState.Done), new Dictionary<string, int> { ["filter"] = 40 }, RunScope.None, null, null, "Some Game");
+        Program.Check(Verbs(steps[1].Gestures) == "Continue" && steps[1].Gestures[0].WhyNot == reason && steps[1].Why == reason && steps[2].Why is null,
+            "the step in line says it, once, and Continue is greyed on it", Verbs(steps[1].Gestures));
+        var first = SmartCard.Steps(none, new Dictionary<string, int>(), RunScope.None, null, null, "Some Game");
+        Program.Check(Verbs(first[0].Gestures) == "Start" && first[0].Gestures[0].WhyNot == reason && Verbs(first[1].Gestures) == "",
+            "a step that has no answer kept: Start is greyed with the reason; the ones that need it offer nothing", Verbs(first[0].Gestures));
+
+        // the reason that comes first is the one a person fixes first: a refusal is not offered at all, as before
+        var refused = SmartCard.Head(none, 0, RunScope.None, null, "No AI server is set.", "Some Game");
+        Program.Check(Verbs(refused.Gestures) == "" && refused.Why == "No AI server is set.", "no AI server AND a game running: the refusal is the one said, nothing is offered", refused.Why ?? "");
+
+        // a pass that runs keeps Pause, never greyed: a game that starts is what Pause is for
+        var running = SmartCard.Head(Phases(), 30, RunScope.Whole, "filter", null, "Some Game");
+        Program.Check(Verbs(running.Gestures) == "Pause" && running.Gestures[0].WhyNot is null, "a running pass keeps Pause, whatever runs", Verbs(running.Gestures));
+
+        // the pass takes itself up again: only a pass a GAME paused, only when no game runs any more
+        Program.Check(SmartCard.ResumesAfterGame(false, "Some Game", null), "paused for a game, the game closed and no other runs: it goes on", "");
+        Program.Check(!SmartCard.ResumesAfterGame(false, "Some Game", "Another Game"), "another game still runs: it stays paused", "");
+        Program.Check(!SmartCard.ResumesAfterGame(false, null, null), "paused by the person (no game on its outcome): it never goes on by itself", "");
+        Program.Check(!SmartCard.ResumesAfterGame(true, "Some Game", null), "one that runs is not started again", "");
+
+        // the wiring the pure rules cannot see
+        string core = System.IO.File.ReadAllText(System.IO.Path.Combine(CoreSrc(), "SmartPass.cs"));
+        string gui = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Gui"));
+        string smart = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.Smart.cs"));
+        string card = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.SmartCard.cs"));
+        string window = System.IO.File.ReadAllText(System.IO.Path.Combine(gui, "MainWindow.axaml.cs"));
+        string byPerson = core.Substring(core.IndexOf("catch (OperationCanceledException) when (stop.IsCancellationRequested)", StringComparison.Ordinal));
+        byPerson = byPerson.Substring(0, byPerson.IndexOf("catch (Exception ex)", StringComparison.Ordinal));
+        Program.Check(System.Text.RegularExpressions.Regex.Matches(core, @"PausedForGame: (paused\.Game|game)\)").Count == 2 && !byPerson.Contains("PausedForGame", StringComparison.Ordinal),
+            "both ends of a pause FOR a game say which game on the outcome; the person's Pause says none", "");
+        Program.Check(window.Contains("await ResumePassesPausedByGameAsync();", StringComparison.Ordinal) && smart.Contains("SmartCard.ResumesAfterGame(run.Running, run.Outcome?.PausedForGame, RunningGameNameNow())", StringComparison.Ordinal)
+                      && smart.Contains("PassJournal.Resumed(game.Name, closed);", StringComparison.Ordinal) && smart.Contains("if (RunningGameNameNow() is not null) return;", StringComparison.Ordinal),
+            "the window's sweep takes up a paused pass when a game closes, journals it, and the act itself refuses while a game runs", "");
+        Program.Check(card.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal) && card.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal)
+                      && System.Text.RegularExpressions.Regex.Matches(card, @"IsEnabled = gesture\.WhyNot is null").Count == 2 && card.Contains("run!.ResumedNote", StringComparison.Ordinal)
+                      && window.Contains("else if (_shownReport is { } smartShown) RedrawSmart(smartShown);", StringComparison.Ordinal),
+            "the page gives the card the running game, greys head and step gestures with the reason, says Resumed, and is replaced in place when the answer changes", "");
+    }
+
+    private static string CoreSrc() => System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Core", "Extraction"));
+
     public static void Offers()
     {
         Program.Section("The Smart card: two scopes, and a reason for every gesture not offered");

@@ -9,7 +9,8 @@ public enum RunScope { None, Whole, Step }
 public enum CardTone { Plain, Good, Warning, Muted }
 
 /// <summary>A gesture the card offers, with what it does said in plain words (its scope), for the person who hovers it.</summary>
-public sealed record CardGesture(string Verb, string Scope);
+/// <param name="WhyNot">Why the gesture cannot act NOW (a game is running), or null when it can: the screen greys it and writes this on it, never lets the person find out by clicking.</param>
+public sealed record CardGesture(string Verb, string Scope, string? WhyNot = null);
 
 /// <summary>The head of the card: where the whole pass stands, the gestures of the whole chain, and the reason of a gesture that is not offered (written under the head, not only in a tip).</summary>
 public sealed record CardHead(string State, IReadOnlyList<CardGesture> Gestures, string? Why);
@@ -56,6 +57,18 @@ public static class SmartCard
     /// </summary>
     public static bool? FoldSetByPass(bool passRuns, bool hereNow, bool open) => passRuns ? hereNow : open ? true : null;
 
+    /// <summary>
+    /// Why a pass does not start while a game runs (user, 2026-11-15: the pass gives the server back to a game, so it pauses at once and would only read the game's files for nothing).
+    /// The words of <c>GameWrites.RunningRefusal</c> where they say the same thing (« Close it first »), the fact that is this screen's own after them.
+    /// </summary>
+    public static string GameRunningReason(string game) => $"{game} is running. Close it first: a pass pauses while a game runs.";
+
+    /// <summary>
+    /// Whether a pass paused FOR a game goes on by itself now: the pass stopped because a game ran (not because the person pressed Pause, which leaves no game on its outcome), it is not running,
+    /// and no game runs any more — another one still running keeps it paused. The EVENT is the window seeing a game close; nothing waits.
+    /// </summary>
+    public static bool ResumesAfterGame(bool passRuns, string? pausedForGame, string? runningNow) => !passRuns && pausedForGame is not null && runningNow is null;
+
     public const string WholeScope = "Runs this step and the ones after it.";
     public const string StepScope = "Runs this step, then stops.";
 
@@ -78,7 +91,8 @@ public static class SmartCard
     /// <param name="scope">What runs now.</param>
     /// <param name="runningPhase">The step in hand while something runs.</param>
     /// <param name="refusal">Why a run cannot start (no server, no model, a language not chosen), or null: said once, under the head.</param>
-    public static CardHead Head(IReadOnlyList<PhaseStatus> phases, int answersKept, RunScope scope, string? runningPhase, string? refusal)
+    /// <param name="runningGame">The name of a game running now, or null: the gestures that start a pass stay in place, greyed, with the reason (<see cref="GameRunningReason"/>).</param>
+    public static CardHead Head(IReadOnlyList<PhaseStatus> phases, int answersKept, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
     {
         int done = phases.Count(p => p.State == PhaseState.Done);
         if (scope != RunScope.None)
@@ -92,14 +106,17 @@ public static class SmartCard
 
         var gestures = new List<CardGesture>();
         string said = done == phases.Count ? "All steps are finished" : done > 0 ? $"{done} of {phases.Count} steps are finished" : answersKept > 0 ? "Started: some answers are kept" : "Nothing done yet";
-        if (done < phases.Count && refusal is null) gestures.Add(new CardGesture(done > 0 || answersKept > 0 ? "Resume" : "Start all", WholeScope));
+        string? blocked = runningGame is null ? null : GameRunningReason(runningGame);
+        if (done < phases.Count && refusal is null) gestures.Add(new CardGesture(done > 0 || answersKept > 0 ? "Resume" : "Start all", WholeScope, blocked));
         if (answersKept > 0) gestures.Add(new CardGesture("Reset", "Deletes every answer kept for this game's models. The game and its translation are not touched."));
-        return new CardHead(said, gestures, done < phases.Count ? refusal : null);
+        return new CardHead(said, gestures, done < phases.Count ? refusal ?? blocked : null);
     }
 
     /// <param name="answers">How many answers each phase keeps for the models chosen now (a phase not in it keeps none).</param>
-    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlyDictionary<string, int> answers, RunScope scope, string? runningPhase, string? refusal)
+    /// <param name="runningGame">As for <see cref="Head"/>: the steps' Start and Continue stay in place, greyed, with the reason.</param>
+    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlyDictionary<string, int> answers, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
     {
+        string? blocked = runningGame is null ? null : GameRunningReason(runningGame);
         var cards = new List<CardStep>();
         bool running = scope != RunScope.None;
         bool nextFound = false;
@@ -139,8 +156,11 @@ public static class SmartCard
             else if (offerable && !running)
             {
                 if (refusal is not null) { if (isNext) why = refusal; }
-                else if (hasAnswers || status.State == PhaseState.Failed) gestures.Add(new CardGesture("Continue", ContinueScope));
-                else gestures.Add(new CardGesture("Start", StepScope));
+                else
+                {
+                    gestures.Add(hasAnswers || status.State == PhaseState.Failed ? new CardGesture("Continue", ContinueScope, blocked) : new CardGesture("Start", StepScope, blocked));
+                    if (isNext) why = blocked;
+                }
             }
             if (offerable) nextFound = true;
 

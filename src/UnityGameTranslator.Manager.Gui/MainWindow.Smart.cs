@@ -57,6 +57,12 @@ public partial class MainWindow
         /// <summary>The step this run was started for (a step's own Start): null for the whole chain.</summary>
         public string? Through;
 
+        /// <summary>Said under the head while this run goes: it is the pass that took itself up again because the game it was paused for was closed. Null for a run a person started.</summary>
+        public string? ResumedNote;
+
+        /// <summary>Set the moment the window decides this paused pass goes on by itself: a second look at the same closed game must not start it twice.</summary>
+        public bool Resuming;
+
         /// <summary>Where the pass is inside a phase, the task in hand and what has no answer so far, and what the page showing it does with each change; coalesced.</summary>
         public PassProgress Pass = new();
         public ProgressSnapshot? Snap;
@@ -351,15 +357,36 @@ public partial class MainWindow
 
     private string? RunningGameNameNow() => _games.FirstOrDefault(g => _running.IsRunning(g)) is { } running ? ShownName(running) : null;
 
-    private async Task StartSmartAsync(GameReport report, string? through = null)
+    /// <summary>
+    /// THE EVENT « a game was closed », seen by the window's own sweep (nothing waits on a clock): a pass that was paused FOR a game goes on by itself, when no game runs any more
+    /// (<see cref="SmartCard.ResumesAfterGame"/>). Never one the person paused (no game is on its outcome), never while another game still runs. The page says it (« Resumed: … ») and the journal too.
+    /// </summary>
+    private async Task ResumePassesPausedByGameAsync()
+    {
+        foreach (var (path, run) in _smartRuns.ToList())
+        {
+            if (run.Resuming || !SmartCard.ResumesAfterGame(run.Running, run.Outcome?.PausedForGame, RunningGameNameNow())) continue;
+            if (_games.FirstOrDefault(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase)) is not { } game) continue;
+            run.Resuming = true;
+            string closed = run.Outcome!.PausedForGame!;
+            // the game's row as the disk says it now: the session that has just ended may have written its translation, and the pass takes that file as its start
+            var report = await Task.Run(() => _inventory.BuildReport(game));
+            PassJournal.Resumed(game.Name, closed);
+            _ = StartSmartAsync(report, run.Through, $"Resumed: {closed} was closed.");
+        }
+    }
+
+    private async Task StartSmartAsync(GameReport report, string? through = null, string? resumedNote = null)
     {
         string path = report.Game.Path;
+        // a pass would pause at its first question and give the server back: the gestures are grey while a game runs, and this is the same answer where the act is made
+        if (RunningGameNameNow() is not null) return;
         var decided = _preferences.Read(path);
         var held = HeldSmart(path);
         var inputs = SmartInputs(report, decided, held);
         if (SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList()).Count > 0) return;
 
-        var run = new SmartRun { Running = true, Through = through };
+        var run = new SmartRun { Running = true, Through = through, ResumedNote = resumedNote };
         _smartRuns[path] = run;
         RedrawSmart(report);
 

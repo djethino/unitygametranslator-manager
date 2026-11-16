@@ -38,11 +38,14 @@ public partial class MainWindow
         var scope = !running ? RunScope.None : run!.Through is null ? RunScope.Whole : RunScope.Step;
         string? hereNow = !running ? null : run!.Snap?.Phase ?? run.Through;
         if (run is not null) run.DrawnPhase = hereNow;
-        var head = SmartCard.Head(phases, state.Answers, scope, hereNow, refusal);
-        var steps = SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal);
+        // a game running greys every gesture that starts a pass, with the reason; the window draws the page again, in place, when the game closes
+        string? gameNow = RunningGameNameNow();
+        var head = SmartCard.Head(phases, state.Answers, scope, hereNow, refusal, gameNow);
+        var steps = SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal, gameNow);
 
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(HeadBlock(report, state, folder, run, head, inputs));
+        if (running && run!.ResumedNote is { } resumed) panel.Children.Add(Note(resumed));
 
         // each reason a run cannot start, with the way out: a control that cannot act says why, and where to go
         foreach (var why in refusals)
@@ -89,8 +92,8 @@ public partial class MainWindow
         DockPanel.SetDock(buttons, Dock.Right);
         foreach (var gesture in head.Gestures)
         {
-            var button = new Button { Content = gesture.Verb, Classes = { gesture.Verb is "Reset" ? "secondary" : "primary" } };
-            ToolTip.SetTip(button, gesture.Scope);
+            var button = new Button { Content = gesture.Verb, Classes = { gesture.Verb is "Reset" ? "secondary" : "primary" }, IsEnabled = gesture.WhyNot is null };
+            ToolTip.SetTip(button, gesture.WhyNot ?? gesture.Scope);
             button.Click += async (_, _) =>
             {
                 switch (gesture.Verb)
@@ -172,8 +175,8 @@ public partial class MainWindow
         DockPanel.SetDock(gestures, Dock.Right);
         foreach (var gesture in step.Gestures)
         {
-            var button = new Button { Content = gesture.Verb, FontSize = 12 };
-            ToolTip.SetTip(button, gesture.Scope);
+            var button = new Button { Content = gesture.Verb, FontSize = 12, IsEnabled = gesture.WhyNot is null };
+            ToolTip.SetTip(button, gesture.WhyNot ?? gesture.Scope);
             button.Click += async (_, _) =>
             {
                 if (gesture.Verb == "Pause") { button.IsEnabled = false; button.Content = "Pausing…"; run?.Stop.Cancel(); }

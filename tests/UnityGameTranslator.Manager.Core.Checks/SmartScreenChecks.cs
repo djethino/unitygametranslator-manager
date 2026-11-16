@@ -56,8 +56,8 @@ internal static class SmartScreenChecks
             "the Smart card has no language of its own for a pass, and its pickers are greyed by the same rule as Set up's", "");
 
         // jamais d'impasse: the control that starts is enabled by the absence of refusals and says the first one when it is not
-        Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal)", StringComparison.Ordinal)
-                      && page.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal)", StringComparison.Ordinal),
+        Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal)
+                      && page.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal),
             "no gesture that starts is offered while a refusal stands, and the first reason is written under the head and the step", "");
 
         // rule 3: an act on the card replaces the page in place, never the whole card with its arrival

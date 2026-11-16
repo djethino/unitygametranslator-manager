@@ -81,7 +81,8 @@ public sealed record SmartPassRequest(string GamePath, string GameName, string? 
 /// <param name="Said">Why it did not (a game started, the server refused, the person stopped it, a failure), or null.</param>
 /// <param name="Asked">The questions each step put to the model and read from the ledger.</param>
 /// <param name="PhaseDone">The phase a run alone went to the end of, or null.</param>
-public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten, string? PhaseDone = null);
+/// <param name="PausedForGame">The name of the game the pass was paused FOR, or null: set only when a running game stopped it (never the person's Pause, never a refusal), the one fact that lets the window take the pass up again when that game closes.</param>
+public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten, string? PhaseDone = null, string? PausedForGame = null);
 
 /// <summary>
 /// RUNS A PASS: the cold chain over a game's files, every question through the one door (the ledger, the guard, the model), at low priority, with what was
@@ -183,7 +184,7 @@ public static class SmartPassRunner
             // the pass gives the server back: the model it loaded goes, so the game can load its own at once; what was answered is kept
             PassJournal.Ended($"pass {pass} paused, a game is running ({paused.Game})", $"stage \"{where}\"");
             model.UnloadOwn();
-            return new SmartPassOutcome(null, paused.Message, true, answers.Counts(), null);
+            return new SmartPassOutcome(null, paused.Message, true, answers.Counts(), null, PausedForGame: paused.Game);
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested && request.GameStop.IsCancellationRequested)
         {
@@ -191,7 +192,7 @@ public static class SmartPassRunner
             string game = request.GameRunning?.Invoke() ?? "A game";
             PassJournal.Ended($"pass {pass} paused, a game started ({game})", $"stage \"{where}\"");
             model.UnloadOwn();
-            return new SmartPassOutcome(null, new PassPausedForGame(game).Message, true, answers.Counts(), null);
+            return new SmartPassOutcome(null, new PassPausedForGame(game).Message, true, answers.Counts(), null, PausedForGame: game);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

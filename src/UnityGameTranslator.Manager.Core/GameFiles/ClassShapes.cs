@@ -41,7 +41,7 @@ public sealed record ClassShape(IReadOnlyList<TypeNode> Fields, bool UsesManaged
 /// </summary>
 public sealed class ClassShapes
 {
-    private readonly ManagedTypes _types;
+    private readonly ITypeSource _types;
     private readonly EngineVersion _version;
     private readonly Dictionary<string, (ClassShape? Shape, string? Why)> _cache = new(StringComparer.Ordinal);
 
@@ -56,7 +56,7 @@ public sealed class ClassShapes
     /// version of the file that holds an object, and a game's bundles can name a dozen of them — each
     /// reading its own copy of every DLL held tens of megabytes apiece.
     /// </summary>
-    internal ClassShapes(ManagedTypes types, ulong versionKey)
+    internal ClassShapes(ITypeSource types, ulong versionKey)
     {
         _types = types;
         _version = EngineVersion.Of(versionKey);
@@ -84,10 +84,10 @@ public sealed class ClassShapes
 
     private sealed class Builder
     {
-        private readonly ManagedTypes _types;
+        private readonly ITypeSource _types;
         private readonly EngineVersion _v;
 
-        public Builder(ManagedTypes types, EngineVersion version) { _types = types; _v = version; }
+        public Builder(ITypeSource types, EngineVersion version) { _types = types; _v = version; }
 
         private static readonly HashSet<string> BaseStops = new()
         {
@@ -131,25 +131,20 @@ public sealed class ClassShapes
 
         private static bool IsList(ClassRepr c) => c.FullName == "System.Collections.Generic.List`1";
 
-        private bool HasAttribute(ClassRepr owner, FieldDefinition field, string fullName) =>
-            _types.AttributeNames(owner.Assembly, field.GetCustomAttributes()).Contains(fullName);
-
-        private List<(FieldDefinition Field, TypeRepr Solid, bool IsListOrArray)> Acceptable(ClassRepr type, int depth)
+        private List<(FieldDecl Field, TypeRepr Solid, bool IsListOrArray)> Acceptable(ClassRepr type, int depth)
         {
-            var valid = new List<(FieldDefinition, TypeRepr, bool)>();
-            var reader = type.Assembly.Reader;
+            var valid = new List<(FieldDecl, TypeRepr, bool)>();
 
-            foreach (var handle in type.Definition.GetFields())
+            foreach (var field in _types.FieldsOf(type))
             {
-                var field = reader.GetFieldDefinition(handle);
-                var attributes = field.Attributes;
+                var attributes = field.Flags;
 
                 bool isPublic = (attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public;
-                bool named = HasAttribute(type, field, "UnityEngine.SerializeField") || HasAttribute(type, field, "UnityEngine.SerializeReference");
+                bool named = field.Has("UnityEngine.SerializeField") || field.Has("UnityEngine.SerializeReference");
                 if (!isPublic && !named) continue;
                 if ((attributes & (FieldAttributes.Static | FieldAttributes.NotSerialized | FieldAttributes.InitOnly | FieldAttributes.Literal)) != 0) continue;
 
-                var repr = ManagedTypes.Substitute(_types.DecodeField(type, field), type.Args);
+                var repr = ManagedTypes.Substitute(field.DecodeType(), type.Args);
                 bool collection = false;
                 TypeRepr solid = repr;
 
@@ -173,7 +168,7 @@ public sealed class ClassShapes
                     if (solid is ArrayRepr || (solid is ClassRepr inner && IsList(inner))) continue;
                 }
                 else if (solid is ClassRepr same && same.FullName == type.FullName && !_types.DerivesFromUnityObject(type)
-                         && !HasAttribute(type, field, "UnityEngine.SerializeReference"))
+                         && !field.Has("UnityEngine.SerializeReference"))
                 {
                     // A field of its own declaring type is not serialized — unless it is a [SerializeReference]
                     // (correction of the prototype: references may form cycles, that is what they are for).
@@ -181,18 +176,18 @@ public sealed class ClassShapes
                 }
 
                 if (solid is UnresolvedRepr u)
-                    throw new ManagedTypeException($"{type.FullName}.{reader.GetString(field.Name)}: its type cannot be placed ({u.Why})");
+                    throw new ManagedTypeException($"{type.FullName}.{field.Name}: its type cannot be placed ({u.Why})");
                 if (solid is ParamRepr)
-                    throw new ManagedTypeException($"{type.FullName}.{reader.GetString(field.Name)}: its type is a generic parameter nobody gave an argument");
+                    throw new ManagedTypeException($"{type.FullName}.{field.Name}: its type is a generic parameter nobody gave an argument");
 
                 if (IsValidDef(type, field, solid, depth)) valid.Add((field, solid, collection));
             }
             return valid;
         }
 
-        private bool IsValidDef(ClassRepr owner, FieldDefinition field, TypeRepr solid, int depth)
+        private bool IsValidDef(ClassRepr owner, FieldDecl field, TypeRepr solid, int depth)
         {
-            bool referenced = HasAttribute(owner, field, "UnityEngine.SerializeReference");
+            bool referenced = field.Has("UnityEngine.SerializeReference");
 
             if (solid is PrimitiveRepr p)
             {
@@ -212,25 +207,24 @@ public sealed class ClassShapes
             }
 
             if (depth < 0)
-                return _types.IsValueType(type) && (ManagedTypes.IsSerializable(type) || BuiltinTypes.Knows(type.FullName));
+                return _types.IsValueType(type) && (type.Def.IsSerializable || BuiltinTypes.Knows(type.FullName));
 
             if (_types.DerivesFromUnityObject(type) || BuiltinTypes.Knows(type.FullName)) return true;
 
             if (referenced) return !_types.IsValueType(type) && type.GenericParameterCount == 0;
 
-            if (Blacklisted.Contains(ManagedTypes.AssemblyName(type))) return false;
+            if (Blacklisted.Contains(type.Def.AssemblyName)) return false;
 
-            return !ManagedTypes.IsAbstract(type) && ManagedTypes.IsSerializable(type);
+            return !type.Def.IsAbstract && type.Def.IsSerializable;
         }
 
         private List<ShapeNode> ReadTypes(ClassRepr type, int depth, ref bool uses)
         {
             var nodes = new List<ShapeNode>();
-            var reader = type.Assembly.Reader;
 
             foreach (var (field, solid, collection) in Acceptable(type, depth))
             {
-                string name = reader.GetString(field.Name);
+                string name = field.Name;
                 ShapeNode node;
                 bool primitive = false, text = false, pointer = false;
 
@@ -253,7 +247,7 @@ public sealed class ClassShapes
                         node = new ShapeNode { Name = name, Type = "PPtr<$" + c.Name + ">", Kids = PPtrKids() };
                         pointer = true;
                     }
-                    else if (HasAttribute(type, field, "UnityEngine.SerializeReference"))
+                    else if (field.Has("UnityEngine.SerializeReference"))
                     {
                         uses = true;
                         node = new ShapeNode { Name = name, Type = "managedReference", Kids = { _v.AtLeast(2021, 2) ? Long("rid") : Int("id") } };
@@ -269,7 +263,7 @@ public sealed class ClassShapes
                             if (c.FullName == "UnityEngine.PropertyName" && node.Kids.Count == 1 && node.Kids[0].Type == "string")
                                 node = Str(name);
                         }
-                        else if (ManagedTypes.IsSerializable(c) || BuiltinTypes.Knows(c.FullName))
+                        else if (c.Def.IsSerializable || BuiltinTypes.Knows(c.FullName))
                         {
                             var inner = new List<ShapeNode>();
                             Load(c, inner, depth, false, ref uses);

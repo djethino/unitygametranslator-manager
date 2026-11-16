@@ -53,18 +53,6 @@ internal sealed class Il2CppCodeWalk
     /// <summary>What the walk established: the tables the facts reader hands over.</summary>
     public CodeFacts Facts => _facts;
 
-    /// <summary>
-    /// Where the library says what it does: it writes to the console by default (a program with a window has none: it attaches to its parent's). A warning or an error goes to the journal, said; what it
-    /// announces as it works (« Initializing Metadata… ») is chatter nobody reads.
-    /// </summary>
-    private sealed class LibraryLog : LibCpp2IL.Logging.LogWriter
-    {
-        public override void Info(string message) { }
-        public override void Verbose(string message) { }
-        public override void Warn(string message) => Journal.Note("LibCpp2IL", "warning: " + message);
-        public override void Error(string message) => Journal.Note("LibCpp2IL", "error: " + message);
-    }
-
     /// <summary>The expected answers of a lookup in LibCpp2IL's tables, named: an address the file does not map holds no usage.</summary>
     private static class Lookup
     {
@@ -91,23 +79,9 @@ internal sealed class Il2CppCodeWalk
     /// </summary>
     public List<(string Text, string Assembly, string Consumer)> Uses(string game, string data, out int methods, out int unread)
     {
-        string metadata = Path.Combine(data, "il2cpp_data", "Metadata", "global-metadata.dat");
-        string binary = Path.Combine(game, "GameAssembly.dll");
-        // 🔴 the library asks a person for the addresses of a binary it cannot find them in, on the console, when this is set: it never is here
-        LibCpp2IL.Logging.LibLogger.Writer = new LibraryLog();
-        if (LibCpp2IlMain.Settings.AllowManualMetadataAndCodeRegInput) throw new InvalidOperationException("LibCpp2IL was left allowed to ask for addresses by hand");
-        var version = LibCpp2IlMain.GetVersionFromGlobalGameManagers(File.ReadAllBytes(Path.Combine(data, "globalgamemanagers")));
-        if (!LibCpp2IlMain.LoadFromFile(binary, metadata, version)) throw new InvalidDataException("LibCpp2IL could not load " + binary);
-        try
+        using var library = Il2CppLibrary.Load(game, data);
         {
-            // 32 or 64 bits, from the PE header: a 32-bit game reads a slot at an ABSOLUTE address
-            int bitness;
-            using (var f = File.OpenRead(binary))
-            {
-                var h = new byte[0x400];
-                f.ReadExactly(h);
-                bitness = BitConverter.ToUInt16(h, BitConverter.ToInt32(h, 0x3c) + 4) == 0x14c ? 32 : 64;
-            }
+            int bitness = library.Bitness;
 
             // every method with code, in address order — a method's code ends where the next one starts
             var defs = LibCpp2IlMain.TheMetadata.methodDefs.Where(m => m.MethodPointer != 0).GroupBy(m => m.MethodPointer).Select(g => g.First()).OrderBy(m => m.MethodPointer).ToList();
@@ -180,10 +154,6 @@ internal sealed class Il2CppCodeWalk
             }
 
             return uses;
-        }
-        finally
-        {
-            LibCpp2IlMain.Reset();
         }
     }
 

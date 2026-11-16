@@ -372,6 +372,21 @@ internal static class Program
         long onlyOurs = ours.Values.Sum();
         Console.WriteLine($"COMPARE witness {theirCount} texts; matched {matched}; ONLY WITNESS {theirCount - matched}; ONLY OURS {onlyOurs}");
         foreach (var l in onlyTheirs) Console.WriteLine("        ONLY WITNESS " + l);
+        // what only we read: a second reading names it (the first kept hashes only)
+        if (onlyOurs > 0 && onlyOurs <= 100000)
+        {
+            var left = ours.Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
+            int shown = 0;
+            MonoBehaviourFields.Read(data, f =>
+            {
+                if (shown >= 12 || f.Path == "m_Name" || !f.Value.Any(char.IsLetter)) return;
+                ulong h = 14695981039346656037UL;
+                h = Fnv(h, "field:" + f.Class + ":" + Index.Replace(f.Path, "[*]"));
+                h = Fnv(h, f.File + "/" + f.ObjectName + "/" + f.PathId + ":" + f.Path);
+                h = Fnv(h, f.Value);
+                if (left.TryGetValue(h, out int n) && n > 0) { left[h] = n - 1; shown++; Console.WriteLine($"        ONLY OURS field:{f.Class}:{Index.Replace(f.Path, "[*]")}  {f.File}/{f.ObjectName}/{f.PathId}:{f.Path}  {JsonConvert.ToString(f.Value.Length > 50 ? f.Value.Substring(0, 50) + "…" : f.Value)}"); }
+            });
+        }
         return theirCount == matched && onlyOurs == 0 ? 0 : 1;
     }
 
@@ -604,6 +619,7 @@ internal static class Program
 
         long theirCount = 0, matched = 0, theirValues = 0;
         var shown = new List<string>();
+        var shownWhole = new List<List<KeyValuePair<string, string>>>();
         using (var file = File.OpenText(witness))
         using (var json = new JsonTextReader(file))
         {
@@ -622,7 +638,7 @@ internal static class Program
                     theirCount++; theirValues += values.Count;
                     ulong h = HashAsset(values);
                     if (ours.TryGetValue(h, out int n) && n > 0) { ours[h] = n - 1; matched++; }
-                    else if (shown.Count < 5) shown.Add(string.Join(" | ", values.Take(6).Select(v => v.Key + "=" + v.Value)));
+                    else if (shown.Count < 5) { shown.Add(string.Join(" | ", values.Take(6).Select(v => v.Key + "=" + v.Value))); shownWhole.Add(values); }
                 }
                 break;
             }
@@ -630,6 +646,26 @@ internal static class Program
         long onlyOurs = ours.Values.Sum();
         Console.WriteLine($"COMPARE assets: witness {theirCount} ({theirValues} primitives); matched {matched}; ONLY WITNESS {theirCount - matched}; ONLY OURS {onlyOurs}");
         foreach (var l in shown) Console.WriteLine("        ONLY WITNESS " + l);
+        // what only we read, set against what only they hold: the keys that differ (a second reading keeps the unmatched ones whole)
+        if (onlyOurs > 0 && onlyOurs <= 1000)
+        {
+            var left = ours.Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
+            var oursWhole = new List<List<KeyValuePair<string, string>>>();
+            MonoBehaviourFields.Read(data, _ => { }, null, null, a =>
+            {
+                ulong h = HashAsset(a.Values);
+                if (oursWhole.Count < 5 && left.TryGetValue(h, out int n) && n > 0) { left[h] = n - 1; oursWhole.Add(a.Values.ToList()); }
+            }, System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+            foreach (var mine in oursWhole)
+            {
+                var theirs = shownWhole.FirstOrDefault(t => t.Count > 3 && mine.Count > 3 && t[1].Value == mine[1].Value && t[2].Value == mine[2].Value);
+                if (theirs is null) { Console.WriteLine("        ONLY OURS " + string.Join(" | ", mine.Take(6).Select(v => v.Key + "=" + v.Value))); continue; }
+                var other = theirs.ToDictionary(v => v.Key, v => v.Value);
+                var wrong = mine.Where(v => !other.TryGetValue(v.Key, out var o) || o != v.Value).Take(6).Select(v => $"{v.Key}: ours {v.Value} / theirs {(other.TryGetValue(v.Key, out var t) ? t : "(absent)")}");
+                var missing = theirs.Where(v => mine.All(m => m.Key != v.Key)).Take(6).Select(v => $"{v.Key}: only theirs {v.Value}");
+                Console.WriteLine($"        DIFFERS {mine.Count} keys ours, {theirs.Count} theirs: " + string.Join(" | ", wrong.Concat(missing)));
+            }
+        }
         return theirCount == matched && onlyOurs == 0 ? 0 : 1;
     }
 
@@ -846,7 +882,7 @@ internal static class Program
         Console.WriteLine("        " + LogDiff("shaping-log.txt", shaped.Log));
 
         // the game's tokens and variables, from the code — what the prototype wrote is the witness
-        var codeFacts = MonoCodeFacts.Read(Path.Combine(data, "Managed"));
+        var codeFacts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts();
         var found = GameTokens.Find(codeFacts.Facts, shaped.Units);
         var tokens = found.Tokens;
         var tokensFile = Path.Combine(outDir, "tokens.json");
@@ -962,7 +998,7 @@ internal static class Program
         Directory.CreateDirectory(folder);
         var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
         var units = GameUnits.Of(inv);
-        var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
+        var facts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts().Facts;
         var found = GameTokens.Find(facts, units);
         var vars = GameVariables.Find(facts, found.Tokens);
         Lines(Path.Combine(folder, "tokens-list-ours.txt"), found.Tokens);
@@ -984,7 +1020,7 @@ internal static class Program
         var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
         var units = GameUnits.Of(inv);
         var kept = (mode == "noncode" ? units.Where(u => !u.Id.StartsWith("code:", StringComparison.Ordinal)) : units).SelectMany(u => u.Texts).Where(t => mode != "mixed" || t.Sum(c => (int)c) % 2 == 0).ToHashSet(StringComparer.Ordinal);
-        var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
+        var facts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts().Facts;
         var read = new GameRecipes(facts, inv.SerializedFields(), units, kept.Contains, kept.Contains).Run();
         Lines(Path.Combine(folder, "recipes.txt"), read.Lines);
         File.WriteAllText(Path.Combine(folder, "recipes.json"), RecipeJson.Strings(read.Made));
@@ -1069,7 +1105,7 @@ internal static class Program
         var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
         var units = GameUnits.Of(inv);
         var world = new SceneObjects(inv);
-        var facts = MonoCodeFacts.Read(Path.Combine(data, "Managed")).Facts;
+        var facts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts().Facts;
         var tokens = GameTokens.Find(facts, units).Tokens;
         var markup = GameTokens.MarkupReplacements(facts, units, tokens);
         string UnitsJson(IEnumerable<GameUnit> list) => Newtonsoft.Json.JsonConvert.SerializeObject(list.Select(u => new { u.Id, u.Texts, u.Last, u.Path, u.Asset }).ToList());

@@ -79,12 +79,37 @@ public static class MonoBehaviourFields
                                      IFormatProvider? numbers = null)
     {
         numbers ??= System.Globalization.CultureInfo.InvariantCulture;
+        // the types of the game's code: its assemblies when it is Mono, its metadata (through LibCpp2IL, held while the objects are read) when it is IL2CPP
+        string game = Path.GetDirectoryName(dataFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? dataFolder;
         string managed = Path.Combine(dataFolder, "Managed");
-        if (!Directory.Exists(managed))
-            throw new DirectoryNotFoundException("no Managed folder in " + dataFolder + ": this reads games of the Mono runtime");
+        Il2CppLibrary? library = null;
+        ITypeSource sharedTypes;
+        if (File.Exists(Path.Combine(game, "GameAssembly.dll")))
+        {
+            library = Il2CppLibrary.Load(game, dataFolder);
+            sharedTypes = new Il2CppTypes();
+        }
+        else
+        {
+            if (!Directory.Exists(managed))
+                throw new DirectoryNotFoundException("no Managed folder in " + dataFolder + ": this reads games of the Mono runtime");
+            sharedTypes = new ManagedTypes(new ManagedAssemblies(managed));
+        }
 
+        try
+        {
+            return ReadObjects(dataFolder, visit, engineVersion, progress, primitives, numbers, sharedTypes);
+        }
+        finally
+        {
+            library?.Dispose();
+        }
+    }
+
+    private static FieldsReading ReadObjects(string dataFolder, Action<StringField> visit, string? engineVersion, Action<int, int>? progress,
+                                             Action<AssetPrimitives>? primitives, IFormatProvider numbers, ITypeSource sharedTypes)
+    {
         var scripts = ScriptIndex.Build(dataFolder, engineVersion);
-        var sharedTypes = new ManagedTypes(new ManagedAssemblies(managed));
 
         var choice = new LayoutChoice(ObjectLayouts.MonoBehaviourClassId);
         var shapesByVersion = new Dictionary<ulong, ClassShapes>();

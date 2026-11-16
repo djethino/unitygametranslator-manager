@@ -99,28 +99,100 @@ internal sealed record ParamRepr(int Index, bool OfMethod) : TypeRepr;
 /// <summary>A type that could not be placed — its assembly is not in the folder, or it names a pointer. Said when it matters.</summary>
 internal sealed record UnresolvedRepr(string Why) : TypeRepr;
 
-internal sealed record ClassRepr(ManagedAssembly Assembly, TypeDefinitionHandle Handle, IReadOnlyList<TypeRepr> Args) : TypeRepr
+internal sealed record ClassRepr(ClassDef Def, IReadOnlyList<TypeRepr> Args) : TypeRepr
 {
-    public TypeDefinition Definition => Assembly.Reader.GetTypeDefinition(Handle);
-    public string Name => Assembly.Reader.GetString(Definition.Name);
+    public string Name => Def.Name;
 
     /// <summary>"Namespace.Name", nested types as "Outer/Inner" — the shape Cecil gives.</summary>
-    public string FullName
+    public string FullName => Def.FullName;
+
+    public int GenericParameterCount => Def.GenericParameterCount;
+}
+
+/// <summary>
+/// A class as the game's code declares it, whatever read it: its name, its place, and what Unity asks of it. One per source of types (a Mono game's assemblies, an IL2CPP game's metadata); the rules that decide
+/// what Unity serializes (<see cref="ClassShapes"/>) know only this.
+/// </summary>
+internal abstract class ClassDef
+{
+    public abstract string Name { get; }
+    public abstract string FullName { get; }
+    public abstract int GenericParameterCount { get; }
+
+    /// <summary>The simple name of the assembly that declares it.</summary>
+    public abstract string AssemblyName { get; }
+
+    public abstract bool IsInterface { get; }
+    public abstract bool IsAbstract { get; }
+    public abstract bool IsSerializable { get; }
+}
+
+/// <summary>A field a class declares (not the ones it inherits), as Unity's rules ask about it: lazily, since most fields are refused before their type or their attributes matter.</summary>
+/// <param name="Flags">The field's attributes: access, static, read-only, constant, not serialized.</param>
+/// <param name="DecodeType">The field's declared type, as the class's own code names it (generic parameters of the class still to be substituted).</param>
+/// <param name="AttributeNames">The names of its custom attributes, as "Namespace.Name".</param>
+internal sealed record FieldDecl(string Name, FieldAttributes Flags, Func<TypeRepr> DecodeType, Func<IReadOnlyCollection<string>> AttributeNames)
+{
+    public bool Has(string attribute) => AttributeNames().Contains(attribute);
+}
+
+/// <summary>Where the types of a game's code come from, and the questions Unity's serialization asks of them (<see cref="ManagedTypes"/> for a Mono game, <see cref="Il2CppTypes"/> for an IL2CPP one).</summary>
+internal interface ITypeSource
+{
+    /// <summary>A type by its assembly and name ("Outer/Inner" for a nested one), or why not.</summary>
+    ClassRepr Find(string assembly, string nameSpace, string className);
+
+    /// <summary>The base type of a class, as the game's code writes it (arguments of a generic base still to be substituted); null for a class with none.</summary>
+    TypeRepr? BaseOf(ClassRepr type);
+
+    /// <summary>The fields a class declares, in the order it declares them.</summary>
+    IReadOnlyList<FieldDecl> FieldsOf(ClassRepr type);
+
+    bool IsEnum(ClassRepr type);
+    bool IsValueType(ClassRepr type);
+
+    /// <summary>The primitive an enum is stored as (the type of its value field).</summary>
+    string EnumUnderlying(ClassRepr type);
+
+    /// <summary>Whether a type derives from UnityEngine.Object — what Unity stores as a reference to another object.</summary>
+    bool DerivesFromUnityObject(ClassRepr type);
+}
+
+/// <summary>A class of a Mono game's assembly.</summary>
+internal sealed class MonoClassDef : ClassDef, IEquatable<MonoClassDef>
+{
+    public MonoClassDef(ManagedAssembly assembly, TypeDefinitionHandle handle) { Assembly = assembly; Handle = handle; }
+
+    public ManagedAssembly Assembly { get; }
+    public TypeDefinitionHandle Handle { get; }
+    public TypeDefinition Definition => Assembly.Reader.GetTypeDefinition(Handle);
+
+    public override string Name => Assembly.Reader.GetString(Definition.Name);
+
+    public override string FullName
     {
         get
         {
             var outer = Definition.GetDeclaringType();
-            if (!outer.IsNil) return new ClassRepr(Assembly, outer, Array.Empty<TypeRepr>()).FullName + "/" + Name;
+            if (!outer.IsNil) return new MonoClassDef(Assembly, outer).FullName + "/" + Name;
             string ns = Assembly.Reader.GetString(Definition.Namespace);
             return ns.Length > 0 ? ns + "." + Name : Name;
         }
     }
 
-    public int GenericParameterCount => Definition.GetGenericParameters().Count;
+    public override int GenericParameterCount => Definition.GetGenericParameters().Count;
+    public override string AssemblyName => Assembly.Reader.GetString(Assembly.Reader.GetAssemblyDefinition().Name);
+    public override bool IsInterface => (Definition.Attributes & TypeAttributes.Interface) != 0;
+    public override bool IsAbstract => (Definition.Attributes & TypeAttributes.Abstract) != 0;
+    public override bool IsSerializable => (Definition.Attributes & TypeAttributes.Serializable) != 0;
+
+    public bool Equals(MonoClassDef? other) => other is not null && ReferenceEquals(Assembly, other.Assembly) && Handle == other.Handle;
+    public override bool Equals(object? obj) => obj is MonoClassDef other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine(Assembly, Handle);
 }
 
 /// <summary>Reads types out of the game's assemblies and answers the questions Unity's serialization asks of them.</summary>
-internal sealed class ManagedTypes
+internal sealed class ManagedTypes : ITypeSource
 {
     private readonly ManagedAssemblies _assemblies;
 
@@ -140,8 +212,9 @@ internal sealed class ManagedTypes
         var type = top;
         for (int i = 1; i < parts.Length; i++)
         {
-            var nested = type.Assembly.FindNested(type.Handle, parts[i]) ?? throw new ManagedTypeException($"{className} has no nested type {parts[i]} in {assembly}");
-            type = new ClassRepr(type.Assembly, nested, Array.Empty<TypeRepr>());
+            var outer = (MonoClassDef)type.Def;
+            var nested = outer.Assembly.FindNested(outer.Handle, parts[i]) ?? throw new ManagedTypeException($"{className} has no nested type {parts[i]} in {assembly}");
+            type = new ClassRepr(new MonoClassDef(outer.Assembly, nested), Array.Empty<TypeRepr>());
         }
         return type;
     }
@@ -149,7 +222,7 @@ internal sealed class ManagedTypes
     // A top-level type in an assembly, following a type forward to the assembly it moved to.
     private ClassRepr? Locate(ManagedAssembly asm, string nameSpace, string name, int hops)
     {
-        if (asm.FindTop(nameSpace, name) is { } handle) return new ClassRepr(asm, handle, Array.Empty<TypeRepr>());
+        if (asm.FindTop(nameSpace, name) is { } handle) return new ClassRepr(new MonoClassDef(asm, handle), Array.Empty<TypeRepr>());
         if (hops < 8 && asm.ForwardedTo(nameSpace, name) is { } target && _assemblies.Load(target) is { } moved)
             return Locate(moved, nameSpace, name, hops + 1);
         return null;
@@ -175,8 +248,9 @@ internal sealed class ManagedTypes
             {
                 var outer = Resolve(from, (TypeReferenceHandle)scope);
                 if (outer is not ClassRepr o) return outer;
-                var nested = o.Assembly.FindNested(o.Handle, name);
-                return nested is { } n ? new ClassRepr(o.Assembly, n, Array.Empty<TypeRepr>()) : new UnresolvedRepr($"{o.FullName}/{name} is not found");
+                var outerDef = (MonoClassDef)o.Def;
+                var nested = outerDef.Assembly.FindNested(outerDef.Handle, name);
+                return nested is { } n ? new ClassRepr(new MonoClassDef(outerDef.Assembly, n), Array.Empty<TypeRepr>()) : new UnresolvedRepr($"{o.FullName}/{name} is not found");
             }
             default:
             {
@@ -192,22 +266,38 @@ internal sealed class ManagedTypes
     // The base type of a class, as the game's code writes it (arguments of a generic base still to be substituted).
     public TypeRepr? BaseOf(ClassRepr type)
     {
-        var def = type.Definition;
+        var mono = (MonoClassDef)type.Def;
+        var def = mono.Definition;
         if (def.BaseType.IsNil) return null;
-        return DecodeEntity(type.Assembly, def.BaseType);
+        return DecodeEntity(mono.Assembly, def.BaseType);
     }
 
     private TypeRepr DecodeEntity(ManagedAssembly asm, EntityHandle handle) => handle.Kind switch
     {
-        HandleKind.TypeDefinition => new ClassRepr(asm, (TypeDefinitionHandle)handle, Array.Empty<TypeRepr>()),
+        HandleKind.TypeDefinition => new ClassRepr(new MonoClassDef(asm, (TypeDefinitionHandle)handle), Array.Empty<TypeRepr>()),
         HandleKind.TypeReference => Resolve(asm, (TypeReferenceHandle)handle),
         HandleKind.TypeSpecification => asm.Reader.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(new Bound(this, asm), null),
         _ => new UnresolvedRepr("a base type that is none of the three"),
     };
 
     /// <summary>The same decoding with the assembly the signature belongs to (a field's signature is read in its own assembly).</summary>
-    public TypeRepr DecodeField(ClassRepr owner, FieldDefinition field) =>
-        field.DecodeSignature(new Bound(this, owner.Assembly), null);
+    private TypeRepr DecodeField(ClassRepr owner, FieldDefinition field) =>
+        field.DecodeSignature(new Bound(this, ((MonoClassDef)owner.Def).Assembly), null);
+
+    public IReadOnlyList<FieldDecl> FieldsOf(ClassRepr type)
+    {
+        var mono = (MonoClassDef)type.Def;
+        var reader = mono.Assembly.Reader;
+        var fields = new List<FieldDecl>();
+        foreach (var handle in mono.Definition.GetFields())
+        {
+            var field = reader.GetFieldDefinition(handle);
+            fields.Add(new FieldDecl(reader.GetString(field.Name), field.Attributes, () => DecodeField(type, field),
+                () => AttributeNames(mono.Assembly, field.GetCustomAttributes()).ToList()));
+        }
+
+        return fields;
+    }
 
     private sealed class Bound : ISignatureTypeProvider<TypeRepr, object?>
     {
@@ -217,7 +307,7 @@ internal sealed class ManagedTypes
         public Bound(ManagedTypes types, ManagedAssembly asm) { _types = types; _asm = asm; }
 
         public TypeRepr GetPrimitiveType(PrimitiveTypeCode typeCode) => ManagedTypes.Primitive(typeCode);
-        public TypeRepr GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new ClassRepr(_asm, handle, Array.Empty<TypeRepr>());
+        public TypeRepr GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new ClassRepr(new MonoClassDef(_asm, handle), Array.Empty<TypeRepr>());
         public TypeRepr GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => _types.Resolve(_asm, handle);
         public TypeRepr GetTypeFromSpecification(MetadataReader reader, object? context, TypeSpecificationHandle handle, byte rawTypeKind) =>
             reader.GetTypeSpecification(handle).DecodeSignature(this, context);
@@ -271,29 +361,17 @@ internal sealed class ManagedTypes
 
     // ---------------------------------------------------------------- questions about a type
 
-    public static string AssemblyName(ClassRepr type) =>
-        type.Assembly.Reader.GetString(type.Assembly.Reader.GetAssemblyDefinition().Name);
+    public bool IsEnum(ClassRepr type) => TypeRules.IsEnum(this, type);
 
-    public bool IsEnum(ClassRepr type) => BaseFullName(type) == "System.Enum";
-
-    public bool IsValueType(ClassRepr type) => BaseFullName(type) is "System.ValueType" or "System.Enum";
-
-    private string? BaseFullName(ClassRepr type) => BaseOf(type) switch
-    {
-        ClassRepr b => b.FullName,
-        _ => null,
-    };
-
-    public static bool IsInterface(ClassRepr type) => (type.Definition.Attributes & TypeAttributes.Interface) != 0;
-    public static bool IsAbstract(ClassRepr type) => (type.Definition.Attributes & TypeAttributes.Abstract) != 0;
-    public static bool IsSerializable(ClassRepr type) => (type.Definition.Attributes & TypeAttributes.Serializable) != 0;
+    public bool IsValueType(ClassRepr type) => TypeRules.IsValueType(this, type);
 
     /// <summary>The primitive an enum is stored as (the type of its value__ field).</summary>
     public string EnumUnderlying(ClassRepr type)
     {
-        foreach (var handle in type.Definition.GetFields())
+        var mono = (MonoClassDef)type.Def;
+        foreach (var handle in mono.Definition.GetFields())
         {
-            var field = type.Assembly.Reader.GetFieldDefinition(handle);
+            var field = mono.Assembly.Reader.GetFieldDefinition(handle);
             if ((field.Attributes & FieldAttributes.Static) != 0) continue;
             if (DecodeField(type, field) is PrimitiveRepr p) return p.FullName;
         }
@@ -301,21 +379,7 @@ internal sealed class ManagedTypes
     }
 
     /// <summary>Whether a type derives from UnityEngine.Object — what Unity stores as a reference to another object.</summary>
-    public bool DerivesFromUnityObject(ClassRepr type)
-    {
-        if (IsInterface(type)) return false;
-        if (type.FullName == "UnityEngine.Object") return true;
-
-        for (var current = BaseOf(type); current is not null;)
-        {
-            if (current is not ClassRepr c)
-                throw new ManagedTypeException($"{type.FullName}: a base type cannot be placed ({(current as UnresolvedRepr)?.Why})");
-            if (c.FullName == "UnityEngine.Object") return true;
-            if (c.FullName == "System.Object") return false;
-            current = BaseOf(c);
-        }
-        return false;
-    }
+    public bool DerivesFromUnityObject(ClassRepr type) => TypeRules.DerivesFromUnityObject(this, type);
 
     /// <summary>The names of a field's custom attributes, as "Namespace.Name".</summary>
     public IEnumerable<string> AttributeNames(ManagedAssembly asm, CustomAttributeHandleCollection attributes)
@@ -344,5 +408,36 @@ internal sealed class ManagedTypes
                 yield return ns.Length > 0 ? ns + "." + name : name;
             }
         }
+    }
+}
+
+/// <summary>What Unity's serialization asks of a type, decided from the bases the game's code gives it — the same for every source of types, so a Mono game and an IL2CPP one are held to one rule.</summary>
+internal static class TypeRules
+{
+    public static bool IsEnum(ITypeSource types, ClassRepr type) => BaseFullName(types, type) == "System.Enum";
+
+    public static bool IsValueType(ITypeSource types, ClassRepr type) => BaseFullName(types, type) is "System.ValueType" or "System.Enum";
+
+    private static string? BaseFullName(ITypeSource types, ClassRepr type) => types.BaseOf(type) switch
+    {
+        ClassRepr b => b.FullName,
+        _ => null,
+    };
+
+    public static bool DerivesFromUnityObject(ITypeSource types, ClassRepr type)
+    {
+        if (type.Def.IsInterface) return false;
+        if (type.FullName == "UnityEngine.Object") return true;
+
+        for (var current = types.BaseOf(type); current is not null;)
+        {
+            if (current is not ClassRepr c)
+                throw new ManagedTypeException($"{type.FullName}: a base type cannot be placed ({(current as UnresolvedRepr)?.Why})");
+            if (c.FullName == "UnityEngine.Object") return true;
+            if (c.FullName == "System.Object") return false;
+            current = types.BaseOf(c);
+        }
+
+        return false;
     }
 }

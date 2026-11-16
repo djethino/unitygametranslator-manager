@@ -177,10 +177,7 @@ public sealed class GameInventory
 
         // the texts of the object being walked: its primitives follow, once its fields are all given, when it holds a text
         var walking = new List<StringField>();
-        // the fields of an IL2CPP game's scripts are not read yet (their layouts come from the native metadata): said, never read in part
-        bool il2cpp = File.Exists(Path.Combine(game, "GameAssembly.dll"));
-        if (il2cpp) notRead.Add("MonoBehaviour: the fields of an IL2CPP game's scripts are not read yet");
-        var fields = il2cpp ? null : MonoBehaviourFields.Read(dataFolder,
+        var fields = MonoBehaviourFields.Read(dataFolder,
             f => { if (f.Value.Any(char.IsLetter)) walking.Add(f); },   // a text has a letter; an empty path or a number is a primitive, not a text
             engineVersion, progress,
             p =>
@@ -192,12 +189,9 @@ public sealed class GameInventory
                     composer.Value("field:" + f.Class + ":" + Generalize(f.Path), $"{f.File}/{f.ObjectName}/{f.PathId}", f.Path, f.Value, asset, f.Owner + "." + f.Field);
                 walking.Clear();
             });
-        if (fields is not null)
-        {
-            foreach (var r in fields.Refused) notRead.Add("MonoBehaviour: " + r);
-            foreach (var r in fields.Walk.NotRead) notRead.Add("MonoBehaviour: " + r);
-            foreach (var r in fields.Scripts.Walk.NotRead) notRead.Add("MonoScript: " + r);
-        }
+        foreach (var r in fields.Refused) notRead.Add("MonoBehaviour: " + r);
+        foreach (var r in fields.Walk.NotRead) notRead.Add("MonoBehaviour: " + r);
+        foreach (var r in fields.Scripts.Walk.NotRead) notRead.Add("MonoScript: " + r);
 
         var loose = GameLooseFiles.Read(Path.Combine(dataFolder, "StreamingAssets"), memoryBytes);
         foreach (var r in loose.NotRead) notRead.Add("file: " + r);

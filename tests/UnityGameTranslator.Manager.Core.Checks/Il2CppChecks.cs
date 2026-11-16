@@ -56,9 +56,9 @@ internal static class Il2CppChecks
             "the restore is locked, and a publish for one runtime has a lock file of its own", "");
 
         // the reader must keep the library from asking a person for addresses on a console (audit §5): the walk refuses to run when it is allowed
-        string walk = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Core", "GameFiles", "Il2CppCodeWalk.cs"));
-        Program.Check(walk.Contains("if (LibCpp2IlMain.Settings.AllowManualMetadataAndCodeRegInput) throw", StringComparison.Ordinal),
-            "the walk refuses to run if LibCpp2IL was left allowed to ask for addresses by hand", "");
+        string library = File.ReadAllText(Path.Combine(Root(), "src", "UnityGameTranslator.Manager.Core", "GameFiles", "Il2CppLibrary.cs"));
+        Program.Check(library.Contains("if (LibCpp2IlMain.Settings.AllowManualMetadataAndCodeRegInput) throw", StringComparison.Ordinal),
+            "every reading through LibCpp2IL refuses to run if it was left allowed to ask for addresses by hand", "");
     }
 
     public static void Metadata()
@@ -92,8 +92,8 @@ internal static class Il2CppChecks
 
             // the pass is refused with the same fact, before it asks anything; a measured version still lacks the scripts' fields (T3)
             Program.Check(SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v39) == Il2CppMetadata.WhyNotRead(39)
-                          && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v31) == "UGT Manager does not read the fields of the scripts of IL2CPP games yet. Smart needs them.",
-                "the pass says the metadata version when that is what stops it, and the scripts' fields otherwise", SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v39) ?? "");
+                          && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v31) == "UGT Manager does not run Smart on IL2CPP games yet.",
+                "the pass says the metadata version when that is what stops it, and that Smart does not run there yet otherwise", SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v39) ?? "");
         }
         finally { foreach (var g in new[] { v39, v31, encrypted }) Directory.Delete(g, true); }
     }

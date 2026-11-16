@@ -49,5 +49,10 @@ internal static class PassGuardChecks
         long heaviest = PassEstimate.Of(7709L << 20, 39L << 20) >> 20;
         Program.Check(heaviest >= 3527 + 39 * 22, "the heaviest game announces at least its measured inventory and the lowest measured share of its code facts", heaviest + " MB");
         Program.Check(PassEstimate.Of(0, 0) == PassEstimate.FloorBytes, "a pass with nothing to read still announces its floor", "");
+
+        // the native code of twelve IL2CPP games, read alone (parity-codepeak.ps1, 2026-11-16): bytes of the `GameAssembly` and metadata, and the peak of the heavier reading (the facts)
+        var native = new (long Mb, long PeakMb)[] { (77, 812), (45, 616), (62, 631), (52, 561), (39, 558), (112, 1142), (35, 276), (65, 732), (96, 1054), (80, 791), (81, 895), (37, 430) };
+        var under = native.Where(n => (PassEstimate.Of(0, 0, n.Mb << 20) >> 20) < n.PeakMb).ToList();
+        Program.Check(under.Count == 0, "the announcement for the native code of an IL2CPP game is not under what its reading took, on the twelve games measured", string.Join(", ", under.Select(n => $"{n.Mb} MB")));
     }
 }

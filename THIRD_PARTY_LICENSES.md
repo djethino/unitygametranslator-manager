@@ -48,6 +48,23 @@ The font the window renders with, shipped inside the executable through the
 every machine, and so it reads at all on a system carrying no suitable font of its own. It covers
 Latin, Greek and Cyrillic; anything outside that is drawn by the system's own fonts.
 
+### LibCpp2IL, Iced, AssetRipper.Primitives and WasmDisassembler
+
+Read the native code of a game built with IL2CPP (which text each part of it uses, and how it makes the
+names it shows), as data: nothing of the game is loaded or run. All four are MIT, managed code with no
+native calls, no network, no process and no file written; each version is pinned exactly and restored
+from a lock file.
+
+- **Samboy063.LibCpp2IL** — https://github.com/SamboyCoding/Cpp2IL — **License:** MIT —
+  Copyright (c) Samboy063 2019-2023. Names which address of the game's binary is the slot of which
+  literal, from its `global-metadata.dat`.
+- **Iced** — https://github.com/icedland/iced — **License:** MIT — Copyright (C) 2018-present iced
+  project and contributors. Decodes the x86 and x64 instructions of the binary.
+- **AssetRipper.Primitives** — https://github.com/AssetRipper/AssetRipper.Primitives — **License:** MIT —
+  Copyright (c) 2022-2024 ds5678. Unity versions, used by LibCpp2IL.
+- **Samboy063.WasmDisassembler** — https://github.com/SamboyCoding/Cpp2IL — **License:** MIT — used by
+  LibCpp2IL (WebAssembly builds, which this tool does not read).
+
 ### AssetRipper/Tpk (Unity type trees) and the LZMA SDK
 
 How the Fonts in the game card reads a game's fonts from its data files, through `common`

@@ -65,6 +65,11 @@ internal static class UnitsChecks
             "the general path replaces each position: the unit is the place, not the position", string.Join(" | ", json?.Select(f => f.General) ?? new[] { "" }));
         Program.Check(json is not null && json.Select(f => f.Value).SequenceEqual(new[] { "Sword", "Shield", "Spaced", "Two" }), "in the order of the document", "");
 
+        // a name inside `['…']` is written as Newtonsoft writes it: a save file whose keys hold an apostrophe names its units that way in the prototype's inventory
+        var quoted = TextTables.JsonTexts("{\"You're nervous\":\"a\",\"back\\\\slash\":\"b\",\"line\\nbreak\":\"c\",\"plain\":\"d\"}");
+        Program.Check(quoted is not null && quoted.Select(f => f.Concrete).SequenceEqual(new[] { @"['You\'re nervous']", @"['back\\slash']", @"['line\nbreak']", "plain" }),
+            "a name with an apostrophe, a backslash or a line break is escaped inside the brackets, as the prototype's paths are", string.Join(" | ", quoted?.Select(f => f.Concrete) ?? new[] { "(not JSON)" }));
+
         var root = TextTables.JsonTexts("[\"one\",[\"two\"],{\"k\":\"three\"}]");
         Program.Check(root is not null && root.Select(f => f.Concrete).SequenceEqual(new[] { "[0]", "[1][0]", "[2].k" }), "a document that opens with an array: paths start with the position", string.Join(" | ", root?.Select(f => f.Concrete) ?? new[] { "" }));
 

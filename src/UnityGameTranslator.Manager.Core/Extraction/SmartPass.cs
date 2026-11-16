@@ -34,10 +34,19 @@ public static class SmartPassPlan
     public static string? DataFolder(string gamePath) =>
         Directory.Exists(gamePath) ? Directory.GetDirectories(gamePath, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers"))) : null;
 
-    /// <summary>Why this game's texts cannot be read at all, or null. A game built with IL2CPP is refused with the fact: its code and scripts are not read yet (the prototype reads them with LibCpp2IL and Iced; the port waits for the audit of those packages, 2026-11-15).</summary>
+    /// <summary>
+    /// Why this game's texts cannot be read at all, or null. A game built with IL2CPP has its CODE read (<see cref="Il2CppCodeReader"/>) when its metadata is a version measured (<see cref="Il2CppMetadata.Measured"/>): another version is refused
+    /// with that fact; and the fields of its scripts are not read yet, which is said as it is until they are.
+    /// </summary>
     public static string? WhyUnreadable(UnityRuntime runtime, string gamePath)
     {
-        if (runtime == UnityRuntime.Il2Cpp) return "UGT Manager does not read the code and scripts of IL2CPP games yet. Smart needs them.";
+        if (runtime == UnityRuntime.Il2Cpp)
+        {
+            if (DataFolder(gamePath) is { } data && Il2CppMetadata.PathIn(data) is { } metadata && Il2CppMetadata.VersionOf(metadata) is { } version && !Il2CppMetadata.Reads(version))
+                return Il2CppMetadata.WhyNotRead(version);
+            return "UGT Manager does not read the fields of the scripts of IL2CPP games yet. Smart needs them.";
+        }
+
         if (runtime == UnityRuntime.Unknown) return "UGT Manager does not know how this game is built, so it cannot read its texts.";
         return DataFolder(gamePath) is null ? "UGT Manager cannot find the data folder of this game." : null;
     }

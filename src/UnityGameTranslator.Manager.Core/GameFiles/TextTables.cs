@@ -93,13 +93,36 @@ public static class TextTables
     private static readonly char[] SpecialCharacters =
         { '.', ' ', '\'', '/', '"', '[', ']', '(', ')', '\t', '\n', '\r', '\f', '\b', '\\', '\u0085', '\u2028', '\u2029' };
 
+    /// <summary>
+    /// A name inside `['…']` as Newtonsoft writes it (measured over every character below U+3000): the quote and the backslash are escaped, the five control characters by their letter, and the three line
+    /// separators by their code. A save file whose keys hold an apostrophe (`You're nervous…`) names its units this way, in the prototype's inventory.
+    /// </summary>
+    private static string Escaped(string name)
+    {
+        var sb = new StringBuilder(name.Length + 4);
+        foreach (char c in name)
+            switch (c)
+            {
+                case '\'': sb.Append("\\'"); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\u0085': case '\u2028': case '\u2029': sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture)); break;
+                default: sb.Append(c); break;
+            }
+        return sb.ToString();
+    }
+
     private static string PathOf(List<Frame> frames)
     {
         var sb = new StringBuilder();
         foreach (var f in frames)
         {
             if (f.Array) { sb.Append('[').Append(f.Index.ToString(CultureInfo.InvariantCulture)).Append(']'); continue; }
-            if (f.Name.IndexOfAny(SpecialCharacters) >= 0) sb.Append("['").Append(f.Name).Append("']");
+            if (f.Name.IndexOfAny(SpecialCharacters) >= 0) sb.Append("['").Append(Escaped(f.Name)).Append("']");
             else { if (sb.Length > 0) sb.Append('.'); sb.Append(f.Name); }
         }
         return sb.ToString();

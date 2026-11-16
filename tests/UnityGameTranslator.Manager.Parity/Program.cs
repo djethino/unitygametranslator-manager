@@ -47,6 +47,7 @@ internal static class Program
         if (args.Contains("--census")) return Census(data);
         if (args.Contains("--memory")) return Memory(game, data, long.Parse(args[Array.IndexOf(args, "--memory") + 1]));
         if (args.Contains("--live")) return Live(data);
+        if (args.Contains("--code-peak")) return CodePeak(game, data, args[Array.IndexOf(args, "--code-peak") + 1]);
         if (args.Contains("--tree")) return Tree(data, witness);
         if (args.Contains("--bundles")) return Bundles(data);
         if (args.Contains("--inventory")) return InventoryBench(game, data, witness, args);
@@ -54,7 +55,7 @@ internal static class Program
         if (args.Contains("--order")) return OrderBench(data, witness);
         if (args.Contains("--recipes-ours")) return RecipesOurs(game, data, args[Array.IndexOf(args, "--recipes-ours") + 1], args[Array.IndexOf(args, "--recipes-ours") + 2]);
         if (args.Contains("--tokens-ours")) return TokensOurs(game, data, args[Array.IndexOf(args, "--tokens-ours") + 1]);
-        if (args.Contains("--facts-ours")) return FactsOurs(data, args[Array.IndexOf(args, "--facts-ours") + 1]);
+        if (args.Contains("--facts-ours")) return FactsOurs(game, data, args[Array.IndexOf(args, "--facts-ours") + 1]);
         if (args.Contains("--replay")) return Replay(game, data, args[Array.IndexOf(args, "--replay") + 1], args);
         if (args.Contains("--dump-object")) return DumpObject(data, args[Array.IndexOf(args, "--dump-object") + 1], long.Parse(args[Array.IndexOf(args, "--dump-object") + 2]));
         if (args.Contains("--units-ours")) return UnitsOurs(game, data, args[Array.IndexOf(args, "--units-ours") + 1]);
@@ -467,11 +468,13 @@ internal static class Program
         void Add(string family, ulong h) { ours[h] = ours.GetValueOrDefault(h) + 1; var f = families.GetValueOrDefault(family); families[family] = (f.Ours + 1, f.Theirs, f.Matched); }
         static ulong Hash(string id, string path, string value) { ulong h = 14695981039346656037UL; h = Fnv(h, id); h = Fnv(h, path); return Fnv(h, value); }
 
-        string managed = Path.Combine(data, "Managed");
-        if (Directory.Exists(managed))
+        // the reader of the game's code, as the product chooses it (the IL as Mono's, the native code as IL2CPP's)
+        var reader = CodeReaders.For(game, data);
+        CodeLiteralsReading codeForKeys = null;
+        if (reader is not null)
         {
             var swCode = System.Diagnostics.Stopwatch.StartNew();
-            var code = MonoCodeLiterals.Read(managed);
+            var code = codeForKeys = reader.Literals();
             Console.WriteLine($"OURS    code literals read in {swCode.Elapsed.TotalSeconds:F1}s");
             // --by-text: a witness written by an older prototype names a use by its method and IL position, not by the
             // heap offset: the two are compared as sets of (source, text)
@@ -479,14 +482,13 @@ internal static class Program
             var seenOurs = new HashSet<ulong>();
             foreach (var l in code.Literals)
             {
-                ulong h = Hash($"code:{l.Dll}|{l.Consumer}", byText ? "" : l.Offset.ToString(), l.Text);
+                ulong h = Hash(l.Consumer.Length == 0 ? $"code:{l.Dll}" : $"code:{l.Dll}|{l.Consumer}", byText ? "" : l.Offset.ToString(), l.Text);
                 if (!byText || seenOurs.Add(h)) Add("code", h);
             }
             Console.WriteLine($"OURS    code: {code.Literals.Count} uses of literals with a letter ({code.Every.Count} distinct literals), calls a decryptor: {code.CallsDecryptor}; {code.Verdict}");
             foreach (var n in code.NotRead) Console.WriteLine("        NOT READ " + n);
         }
         static string StripN(string id) => Regex.Replace(id, @"#\d+$", "");
-        CodeLiteralsReading codeForKeys = Directory.Exists(managed) ? MonoCodeLiterals.Read(managed) : null;
         var assets = GameTextAssets.Read(data);
         foreach (var o in assets.Objects.Where(o => o.Kind == TextAssetKind.Text)) Add("textasset-blob", Hash(o.SourceId, "", o.Text));
         var unreadAssets = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary)
@@ -928,11 +930,12 @@ internal static class Program
     // a literal of the code may hold a lone surrogate (an invalid UTF-16 text): written as the replacement character, the same on both sides
     private static void Lines(string path, IEnumerable<string> lines) => File.WriteAllLines(path, lines, new System.Text.UTF8Encoding(false, false));
 
-    private static int FactsOurs(string data, string folder)
+    private static int FactsOurs(string game, string data, string folder)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Directory.CreateDirectory(folder);
-        var reading = MonoCodeFacts.Read(Path.Combine(data, "Managed"));
+        // the reader of the game's code, as the product chooses it
+        var reading = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts();
         var facts = reading.Facts;
         Console.WriteLine($"OURS    code: {reading.Assemblies} assemblies, {facts.Calls.Count} calls, {facts.WrittenFrom.Count} fields written [{sw.Elapsed.TotalSeconds:F1}s, peak {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576} MB]; {reading.Verdict}");
         foreach (var n in reading.NotRead.Take(5)) Console.WriteLine("        NOT READ " + n);
@@ -1600,6 +1603,21 @@ internal static class Program
         var starTerms = keys.SelectMany(k => star.TermsOf(k)).Select(t => t.ToLowerInvariant()).Distinct().Count();
         var terms = found is null ? 0 : keys.SelectMany(k => found.Syntax.TermsOf(k)).Select(t => t.ToLowerInvariant()).Distinct().Count();
         Console.WriteLine($"DELIM   {(found is null ? "none" : $"{found.Open}…{found.Close}: {found.Alone} of {found.Wrapped} wrapped texts also written alone")}; terms by this pair {terms}; terms the asterisks of the prototype took {starTerms}");
+        return 0;
+    }
+
+    // --code-peak <literals|facts>: what reading the game's CODE alone takes — the process's own peak working set once it is read (one reading per process, so the peak is that reading's).
+    private static int CodePeak(string game, string data, string what)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var reader = CodeReaders.For(game, data);
+        if (reader is null) { Console.WriteLine("CODEPEAK no reader"); return 1; }
+        string said = what == "facts" ? $"{reader.Facts().Facts.Calls.Count} calls" : $"{reader.Literals().Literals.Count} uses";
+        long peak = System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576;
+        long baseline = 0;
+        foreach (var f in Directory.EnumerateFiles(game, "GameAssembly.dll", SearchOption.TopDirectoryOnly)) baseline += new FileInfo(f).Length;
+        foreach (var f in Directory.EnumerateFiles(data, "global-metadata.dat", SearchOption.AllDirectories)) baseline += new FileInfo(f).Length;
+        Console.WriteLine($"CODEPEAK {what}: {said} in {sw.Elapsed.TotalSeconds:F1}s, peak {peak} MB for {baseline / 1048576} MB of binary and metadata ({(double)peak * 1048576 / Math.Max(1, baseline):F1} per byte)");
         return 0;
     }
 

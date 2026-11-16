@@ -187,6 +187,8 @@ internal static class Program
         Run("SmartCardChecks.Resumed", SmartCardChecks.Resumed);
         Run("SmartCardChecks.Following", SmartCardChecks.Following);
         Run("SmartCardChecks.GameRuns", SmartCardChecks.GameRuns);
+        Run("Il2CppChecks.Metadata", Il2CppChecks.Metadata);
+        Run("Il2CppChecks.AuditedPackages", Il2CppChecks.AuditedPackages);
         Run("CrashAndTemplateChecks.Templates", CrashAndTemplateChecks.Templates);
         Run("CrashAndTemplateChecks.Crash", CrashAndTemplateChecks.Crash);
         Run("PrototypeInventoryChecks.Choosing", PrototypeInventoryChecks.Choosing);

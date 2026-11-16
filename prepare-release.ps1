@@ -506,8 +506,10 @@ foreach ($target in $targets) {
     # files this publish never made.
     if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
 
+    # A publish for one runtime restores into a lock file of its own (Directory.Build.props, PublishRestore): NuGet counts the runtime among the project's identifiers and refuses the committed one.
+    # What keeps the packages the audited ones is the checks (Il2CppChecks.AuditedPackages), which a release is made after.
     dotnet publish $project -c Release -r $rid --self-contained true `
-        -p:PublishSingleFile=true -o $stagingDir --nologo -v q @urlArgs
+        -p:PublishSingleFile=true -p:PublishRestore=true -o $stagingDir --nologo -v q @urlArgs
     if ($LASTEXITCODE -ne 0) { throw "Publish failed for $rid" }
 
     # A single-file publish that quietly leaves a second file behind is the failure this checks

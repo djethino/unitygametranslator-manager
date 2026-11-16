@@ -30,6 +30,23 @@
     <ToolReleasesApi>https://api.github.com/repos/djethino/unitygametranslator-manager/releases</ToolReleasesApi>
   </PropertyGroup>
 
+  <!-- The lock applies to this tool's projects, never to `common` (another repository, consumed as a submodule). -->
+  <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(MSBuildThisFileDirectory)common')) == 'False'">
+    <!-- Every package is restored from its lock file: the exact version AND the content hash of what was audited (analyse/audit-dependances-il2cpp-2026-11-15.md). A package that
+         changes under the same version, or a version that moves, stops the restore instead of reaching a release. After adding or moving a package, run `dotnet restore` with
+         RestoreLockedMode=false and the force-evaluate option on the solution (and on tests/UnityGameTranslator.Manager.Parity), and read what changed in the lock files; the audited packages'
+         hashes are held by the Manager's checks (Il2CppChecks.AuditedPackages). A publish for ONE runtime (prepare-release.ps1, PublishRestore) restores into a lock file of its own: NuGet counts the runtime
+         among the project's identifiers and refuses a lock file written for another set. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <!-- A publish for one runtime (prepare-release.ps1 passes PublishRestore): it restores on its own, into a lock file of its own under obj/, and leaves the committed ones as they are. -->
+  <PropertyGroup Condition="'$(PublishRestore)' == 'true'">
+    <RestoreLockedMode>false</RestoreLockedMode>
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)/obj/publish.packages.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>

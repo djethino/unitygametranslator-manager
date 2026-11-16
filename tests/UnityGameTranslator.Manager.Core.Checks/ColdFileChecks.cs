@@ -14,6 +14,10 @@ internal static class ColdFileChecks
         Lists = lists.ToDictionary(l => l.Name, l => new TemplateList { Field = "G." + l.Name, Row = "G." + l.Name, Values = l.Values.ToList() }, StringComparer.Ordinal),
     };
 
+    /// <summary>A file made of these templates alone: what a list's name that two fields share does to the assembly.</summary>
+    internal static ColdFileReading Assemble(IReadOnlyList<RecipeTemplate> templates) =>
+        ColdFile.Assemble(Header, Array.Empty<string>(), new Dictionary<string, string>(), Array.Empty<GlossaryTerm>(), templates, Array.Empty<string>(), Array.Empty<PlayerVariable>());
+
     public static void Assembling()
     {
         Program.Section("Cold file: the lines, the lists and the tokens a translation leaves");

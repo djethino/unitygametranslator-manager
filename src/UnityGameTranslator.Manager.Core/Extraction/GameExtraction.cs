@@ -125,6 +125,10 @@ public static class GameExtraction
         var keptRaw = kept.SelectMany(u => u.Texts).ToHashSet(StringComparer.Ordinal);
         int added = 0;
         var recipes = new GameRecipes(facts, serialized, all, shownKeys.Contains, keptRaw.Contains).Run();
+        // one name, one list in the file: a template that reads a name another field already holds takes its field's full name
+        var named = TemplateNames.Apart(recipes.Templates);
+        recipes = recipes with { Templates = named.Templates };
+        notes.AddRange(named.Said);
         foreach (var t in recipes.Made)
             if (shownKeys.Add(keys.Key(t))) added++;
 

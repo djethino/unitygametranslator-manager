@@ -56,19 +56,13 @@ public sealed class RunningMark : Panel
             },
         };
 
-        CancellationTokenSource? beating = null;
+        // ⚠ A looping animation is a STYLE's, never `Animation.RunAsync`'s (Avalonia refuses it: "Looping
+        // animations must not use the Run method."): it applies while the dot carries the class, which is
+        // added on attach and removed on detach, so a mark nobody can see costs nothing.
+        const string beatingClass = "beating";
+        dot.Styles.Add(new Style(x => x.OfType<Ellipse>().Class(beatingClass)) { Animations = { pulse } });
 
-        AttachedToVisualTree += (_, _) =>
-        {
-            beating?.Cancel();
-            beating = new CancellationTokenSource();
-            _ = pulse.RunAsync(dot, beating.Token);
-        };
-
-        DetachedFromVisualTree += (_, _) =>
-        {
-            beating?.Cancel();
-            beating = null;
-        };
+        AttachedToVisualTree += (_, _) => dot.Classes.Add(beatingClass);
+        DetachedFromVisualTree += (_, _) => dot.Classes.Remove(beatingClass);
     }
 }

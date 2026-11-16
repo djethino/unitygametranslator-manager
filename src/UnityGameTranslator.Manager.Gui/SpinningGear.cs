@@ -120,20 +120,16 @@ public sealed class SpinningGear : StackPanel
         // mark nobody can see — the cost MainWindow.Busy measured on the progress bar (eighteen per
         // cent of a core). Started on attach and cancelled on detach, so a gear that comes back
         // into the tree turns again and one that leaves it costs nothing.
-        CancellationTokenSource? turning = null;
+        //
+        // ⚠ A looping animation is a STYLE's, never `Animation.RunAsync`'s: Avalonia refuses a loop run that
+        // way ("Looping animations must not use the Run method."), and the refusal came back as an unobserved
+        // task, ten times in ten minutes in the journal. The style applies while the image carries the class,
+        // which is added on attach and removed on detach.
+        const string turningClass = "turning";
+        image.Styles.Add(new Style(x => x.OfType<Image>().Class(turningClass)) { Animations = { animation } });
 
-        AttachedToVisualTree += (_, _) =>
-        {
-            turning?.Cancel();
-            turning = new CancellationTokenSource();
-            _ = animation.RunAsync(image, turning.Token);
-        };
-
-        DetachedFromVisualTree += (_, _) =>
-        {
-            turning?.Cancel();
-            turning = null;
-        };
+        AttachedToVisualTree += (_, _) => image.Classes.Add(turningClass);
+        DetachedFromVisualTree += (_, _) => image.Classes.Remove(turningClass);
 
         _label = new TextBlock
         {

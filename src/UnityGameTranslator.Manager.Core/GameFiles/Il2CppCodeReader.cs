@@ -84,12 +84,22 @@ public sealed class Il2CppCodeReader : ICodeReader
         string? path = Il2CppMetadata.PathIn(_data);
         if (path is null) return Nothing("the game's IL2CPP metadata (global-metadata.dat) was not found");
         if (Il2CppMetadata.VersionOf(path) is not { } version) return Nothing("metadata not plain (encrypted?)");
-        if (!Il2CppMetadata.Reads(version)) return Nothing(Il2CppMetadata.WhyNotRead(version));
 
         var meta = Il2CppMetadata.ReadLiterals(path);
         var notRead = new List<string>();
         if (meta.OutOfBounds > 0) notRead.Add($"{meta.OutOfBounds} string literals of the metadata lie outside the file");
         var literals = new List<CodeLiteral>();
+
+        // A version that was never measured is not walked (the prototype's own reader refuses version 39 too, and keeps the literals whole, said): the inventory still
+        // holds every text, with no consumer to say what each is for.
+        if (!Il2CppMetadata.Reads(version))
+        {
+            Journal.Note("Il2CppCodeReader", $"the code of {Path.GetFileName(_game)} was not read: {Il2CppMetadata.WhyNotRead(version)}");
+            notRead.Add("il2cpp code not read, literals kept whole: " + Il2CppMetadata.WhyNotRead(version));
+            foreach (var (s, i) in meta.WithLetter) literals.Add(new CodeLiteral("global-metadata", "", i, s));
+            return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead);
+        }
+
         var walk = new Il2CppCodeWalk(followWrites: false);
         List<(string Text, string Assembly, string Consumer)> uses;
         int unreadMethods;

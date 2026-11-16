@@ -8,7 +8,7 @@ namespace UnityGameTranslator.Manager.Core.Checks;
 /// <summary>What the reading of an IL2CPP game's code decides BEFORE it loads anything: which metadata it reads, and what it says of the others. The reading itself is held against the prototype's inventory by the parity bench (opt-in, it needs games).</summary>
 internal static class Il2CppChecks
 {
-    private static string Game(int? version, bool plain = true)
+    private static string Game(int? version, bool plain = true, string? literal = null)
     {
         string game = Path.Combine(Path.GetTempPath(), "ugt-check-il2cpp-" + Guid.NewGuid().ToString("N"));
         string metadata = Path.Combine(game, "Some_Data", "il2cpp_data", "Metadata");
@@ -18,7 +18,17 @@ internal static class Il2CppChecks
         var head = new byte[32];
         BitConverter.GetBytes(plain ? 0xFAB11BAFu : 0x12345678u).CopyTo(head, 0);
         BitConverter.GetBytes(version ?? 0).CopyTo(head, 4);
-        File.WriteAllBytes(Path.Combine(metadata, "global-metadata.dat"), head);
+        var file = head.ToList();
+        if (literal is not null)
+        {
+            // one string literal: the table (offset 8: where, 12: its size) is one entry of length and index, the texts' data (offset 16) follows it
+            var text = System.Text.Encoding.UTF8.GetBytes(literal);
+            BitConverter.GetBytes(32).CopyTo(head, 8);
+            BitConverter.GetBytes(8).CopyTo(head, 12);
+            BitConverter.GetBytes(40).CopyTo(head, 16);
+            file = head.Concat(BitConverter.GetBytes(text.Length)).Concat(BitConverter.GetBytes(0)).Concat(text).ToList();
+        }
+        File.WriteAllBytes(Path.Combine(metadata, "global-metadata.dat"), file.ToArray());
         return game;
     }
 
@@ -71,7 +81,7 @@ internal static class Il2CppChecks
                       && Il2CppMetadata.WhyNotRead(28).Contains("version 28", StringComparison.Ordinal) && Il2CppMetadata.WhyNotRead(28).Contains("27, 29, 31", StringComparison.Ordinal),
             "a version this reader does not read is refused with the version said, and the ones it reads", Il2CppMetadata.WhyNotRead(39));
 
-        string v39 = Game(39), v31 = Game(31), encrypted = Game(31, plain: false);
+        string v39 = Game(39, literal: "Play now"), v31 = Game(31), encrypted = Game(31, plain: false);
         try
         {
             string data39 = Path.Combine(v39, "Some_Data");
@@ -82,9 +92,12 @@ internal static class Il2CppChecks
             Program.Check(CodeReaders.For(v31, Path.Combine(v31, "Some_Data")) is Il2CppCodeReader && CodeReaders.For(v31, Path.Combine(v31, "nowhere")) is null,
                 "a game with a GameAssembly and its metadata gets the native reader; one with no metadata gets none (said, never read in part)", "");
 
+            // like the prototype (Inventory.cs, its reading of version 39): the code is not read — no library is asked to try it (≈ 7 GB measured for no consumer) — and the literals stay whole in
+            // `code:global-metadata`, said
             var refused = new Il2CppCodeReader(v39, data39).Literals();
-            Program.Check(refused.Literals.Count == 0 && refused.NotRead.SequenceEqual(new[] { Il2CppMetadata.WhyNotRead(39) }) && refused.Verdict == ReadVerdict.NotRead,
-                "a game of metadata 39 reads nothing and says why — no library is asked to try it (≈ 7 GB measured for no consumer)", string.Join(" | ", refused.NotRead));
+            Program.Check(refused.Literals.Count == 1 && refused.Literals[0] is { Dll: "global-metadata", Consumer: "", Text: "Play now" }
+                          && refused.NotRead.SequenceEqual(new[] { "il2cpp code not read, literals kept whole: " + Il2CppMetadata.WhyNotRead(39) }),
+                "a game of metadata 39 keeps its literals whole and says why the code is not read", string.Join(" | ", refused.NotRead));
             var facts = new Il2CppCodeReader(v39, data39).Facts();
             Program.Check(facts.Assemblies == 0 && facts.NotRead.SequenceEqual(new[] { Il2CppMetadata.WhyNotRead(39) }), "the facts of the same game are refused the same way", string.Join(" | ", facts.NotRead));
             var cipher = new Il2CppCodeReader(encrypted, Path.Combine(encrypted, "Some_Data")).Literals();

@@ -99,6 +99,7 @@ internal static class Program
         Run("RuntimeLibrariesChecks.WhichCopiesMayBeUsed", RuntimeLibrariesChecks.WhichCopiesMayBeUsed);
         Run("DropdownChecks.OnlyTheProgramsOwnDropdown", DropdownChecks.OnlyTheProgramsOwnDropdown);
         Run("DropdownChecks.RowsAreNeverRebuiltOnRefill", DropdownChecks.RowsAreNeverRebuiltOnRefill);
+        Run("DropdownChecks.LoopsAreNeverRunAsync", DropdownChecks.LoopsAreNeverRunAsync);
         Run("LoaderPickChecks.WhichLoaderIsUsed", LoaderPickChecks.WhichLoaderIsUsed);
         Run("LoaderPickChecks.NoLoaderHeldByTheWindow", LoaderPickChecks.NoLoaderHeldByTheWindow);
         Run("LoaderPickChecks.WhatACardAnswerHolds", LoaderPickChecks.WhatACardAnswerHolds);

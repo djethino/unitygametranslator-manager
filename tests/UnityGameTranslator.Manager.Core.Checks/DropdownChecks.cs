@@ -79,6 +79,42 @@ internal static class DropdownChecks
             "the default row draws nothing for an empty content", "Avalonia draws a recycled row with no content");
     }
 
+    /// <summary>
+    /// 🔴 A looping animation is a Style's, never `Animation.RunAsync`'s (2026-11-16): Avalonia answers a loop
+    /// run that way with "Looping animations must not use the Run method.", thrown into a task nobody observes,
+    /// so the journal filled with it (ten times in ten minutes) and the gear/mark never moved. Lexical: a source
+    /// of the window that writes `IterationCount.Infinite` may not call `.RunAsync(` on an animation.
+    /// </summary>
+    public static void LoopsAreNeverRunAsync()
+    {
+        Program.Section("Animations: a loop is a Style's, never RunAsync");
+
+        var gui = FindDirectory("src", "UnityGameTranslator.Manager.Gui");
+        Program.Check(gui is not null, "the window's sources are found", "this check reads them; without them, it proves nothing");
+        if (gui is null) return;
+
+        var offenders = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(gui, "*.cs", SearchOption.AllDirectories)
+                     .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                                 && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
+        {
+            var code = File.ReadLines(file).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToList();
+            if (!code.Any(l => l.Contains("IterationCount.Infinite", StringComparison.Ordinal))) continue;
+            var number = 0;
+            foreach (var line in File.ReadLines(file))
+            {
+                number++;
+                if (!line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Contains(".RunAsync(", StringComparison.Ordinal)
+                    && !line.Contains("SmartActionRunner", StringComparison.Ordinal))
+                    offenders.Add($"{Path.GetFileName(file)}:{number}");
+            }
+        }
+
+        Program.Check(offenders.Count == 0,
+            "no looping animation is started with RunAsync",
+            offenders.Count == 0 ? "a loop applies as a Style while its control carries a class" : "found at " + string.Join(", ", offenders));
+    }
+
     private static string? FindDirectory(params string[] parts)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

@@ -138,7 +138,7 @@ public static class SmartPassRunner
         ColdChainAnswers? answers = null;
         string where = "";
         var guard = new PassGuard(stop: halt,
-            seen: stage => { where = stage; request.Progress?.Doing(stage, null); progress?.Invoke(StageLine(stage, answers, request.Progress)); });
+            seen: stage => { if (stage != where) ledger.Settle(); where = stage; request.Progress?.Doing(stage, null); progress?.Invoke(StageLine(stage, answers, request.Progress)); });
         // what the wait for a model is, as it goes: said beside where the pass is
         model.Progress = request.Progress;
         model.Heard = text => { request.Progress?.Doing(where, text); progress?.Invoke(StageLine(where, answers, request.Progress) + " · " + text); };
@@ -214,6 +214,11 @@ public static class SmartPassRunner
             // the boundary of a pass run off the screen's thread: what failed is said to the person and kept in the journal, and the answers already given stay
             Faults.Say("SmartPassRunner.Run", ex, Path.GetFileName(request.GamePath));
             return new SmartPassOutcome(null, ex.Message, false, answers.Counts(), null);
+        }
+        finally
+        {
+            // the pass ended, was stopped or failed: what it was answered is asked of the disk now, once
+            ledger.Settle();
         }
     }
 

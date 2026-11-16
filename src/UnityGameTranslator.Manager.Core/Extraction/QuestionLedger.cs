@@ -43,10 +43,35 @@ public sealed class QuestionLedger
     {
         Directory.CreateDirectory(_folder);
         string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.WithLfLineEnds(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
-        using var file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
         var bytes = new UTF8Encoding(false).GetBytes(line);
+        // a file stopped in the middle of a line (the program killed while writing) ends with no line end: the answer written now starts its own line, or both would be one line nobody can read
+        using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        if (file.Length > 0)
+        {
+            file.Seek(-1, SeekOrigin.End);
+            if (file.ReadByte() != '\n') file.WriteByte((byte)'\n');
+        }
+
+        file.Seek(0, SeekOrigin.End);
         file.Write(bytes, 0, bytes.Length);
-        file.Flush(true);
+        // handed to the system, which keeps it when the program is stopped or killed; the disk is asked only by Settle, when a step or the pass ends (a failure of the system itself could lose what came after the last Settle: the answers are asked again)
+        file.Flush();
+        lock (_unsettled) _unsettled.Add(path);
+    }
+
+    private readonly HashSet<string> _unsettled = new(StringComparer.Ordinal);
+
+    /// <summary>Asks the disk to keep every answer written since the last time: called when a step ends and when the pass stops or ends, never per answer (a request to the disk each time took ~0.4 s on the measuring machine).</summary>
+    public void Settle()
+    {
+        string[] paths;
+        lock (_unsettled) { paths = _unsettled.ToArray(); _unsettled.Clear(); }
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path)) continue;
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            file.Flush(true);
+        }
     }
 
     /// <summary>

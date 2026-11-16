@@ -5,6 +5,60 @@ namespace UnityGameTranslator.Manager.Core.Checks;
 /// <summary>The record of what a model said, by question: written by appending, read back exactly, never overwritten, every unreadable line named.</summary>
 internal static class QuestionLedgerChecks
 {
+    /// <summary>
+    /// A pass can be stopped anywhere (the program killed too) and picked up with nothing asked twice, WITHOUT the disk being asked after every answer (≈ 0.4 s each on the measuring machine; the
+    /// prototype never did): an answer is handed to the system when it is given, the disk is asked at Settle (a step ends, the pass ends or stops).
+    /// </summary>
+    public static void Durability()
+    {
+        Program.Section("Question ledger: stopped anywhere, no disk request per answer");
+
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-ledger-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            int asked = 0;
+            string Ask(string q) { asked++; return "answer to " + q; }
+
+            // a pass killed between two answers: nothing is settled, a new run over the same folder holds both and asks nothing
+            var first = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
+            first.Ask("one"); first.Ask("two");
+            var resumed = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
+            Program.Check(resumed.Peek("one") == "answer to one" && resumed.Peek("two") == "answer to two" && asked == 2,
+                "a pass killed between two answers is picked up with both held: nothing is asked again", $"asked {asked}");
+
+            // a pass killed in the middle of writing a line: the line is named unreadable, its question is asked again, and the new answer is not glued to it
+            string file = Path.Combine(folder, "routing.ledger.jsonl");
+            File.AppendAllText(file, "{\"pass\":1,\"model\":\"m\",\"effort\":\"low\",\"rule\":\"r\",\"question\":\"three\",\"answer\":\"ans");
+            var afterKill = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
+            Program.Check(afterKill.Peek("three") is null && afterKill.Peek("two") == "answer to two", "a line cut off by a kill is no answer, the ones before it are", "");
+            afterKill.Ask("three");
+            var ledger = new QuestionLedger(folder);
+            var read = ledger.Read("routing", out var unreadable);
+            Program.Check(unreadable.Count == 1 && read.Count == 3 && read[2].Question == "three" && read[2].Answer == "answer to three",
+                "the question cut off is asked again and its answer starts a line of its own", string.Join(" | ", unreadable));
+            ledger.Settle();
+            Program.Check(new QuestionLedger(folder).Read("routing", out _).Count == 3, "settling changes nothing that was written", "");
+
+            // the disk is asked in Settle only: lexical, as the window's rules are
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            string? source = null;
+            while (dir is not null && source is null)
+            {
+                string candidate = Path.Combine(dir.FullName, "src", "UnityGameTranslator.Manager.Core", "Extraction", "QuestionLedger.cs");
+                if (File.Exists(candidate)) source = candidate;
+                dir = dir.Parent;
+            }
+
+            Program.Check(source is not null, "the ledger's source is found", "this check reads it");
+            if (source is null) return;
+            string text = File.ReadAllText(source);
+            int append = text.IndexOf("private void AppendTo", StringComparison.Ordinal), settle = text.IndexOf("public void Settle", StringComparison.Ordinal);
+            Program.Check(append >= 0 && settle > append && !text[append..settle].Contains("Flush(true)", StringComparison.Ordinal) && text[settle..].Contains("Flush(true)", StringComparison.Ordinal),
+                "an answer is not followed by a request to the disk: only Settle makes one", "");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
     public static void Recording()
     {
         Program.Section("Question ledger: what a model said, by question");

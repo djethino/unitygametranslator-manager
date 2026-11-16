@@ -147,6 +147,7 @@ internal static class Program
         Run("ColdFileChecks.Assembling", ColdFileChecks.Assembling);
         Run("GameGlossaryChecks.Terms", GameGlossaryChecks.Terms);
         Run("QuestionLedgerChecks.Recording", QuestionLedgerChecks.Recording);
+        Run("QuestionLedgerChecks.Durability", QuestionLedgerChecks.Durability);
         Run("PassGuardChecks.Owing", PassGuardChecks.Owing);
         Run("PassGuardChecks.Announcing", PassGuardChecks.Announcing);
         Run("PassAskerChecks.Resuming", PassAskerChecks.Resuming);

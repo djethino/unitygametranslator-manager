@@ -1395,9 +1395,9 @@ internal static class Program
             var moreOther = ours.Where(p => !theirs.ContainsKey(p.Key) && !p.Value.Term).Select(p => p.Key).ToList();
             var missing = theirs.Keys.Where(k => !ours.ContainsKey(k)).ToList();
             Console.WriteLine($"PROOF   ours {ours.Count} lines, the prototype's {theirs.Count}: identical {same}, term lines of the format {moreTerms.Count}, other lines only ours {moreOther.Count}, a different line {different.Count}, only the prototype's {missing.Count}");
-            foreach (var k in different.Take(10)) Console.WriteLine("        different: " + k.Replace("\n", "\n"));
-            foreach (var k in moreOther.Take(10)) Console.WriteLine("        only ours: " + k.Replace("\n", "\n"));
-            foreach (var k in missing.Take(10)) Console.WriteLine("        only theirs: " + k.Replace("\n", "\n"));
+            foreach (var k in different.Take(Environment.GetEnvironmentVariable("UGT_PROOF_ALL") is null ? 10 : int.MaxValue)) Console.WriteLine("        different: " + k.Replace("\n", "\n"));
+            foreach (var k in moreOther.Take(Environment.GetEnvironmentVariable("UGT_PROOF_ALL") is null ? 10 : int.MaxValue)) Console.WriteLine("        only ours: " + k.Replace("\n", "\n"));
+            foreach (var k in missing.Take(Environment.GetEnvironmentVariable("UGT_PROOF_ALL") is null ? 10 : int.MaxValue)) Console.WriteLine("        only theirs: " + k.Replace("\n", "\n"));
             return 0;
             }
 

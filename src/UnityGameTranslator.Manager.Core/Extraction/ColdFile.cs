@@ -56,8 +56,10 @@ public static class ColdFile
             {
                 if (lists.TryGetValue(name, out var held))
                 {
-                    // a name is one list: the same field gives the same entries wherever it is read
-                    if (!held.Values.SequenceEqual(list.Values)) throw new InvalidOperationException($"the list \"{name}\" holds two different sets of entries (template \"{t.Key}\")");
+                    // a name is one list in the file: the first to read it keeps it, as in the prototype's file. Several fields can still share one name AND one short field name (a game's `name` of its missions,
+                    // of its weather: the recipes know them as `name` alone), so the entries can differ: said, never stopped on — a pass that went on for hours must not end in a refusal here
+                    if (!held.Values.SequenceEqual(list.Values))
+                        notes.Add($"the list \"{name}\" is read with other entries by the template \"{t.Key}\" (field {list.Field}, {list.Row}): the file keeps the entries of the first template that read the name");
                 }
                 else lists[name] = new ColdList(list.Values.ToList(), null, list.Field, list.Row);
             }

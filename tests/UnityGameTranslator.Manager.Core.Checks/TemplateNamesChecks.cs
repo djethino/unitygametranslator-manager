@@ -41,14 +41,16 @@ internal static class TemplateNamesChecks
         Program.Check(ordered.Templates[1].Key == "[!L*name]!" && ordered.Templates[0].Key == "[!L*Other.name] [!T*0]", "a template with an open slot is named after the others", ordered.Templates[0].Key);
         Program.Check(ordered.Templates[2].OpenFrom!.SequenceEqual(new[] { "[!L*Other.name] [!T*0]" }), "a template that names another by its key follows the rename", string.Join(",", ordered.Templates[2].OpenFrom!));
 
-        // the file can be assembled from them: before, two sets of entries under one name stopped the chain at its end
-        Program.Check(Throws(() => ColdFileChecks.Assemble(new[] { weapons, talents })), "…two templates reading one name from two fields cannot be assembled as they are", "");
-        Program.Check(!Throws(() => ColdFileChecks.Assemble(named.Templates)), "…and can once the name is one field's", "");
-    }
-
-    private static bool Throws(Action act)
-    {
-        try { act(); return false; }
-        catch (InvalidOperationException) { return true; }
+        // the file is assembled whatever the lists hold: the REAL shape of a game's `name` fields, three tables whose field is known as `name` alone, with their own entries, beside one whose field is
+        // named in full. The first to read the name keeps it, each other is said (the chain used to end in a refusal here, after all its questions were asked)
+        var missions = Template("A [!L*name] B", ("name", "name", new[] { "Raid", "Escort" }));
+        var weather = Template("C [!L*name] D", ("name", "name", new[] { "Rain" }));
+        var armour = Template("[!L*name] E", ("name", "ItemData.name", new[] { "Plate" }));
+        var read = ColdFileChecks.Assemble(TemplateNames.Apart(new[] { missions, weather, armour }).Templates);
+        Program.Check(read.Notes.Count == 1 && read.Notes.All(n => n.Contains("the list \"name\" is read with other entries", StringComparison.Ordinal)) && read.Notes[0].Contains("C [!L*name] D", StringComparison.Ordinal),
+            "a name read with other entries by a later template of the same field name is said, and the file is still assembled (the one whose field is named in full has a list of its own)", string.Join(" | ", read.Notes));
+        using var doc = System.Text.Json.JsonDocument.Parse(read.Json);
+        var listed = doc.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("name").GetProperty("values").EnumerateArray().Select(e => e.GetString()).ToList();
+        Program.Check(listed.SequenceEqual(new[] { "Raid", "Escort" }), "…holding the entries of the first template that read the name", string.Join(",", listed));
     }
 }

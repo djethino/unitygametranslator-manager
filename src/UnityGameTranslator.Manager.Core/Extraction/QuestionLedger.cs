@@ -37,15 +37,35 @@ public sealed class QuestionLedger
     public string PathOf(string step) => FileOf(step);
 
     /// <summary>Adds an answer to its step's file: one line, written whole.</summary>
-    public void Append(LedgerEntry entry) => AppendTo(FileOf(entry.Step), entry);
-
-    private void AppendTo(string path, LedgerEntry entry)
+    public void Append(LedgerEntry entry)
     {
-        Directory.CreateDirectory(_folder);
+        var bytes = LineOf(entry);
+        lock (_gate)
+        {
+            var file = Open(FileOf(entry.Step));
+            file.Write(bytes, 0, bytes.Length);
+            // handed to the system, which keeps it when the program is stopped or killed; the disk is asked only by Settle, when a step or the pass ends (a failure of the system itself could lose what came after the last Settle: the answers are asked again)
+            file.Flush();
+        }
+    }
+
+    private static byte[] LineOf(LedgerEntry entry)
+    {
         string line = "{\"pass\":" + entry.Pass + ",\"model\":" + Quote(entry.Model) + ",\"effort\":" + Quote(entry.Effort) + ",\"rule\":" + Quote(entry.Rule) + ",\"question\":" + Quote(RecordedAnswers<string>.WithLfLineEnds(entry.Question)) + ",\"answer\":" + Quote(entry.Answer) + "}\n";
-        var bytes = new UTF8Encoding(false).GetBytes(line);
+        return new UTF8Encoding(false).GetBytes(line);
+    }
+
+    // 🔴 A file stays OPEN from its first answer to Settle. Opened and closed for each answer, an append cost what the file's size made it (measured on real files, 200 appends each: 5.5 ms at 0 MB,
+    // 412 ms at 5 MB, 809 ms at 10 MB; kept open: 0.0, 2.1 and 4.0 ms), so a long pass slowed with every answer it gave. Shared for reading and deleting, so what reads the ledger while the pass writes it is not refused.
+    private readonly object _gate = new();
+    private readonly Dictionary<string, FileStream> _open = new(StringComparer.Ordinal);
+
+    private FileStream Open(string path)
+    {
+        if (_open.TryGetValue(path, out var held)) return held;
+        Directory.CreateDirectory(_folder);
+        var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         // a file stopped in the middle of a line (the program killed while writing) ends with no line end: the answer written now starts its own line, or both would be one line nobody can read
-        using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
         if (file.Length > 0)
         {
             file.Seek(-1, SeekOrigin.End);
@@ -53,24 +73,32 @@ public sealed class QuestionLedger
         }
 
         file.Seek(0, SeekOrigin.End);
-        file.Write(bytes, 0, bytes.Length);
-        // handed to the system, which keeps it when the program is stopped or killed; the disk is asked only by Settle, when a step or the pass ends (a failure of the system itself could lose what came after the last Settle: the answers are asked again)
-        file.Flush();
-        lock (_unsettled) _unsettled.Add(path);
+        _open[path] = file;
+        return file;
     }
 
-    private readonly HashSet<string> _unsettled = new(StringComparer.Ordinal);
-
-    /// <summary>Asks the disk to keep every answer written since the last time: called when a step ends and when the pass stops or ends, never per answer (a request to the disk each time took ~0.4 s on the measuring machine).</summary>
+    /// <summary>Asks the disk to keep every answer written since the last time and lets the files go: called when a step ends and when the pass stops or ends, never per answer.</summary>
     public void Settle()
     {
-        string[] paths;
-        lock (_unsettled) { paths = _unsettled.ToArray(); _unsettled.Clear(); }
-        foreach (var path in paths)
+        lock (_gate)
         {
-            if (!File.Exists(path)) continue;
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            foreach (var file in _open.Values)
+            {
+                file.Flush(true);
+                file.Dispose();
+            }
+
+            _open.Clear();
+        }
+    }
+
+    private void Release(string path)
+    {
+        lock (_gate)
+        {
+            if (!_open.Remove(path, out var file)) return;
             file.Flush(true);
+            file.Dispose();
         }
     }
 
@@ -82,6 +110,7 @@ public sealed class QuestionLedger
     {
         string path = FileOf(step);
         if (!File.Exists(path)) return 0;
+        Release(path);
         var entries = Read(step, out var unreadable);
         if (unreadable.Count > 0) throw new InvalidOperationException($"the answers of {step} hold a line that cannot be read ({unreadable[0]}): nothing is removed from them");
         var gone = entries.Where(match).ToList();
@@ -89,10 +118,17 @@ public sealed class QuestionLedger
         string temp = path + ".tmp";
         File.Delete(temp);
         // written under the name of a temporary step file, then put in place
-        foreach (var entry in entries.Where(e => !match(e))) AppendTo(temp, entry);
-        if (!File.Exists(temp)) File.WriteAllBytes(temp, Array.Empty<byte>());
+        File.WriteAllBytes(temp, entries.Where(e => !match(e)).SelectMany(LineOf).ToArray());
         File.Move(temp, path, overwrite: true);
         return gone.Select(e => (e.Model, e.Effort, e.Rule, e.Question)).Distinct().Count();
+    }
+
+    // the pass may be writing this file as it is read (the writer's stream is shared): read it as shared too
+    private static IEnumerable<string> ReadLinesOf(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, false));
+        while (reader.ReadLine() is { } line) yield return line;
     }
 
     /// <summary>The number the next pass of a step takes: one more than the last it has recorded.</summary>
@@ -107,7 +143,7 @@ public sealed class QuestionLedger
         string path = FileOf(step);
         if (!File.Exists(path)) return entries;
         int n = 0;
-        foreach (var line in File.ReadLines(path, new UTF8Encoding(false, false)))
+        foreach (var line in ReadLinesOf(path))
         {
             n++;
             if (line.Length == 0) continue;

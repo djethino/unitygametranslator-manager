@@ -28,16 +28,21 @@ internal static class PassAskerChecks
             try { foreach (var q in questions) first.Ask(q); } catch (OperationCanceledException) { stopped = true; }
             Program.Check(stopped && first.Asked == 4 && calls.Count == 4, "the person's stop ends the pass at the end of the question in hand: four asked, the fifth not", $"asked {first.Asked}");
             Program.Check(ledger.Read("routing", out _).Count == 4, "and what was answered is already in the record", "");
+            ledger.Settle();   // what the end of a pass does
 
             // the pass is taken up again with the same number
-            var second = new PassAsker(new QuestionLedger(interrupted), "routing", "m", "low", rule, 1, new PassGuard(), Model);
+            var secondLedger = new QuestionLedger(interrupted);
+            var second = new PassAsker(secondLedger, "routing", "m", "low", rule, 1, new PassGuard(), Model);
             foreach (var q in questions) second.Ask(q);
+            secondLedger.Settle();
             Program.Check(second.Reused == 4 && second.Asked == 6 && calls.Count == 10 && calls.Distinct().Count() == 10,
                 "taken up again, it asks the six questions left and none of the four answered: ten questions, ten calls, none twice", $"reused {second.Reused}, asked {second.Asked}, calls {calls.Count}");
 
             // an uninterrupted pass writes the same record, byte for byte
-            var plain = new PassAsker(new QuestionLedger(whole), "routing", "m", "low", rule, 1, null, q => "answer to " + q.Split('\n')[0]);
+            var plainLedger = new QuestionLedger(whole);
+            var plain = new PassAsker(plainLedger, "routing", "m", "low", rule, 1, null, q => "answer to " + q.Split('\n')[0]);
             foreach (var q in questions) plain.Ask(q);
+            plainLedger.Settle();
             Program.Check(File.ReadAllBytes(Path.Combine(interrupted, "routing.ledger.jsonl")).SequenceEqual(File.ReadAllBytes(Path.Combine(whole, "routing.ledger.jsonl"))),
                 "the record of the stopped and resumed pass is the same bytes as that of one that was never stopped", "");
 

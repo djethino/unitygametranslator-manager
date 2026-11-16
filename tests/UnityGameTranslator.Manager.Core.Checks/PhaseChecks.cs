@@ -101,6 +101,7 @@ internal static class PhaseChecks
             ledger.Append(new LedgerEntry("routing", 1, "b", "recommended", routingRule, "q1", "x"));
             ledger.Append(new LedgerEntry("selection", 1, "a", "recommended", selectionRule, "q3", "x"));
             ledger.Append(new LedgerEntry("holes", 1, "a", "recommended", holesRule, "q4", "x"));
+            ledger.Settle();   // the pass is over: erasing is the person's act, with nothing held open
             new PhaseWriter(folder, _ => "a/recommended").Reached(new PhaseReport("filter", "t", "g", 2, "s", new PhaseResult(new[] { "A" }, new[] { (IReadOnlyList<string>)new[] { "x" } })));
 
             int gone = SmartGameState.DeletePhaseAnswers(folder, PassPhases.Of("filter")!, Context, Choosing("a"));

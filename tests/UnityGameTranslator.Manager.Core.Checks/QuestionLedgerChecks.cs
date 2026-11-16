@@ -20,8 +20,10 @@ internal static class QuestionLedgerChecks
             string Ask(string q) { asked++; return "answer to " + q; }
 
             // a pass killed between two answers: nothing is settled, a new run over the same folder holds both and asks nothing
-            var first = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
+            var killed = new QuestionLedger(folder);
+            var first = new PassAsker(killed, "routing", "m", "low", "r", 1, null, Ask);
             first.Ask("one"); first.Ask("two");
+            killed.Settle();   // the process is gone: its files are let go of
             var resumed = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
             Program.Check(resumed.Peek("one") == "answer to one" && resumed.Peek("two") == "answer to two" && asked == 2,
                 "a pass killed between two answers is picked up with both held: nothing is asked again", $"asked {asked}");
@@ -29,9 +31,11 @@ internal static class QuestionLedgerChecks
             // a pass killed in the middle of writing a line: the line is named unreadable, its question is asked again, and the new answer is not glued to it
             string file = Path.Combine(folder, "routing.ledger.jsonl");
             File.AppendAllText(file, "{\"pass\":1,\"model\":\"m\",\"effort\":\"low\",\"rule\":\"r\",\"question\":\"three\",\"answer\":\"ans");
-            var afterKill = new PassAsker(new QuestionLedger(folder), "routing", "m", "low", "r", 1, null, Ask);
+            var afterLedger = new QuestionLedger(folder);
+            var afterKill = new PassAsker(afterLedger, "routing", "m", "low", "r", 1, null, Ask);
             Program.Check(afterKill.Peek("three") is null && afterKill.Peek("two") == "answer to two", "a line cut off by a kill is no answer, the ones before it are", "");
             afterKill.Ask("three");
+            afterLedger.Settle();
             var ledger = new QuestionLedger(folder);
             var read = ledger.Read("routing", out var unreadable);
             Program.Check(unreadable.Count == 1 && read.Count == 3 && read[2].Question == "three" && read[2].Answer == "answer to three",
@@ -52,9 +56,13 @@ internal static class QuestionLedgerChecks
             Program.Check(source is not null, "the ledger's source is found", "this check reads it");
             if (source is null) return;
             string text = File.ReadAllText(source);
-            int append = text.IndexOf("private void AppendTo", StringComparison.Ordinal), settle = text.IndexOf("public void Settle", StringComparison.Ordinal);
+            int append = text.IndexOf("public void Append(", StringComparison.Ordinal), settle = text.IndexOf("public void Settle", StringComparison.Ordinal);
             Program.Check(append >= 0 && settle > append && !text[append..settle].Contains("Flush(true)", StringComparison.Ordinal) && text[settle..].Contains("Flush(true)", StringComparison.Ordinal),
                 "an answer is not followed by a request to the disk: only Settle makes one", "");
+            // …and a file is opened once, not for each answer: an append to a closed file cost what the file's size made it (412 ms at 5 MB, 809 ms at 10 MB, measured; 2 and 4 ms kept open)
+            int open = text.IndexOf("private FileStream Open(", StringComparison.Ordinal);
+            Program.Check(append >= 0 && open > append && !text[append..open].Contains("new FileStream", StringComparison.Ordinal) && text[open..settle].Contains("_open.TryGetValue", StringComparison.Ordinal),
+                "an answer is written to the file the pass already holds open: no open and close per answer", "");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
@@ -97,6 +105,7 @@ internal static class QuestionLedgerChecks
             Program.Check(stopped, "a replay of a question it does not hold stops and says so", "");
 
             // a line nobody can read is named with its number, the others are read
+            ledger.Settle();
             File.AppendAllText(Path.Combine(folder, "routing.ledger.jsonl"), "this is not a line\n");
             ledger.Append(new LedgerEntry("routing", 3, "model-a", "low", "r1", "after the bad line", "ok"));
             var withBad = ledger.Read("routing", out var bad);

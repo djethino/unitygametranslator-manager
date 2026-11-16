@@ -125,8 +125,8 @@ public sealed class GameInventory
     public static string Generalize(string path) => Index.Replace(path, "[*]");
 
     /// <summary>
-    /// Reads a Mono game. A game of the IL2CPP runtime is not read yet: it is said, never read in part
-    /// (its code and its scripts need a reader this Manager does not have).
+    /// Reads a game, Mono or IL2CPP. What an IL2CPP game's metadata version does not allow reading (its code, its scripts' fields) is said in
+    /// <c>NotRead</c>, never read in part.
     /// </summary>
     /// <summary>
     /// The budget the reading of the game's files holds its texts in: what the machine lets this program hold, less what this program already holds. 🔴 This is the rule of the reading since it
@@ -177,7 +177,16 @@ public sealed class GameInventory
 
         // the texts of the object being walked: its primitives follow, once its fields are all given, when it holds a text
         var walking = new List<StringField>();
-        var fields = MonoBehaviourFields.Read(dataFolder,
+        // an IL2CPP game's types come from its metadata: of a version never measured, or one that is not plain, the library is not asked (it refuses, and the walk would stop the whole reading)
+        string? fieldsWhy = null;
+        if (File.Exists(Path.Combine(game, "GameAssembly.dll")))
+        {
+            string? metadata = Il2CppMetadata.PathIn(dataFolder);
+            fieldsWhy = metadata is null ? "the game's IL2CPP metadata (global-metadata.dat) was not found"
+                : Il2CppMetadata.VersionOf(metadata) is not { } version ? "metadata not plain (encrypted?)"
+                : Il2CppMetadata.Reads(version) ? null : Il2CppMetadata.WhyNotRead(version);
+        }
+        var fields = fieldsWhy is not null ? null : MonoBehaviourFields.Read(dataFolder,
             f => { if (f.Value.Any(char.IsLetter)) walking.Add(f); },   // a text has a letter; an empty path or a number is a primitive, not a text
             engineVersion, progress,
             p =>
@@ -189,9 +198,13 @@ public sealed class GameInventory
                     composer.Value("field:" + f.Class + ":" + Generalize(f.Path), $"{f.File}/{f.ObjectName}/{f.PathId}", f.Path, f.Value, asset, f.Owner + "." + f.Field);
                 walking.Clear();
             });
-        foreach (var r in fields.Refused) notRead.Add("MonoBehaviour: " + r);
-        foreach (var r in fields.Walk.NotRead) notRead.Add("MonoBehaviour: " + r);
-        foreach (var r in fields.Scripts.Walk.NotRead) notRead.Add("MonoScript: " + r);
+        if (fieldsWhy is not null) notRead.Add("MonoBehaviour: the fields of the game's scripts are not read: " + fieldsWhy);
+        if (fields is not null)
+        {
+            foreach (var r in fields.Refused) notRead.Add("MonoBehaviour: " + r);
+            foreach (var r in fields.Walk.NotRead) notRead.Add("MonoBehaviour: " + r);
+            foreach (var r in fields.Scripts.Walk.NotRead) notRead.Add("MonoScript: " + r);
+        }
 
         var loose = GameLooseFiles.Read(Path.Combine(dataFolder, "StreamingAssets"), memoryBytes);
         foreach (var r in loose.NotRead) notRead.Add("file: " + r);

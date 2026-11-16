@@ -22,7 +22,11 @@ public static class ReplyShapes
     public static string Of(string compact, int variant)
     {
         if (!UnityGameTranslator.Common.Spaces.TrimSpacesStart(compact).StartsWith('{')) return compact;
-        using var doc = JsonDocument.Parse(compact);
+        // a reply the prototype recorded that is NOT whole JSON (a model's answer cut off) is sent as it was: the reader of the chain must meet the same bytes the prototype's did, never a stand-in that repairs it
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(compact); }
+        catch (JsonException ex) { UnityGameTranslator.Manager.Core.Diagnostics.Journal.Note("ReplyShapes", "a recorded reply is not whole JSON and is sent as recorded: " + ex.Message); return compact; }
+        using var _ = doc;
         var root = doc.RootElement;
         switch (variant % Count)
         {

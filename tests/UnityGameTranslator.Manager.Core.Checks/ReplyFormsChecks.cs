@@ -32,6 +32,10 @@ internal static class ReplyFormsChecks
             "the one-word answers are written with the key at no, one and two spaces from the margin, as the real ones were", ReplyShapes.Of("{\"answer\":\"some\"}", 3));
         Program.Check(ReplyShapes.Of("{\"answer\":\"no\"}", 6) == "{\"answer\": \"no\"}", "and on one line with a space after the colon, as the real yes/no answers were", ReplyShapes.Of("{\"answer\":\"no\"}", 6));
 
+        // a reply the record holds cut off is not repaired by the stand-in: whatever the spacing, it is the bytes the prototype met
+        Program.Check(Enumerable.Range(0, ReplyShapes.Count).All(v => ReplyShapes.Of("{\"answer\":\"cut", v) == "{\"answer\":\"cut"),
+            "a recorded reply that is not whole JSON is sent as it was recorded", ReplyShapes.Of("{\"answer\":\"cut", 3));
+
         string selection = "{\"selections\":[{\"unit\":\"U1\",\"keep\":\"all\",\"why\":\"Titles — player-readable (e.g. 'A', 'B')\"},{\"unit\":\"U2\",\"keep\":\"none\",\"why\":\"Identifiers\"}]}";
         Program.Check(ReplyShapes.Of(selection, 7) == "{\n  \"selections\": [\n    {\"unit\": \"U1\", \"keep\": \"all\", \"why\": \"Titles — player-readable (e.g. 'A', 'B')\"},\n    {\"unit\": \"U2\", \"keep\": \"none\", \"why\": \"Identifiers\"}\n  ]\n}"
                       && ReplyShapes.Of(selection, 6) == "{\"selections\": [{\"unit\": \"U1\", \"keep\": \"all\", \"why\": \"Titles — player-readable (e.g. 'A', 'B')\"}, {\"unit\": \"U2\", \"keep\": \"none\", \"why\": \"Identifiers\"}]}",

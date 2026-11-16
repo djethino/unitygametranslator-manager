@@ -116,7 +116,7 @@ public static class GameTokens
     /// The literals a type adds to a list of its own (`List.Add(statics of T | T.field, literal)`) when that type also replaces, in
     /// some text, an old text that is no literal by a computed new one.
     /// </summary>
-    private static IEnumerable<string> ListedTokens(CodeFacts facts)
+    public static IEnumerable<string> ListedTokens(CodeFacts facts)
     {
         static string TypeOf(string method) { int at = method.IndexOf("::", StringComparison.Ordinal); return at < 0 ? method : method.Substring(0, at); }
         var replacers = new HashSet<string>(facts.Calls

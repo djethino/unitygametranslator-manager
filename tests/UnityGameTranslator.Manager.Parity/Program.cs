@@ -26,6 +26,10 @@ internal static class Program
         if (args.Length > 0 && args[0] == "--replay-pass") return ReplayPass(args);
         // --not-read <game folder>: what the reading of a game says it could not read, one per line
         if (args.Length > 0 && args[0] == "--not-read") { var inv = GameInventory.Read(args[1], PlanData(args[1]), GameInventory.MemoryLeft()); foreach (var n in inv.NotRead) Console.WriteLine("NOTREAD " + n); Console.WriteLine($"SOURCES {inv.Sources.Count}, NOT READ {inv.NotRead.Count}"); return 0; }
+        // --grep-text <game folder> <needle>: the texts of the game's units that hold the needle (what a rule saw), one per line
+        if (args.Length > 2 && args[0] == "--grep-text") { var gi = GameInventory.Read(args[1], PlanData(args[1]), GameInventory.MemoryLeft()); foreach (var t in GameUnits.Of(gi).SelectMany(u => u.Texts).Distinct().Where(t => t.Contains(args[2], StringComparison.Ordinal))) Console.WriteLine("TEXT " + t.Replace("\n", "\\n")); return 0; }
+        // --listed-tokens <game folder>: each literal a type keeps in a list it replaces one by one, with the texts that hold it and whether the prototype's rule (a space outside it) and ours (also a letter of a script with no space) take it
+        if (args.Length > 1 && args[0] == "--listed-tokens") { ListedTokens(args[1]); return 0; }
         if (args.Length > 0 && args[0] == "--delimiters") return Delimiters(args[1], args.Length > 2 ? args[2] : null);
         if (args.Length > 0 && args[0] == "--cases-compare") return CasesCompare(args[1], args[2], args[3]);
         string game = args[0], witness = args[1];
@@ -989,6 +993,22 @@ internal static class Program
         Lines(D("facts-methods-ours.txt"), facts.MethodNames.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key} {p.Value.Count}")
             .Concat(facts.TypeAssembly.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key} in {p.Value}")));
         return 0;
+    }
+
+    private static void ListedTokens(string game)
+    {
+        string data = PlanData(game);
+        var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
+        var texts = GameUnits.Of(inv).SelectMany(u => u.Texts).Distinct().ToList();
+        var facts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts().Facts;
+        foreach (var token in GameTokens.ListedTokens(facts).Where(t => t.Any(char.IsLetter)).Distinct())
+        {
+            var holding = texts.Where(t => t.Contains(token, StringComparison.Ordinal)).ToList();
+            var prototype = holding.Where(t => t.Replace(token, "").Trim().Contains(' ')).ToList();
+            var ours = holding.Where(t => GameTokens.StandsInSentence(t, token)).ToList();
+            Console.WriteLine($"LISTED {token}	{holding.Count} texts	prototype {prototype.Count}	ours {ours.Count}");
+            foreach (var t in ours.Except(prototype).Take(5)) Console.WriteLine("        ONLY OURS: " + t.Replace("\n", "\\n"));
+        }
     }
 
     // --tokens-ours <folder>: the tokens and variables of the game, from the units of our inventory taken as the shown texts, listed as units-witness --tokens lists the prototype's.

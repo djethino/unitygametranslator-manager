@@ -1123,11 +1123,28 @@ internal static class Program
         int modelCalls = 0;
         var person = new CancellationTokenSource();   // the stop: after N model calls the person stops the pass, to prove that what was answered is kept
         var guard = new PassGuard(person.Token);
-        var answers = ColdChainAnswers.Asked(step => new PassAsker(ledger, step, PrototypeModel.Name, "none", PrototypeModel.Rule, pass, guard, q => { modelCalls++; var reply = model.Answer(step, q); if (modelCalls >= stopAfter) person.Cancel(); return reply; }) { Reads = reply => PassReplies.Why(step, reply) }, askFamilies: false, mainPass: mainPass);
+        // --unanswered <file>: every question the record could not answer, whole, under its step (what the counts "nobody could answer" are made of)
+        string unansweredFile = Opt("--unanswered", "");
+        var noRecord = unansweredFile.Length > 0 ? new StreamWriter(unansweredFile, false, new System.Text.UTF8Encoding(false)) : null;
+        var answers = ColdChainAnswers.Asked(step => new PassAsker(ledger, step, PrototypeModel.Name, "none", PrototypeModel.Rule, pass, guard, q =>
+        {
+            modelCalls++;
+            string reply;
+            try { reply = model.Answer(step, q); }
+            catch (QuestionNotRecorded) when (noRecord is not null) { noRecord.WriteLine("@@ " + step + "\n" + q + "\n@@ end"); throw; }
+            if (modelCalls >= stopAfter) person.Cancel();
+            return reply;
+        }) { Reads = reply => PassReplies.Why(step, reply) }, askFamilies: false, mainPass: mainPass);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var result = ColdChain.Run(new ColdChainInput(game, record, Opt("--game-name", "Game"), Opt("--steam-id", null!), "English", "French", uuid, Guard: guard, Answers: answers));
+            // the languages and the name the record's questions were asked with come from its own file: a record in another language holds other questions, and « French » over a Hindi record answers none of them
+            var header = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(record.Translations)).RootElement;
+            string Said(string name, string def) => header.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String && v.GetString() is { Length: > 0 } text ? text : def;
+            string source = Opt("--language", Said("_source_language", "English")), target = Opt("--target", Said("_target_language", "French"));
+            string name = Opt("--game-name", header.TryGetProperty("_game", out var g) && g.ValueKind == System.Text.Json.JsonValueKind.Object && g.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } said ? said : "Game");
+            Console.WriteLine($"RECORD  {source} -> {target}");
+            var result = ColdChain.Run(new ColdChainInput(game, record, name, Opt("--steam-id", null!), source, target, uuid, Guard: guard, Answers: answers));
             File.WriteAllText(outFile, result.File.Json);
             foreach (var l in result.Steps) Console.WriteLine("CHAIN   " + l);
             Console.WriteLine($"FILE    {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out");
@@ -1135,6 +1152,7 @@ internal static class Program
         }
         catch (OperationCanceledException) { Console.WriteLine("STOPPED by the person after " + modelCalls + " model calls"); }
         foreach (var (step, asked, reused, unanswered) in answers.Counts()) Console.WriteLine($"STEP    {step}: asked {asked}, already answered {reused}, nobody could answer {unanswered}");
+        noRecord?.Dispose();
         Console.WriteLine($"DONE    [{sw.Elapsed.TotalSeconds:F1}s] model calls {modelCalls}");
         return 0;
     }

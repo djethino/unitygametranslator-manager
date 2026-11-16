@@ -192,6 +192,7 @@ internal static class Program
         Run("Il2CppChecks.AuditedPackages", Il2CppChecks.AuditedPackages);
         Run("CrashAndTemplateChecks.Templates", CrashAndTemplateChecks.Templates);
         Run("CrashAndTemplateChecks.Crash", CrashAndTemplateChecks.Crash);
+        Run("ColumnWidthChecks.Fit", ColumnWidthChecks.Fit);
         Run("PrototypeInventoryChecks.Choosing", PrototypeInventoryChecks.Choosing);
         Run("PrototypeInventoryChecks.Witness", PrototypeInventoryChecks.Witness);
         Run("FormatGuardChecks.Doors", FormatGuardChecks.Doors);

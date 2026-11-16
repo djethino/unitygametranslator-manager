@@ -123,6 +123,8 @@ internal static class ExtractionStepsChecks
             "a piece copied WITH its own pair is replaced alone; one inside the text's pair takes the pair", "");
         Program.Check(HolesQuestion.Replace("THE BOX 5", "B") == "THE BOX 5", "a piece is replaced only where it stands as a word of its own, never the B of BOX", "");
         Program.Check(HolesQuestion.Replace("Level 5 of 5", "5") == "Level " + mark + "0 of " + mark + "0", "every place it stands", "");
+        Program.Check(HolesQuestion.Replace("Library_11b", "11b") == "Library_" + mark + "0" && HolesQuestion.Replace("Cog_07", "07") == "Cog_" + mark + "0" && HolesQuestion.Replace("Cog07", "07") == "Cog07",
+            "the low line is no word: a number after an identifier's separator is replaced, a number glued to letters is not (the prototype's rule)", "");
 
         var u = Unit("field:G.A:text", new[] { "Deal [dmg1] damage", "Gain 50 gold", "Hello [name] and {0}" });
         string reply = "{\"pieces\":[\"dmg1\",\"50\",\"name\",\"\",\"missing9\",\"{0}\",\"  \"]}";

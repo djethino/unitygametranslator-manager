@@ -64,6 +64,18 @@ public static class HolesQuestion
     private static readonly Regex FormatHole = new(@"^\{[0-9]+(?:[:,][^}]*)?\}%?$");
 
     /// <summary>
+    /// Whether the edge before index <paramref name="b"/> cuts inside a word: a letter, digit or mark of a script written with spaces on both sides (<see cref="WordGlue"/>: Unicode's line-break data
+    /// leaves out the scripts that break between letters). ⚠ The prototype's own rule (`Holes.Glued`), not <see cref="WordGlue"/> alone: the low line is a word constituent for UAX #29 and is NOT one here —
+    /// `Library_11b` has the number `11b` after an identifier's separator, and the prototype replaces it (measured: 8 keys of a game's file the Manager did not have).
+    /// </summary>
+    private static bool Glued(string t, int b)
+    {
+        if (b <= 0 || b >= t.Length) return false;
+        static bool Word(char c) => WordGlue.IsGlued(c) && Category(c) is "Lu" or "Ll" or "Lt" or "Lm" or "Lo" or "Nd" or "Mn" or "Mc";
+        return Word(t[b - 1]) && Word(t[b]);
+    }
+
+    /// <summary>
     /// Every occurrence of a piece replaced by 0 — with the pair of punctuation that encloses it when there is one (Ps and Pe:
     /// `[`…`]`, `{`…`}`, `(`…`)`): the AI copies `value1` for `[value1]`, and `[0]` is not the number the game shows.
     /// Only a piece standing as a word of its own: never the `B` of `BOX`. A script written without spaces breaks between its
@@ -78,7 +90,7 @@ public static class HolesQuestion
             int i = t.IndexOf(piece, at, StringComparison.Ordinal);
             if (i < 0) { sb.Append(t, at, t.Length - at); break; }
             int start = i, end = i + piece.Length;
-            if (!WordGlue.EdgeBefore(t, start) || !WordGlue.EdgeAfter(t, end))
+            if (Glued(t, start) || Glued(t, end))
             {
                 sb.Append(t, at, end - at);
                 at = end;

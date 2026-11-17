@@ -13,6 +13,21 @@ internal static class BareTermsChecks
         return new BareTerms(keys, wholeNames, terms, nameWords ?? new HashSet<string>(), spellings ?? new[] { "Overclock" }, answers, nameAnswers ?? new Dictionary<string, string>(), new NameRealign(keys, answers), TestSyntax.Star);
     }
 
+    /// <summary>A text is read only for the spellings it may hold (told by their first characters): every one it holds is still found, wherever it stands and whatever it touches.</summary>
+    public static void FoundWhereverItStands()
+    {
+        Program.Section("Bare terms: found wherever they stand, whatever they touch");
+
+        var keys = new[] { "Star Coins", "Keep the Star Coins", "(Star Coins)" };
+        var answers = keys.ToDictionary(k => k, k => k, StringComparer.Ordinal);
+        var bare = Make(keys, answers, new Dictionary<string, string> { ["overclock"] = "Surcadence", ["core"] = "noyau", ["starcore"] = "cœur" }, spellings: new[] { "Overclock", "Core", "X", "StarCore" });
+        Program.Check(bare.Of("Raise the Overclock").SequenceEqual(new[] { "Overclock" }) && bare.Of("你好 raise Overclock 吗").SequenceEqual(new[] { "Overclock" }) && bare.Of("the (Overclock)").SequenceEqual(new[] { "Overclock" })
+                      && bare.Of("level 3 and Overclock!").Count == 1 && bare.Of("你好，the Core。").SequenceEqual(new[] { "Core" }) && bare.Of("Pick Overclock and Core").SequenceEqual(new[] { "Overclock", "Core" })
+                      && bare.Of("the 3Overclock").Count == 1 && bare.Of("你好Overclock").Count == 0 && bare.Of("StarCore online").SequenceEqual(new[] { "StarCore" }),
+            "a term is found beside a sign or among characters of another script, in the order the spellings are read; glued to a digit it is found, glued to a letter it is no word of its own", string.Join(" ; ", new[] { "Raise the Overclock", "你好 raise Overclock 吗", "the (Overclock)", "level 3 and Overclock!", "你好，the Core。", "Pick Overclock and Core", "the 3Overclock", "你好Overclock" }.Select(t => t + " => " + string.Join("|", bare.Of(t)))));
+        Program.Check(bare.Of("Raise the Star Coins").Count == 0 && bare.Of("Nothing here").Count == 0, "a text that holds none of the spellings finds none", "");
+    }
+
     public static void Reading()
     {
         Program.Section("Bare terms: what a text writes without asterisks, and the line asked again with the glossary");

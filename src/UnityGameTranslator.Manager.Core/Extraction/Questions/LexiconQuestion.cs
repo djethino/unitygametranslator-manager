@@ -17,9 +17,14 @@ public static class LexiconQuestion
     private static string Clip(string s) => (s.Length > 140 ? s[..140] + "…" : s).Replace("\n", " ");
 
     /// <summary>The question for a split: the word, each translation with the lines that write it (the three shortest, then by their text), then the question itself.</summary>
-    public static string Of(string sourceLanguage, string targetLanguage, LexiconSplits.Split split, IReadOnlyList<(string Key, string Line)> lines)
+    /// <param name="keyWords">The words of each text, by its place in <paramref name="lines"/>, when the caller holds them already (they are the same for every split): else read each time.</param>
+    /// <param name="lineWords">The words of each translation, likewise.</param>
+    public static string Of(string sourceLanguage, string targetLanguage, LexiconSplits.Split split, IReadOnlyList<(string Key, string Line)> lines,
+                            Func<int, IReadOnlySet<string>>? keyWords = null, Func<int, IReadOnlySet<string>>? lineWords = null)
     {
-        List<(string Key, string Line)> Way(string t) => lines.Where(l => LexiconSplits.Words(l.Key).Contains(split.Word) && LexiconSplits.Words(l.Line).Contains(t))
+        keyWords ??= i => LexiconSplits.Words(lines[i].Key);
+        lineWords ??= i => LexiconSplits.Words(lines[i].Line);
+        List<(string Key, string Line)> Way(string t) => Enumerable.Range(0, lines.Count).Where(i => keyWords(i).Contains(split.Word) && lineWords(i).Contains(t)).Select(i => lines[i])
             .OrderBy(l => l.Key.Length).ThenBy(l => l.Key, StringComparer.Ordinal).Take(3).ToList();
 
         var q = new StringBuilder($"In this video game's {targetLanguage} translation, lines holding the {sourceLanguage} word «{split.Word}»:\n");

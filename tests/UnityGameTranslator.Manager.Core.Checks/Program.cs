@@ -169,6 +169,7 @@ internal static class Program
         Run("CapitalsChecks.Asking", CapitalsChecks.Asking);
         Run("CaseVariantsChecks.Asking", CaseVariantsChecks.Asking);
         Run("LexiconSplitsChecks.Finding", LexiconSplitsChecks.Finding);
+        Run("LexiconSplitsChecks.SameAsCountingEveryPair", LexiconSplitsChecks.SameAsCountingEveryPair);
         Run("LexiconQuestionChecks.Asking", LexiconQuestionChecks.Asking);
         Run("LexiconRepassChecks.Asking", LexiconRepassChecks.Asking);
         Run("MixedWordsChecks.Asking", MixedWordsChecks.Asking);
@@ -178,6 +179,7 @@ internal static class Program
         Run("WordSequenceChecks.SameAsTheRegularExpression", WordSequenceChecks.SameAsTheRegularExpression);
         Run("WordSequenceChecks.WordsAsLetters", WordSequenceChecks.WordsAsLetters);
         Run("WordSequenceChecks.TagNames", WordSequenceChecks.TagNames);
+        Run("WordSequenceChecks.SameAsEveryPlace", WordSequenceChecks.SameAsEveryPlace);
         Run("CodeNamesChecks.SameAsTheRegularExpressions", CodeNamesChecks.SameAsTheRegularExpressions);
         Run("CodeNamesChecks.TheRuleOfTheLanguage", CodeNamesChecks.TheRuleOfTheLanguage);
         Run("CodeNamesChecks.Identifiers", CodeNamesChecks.Identifiers);
@@ -237,6 +239,7 @@ internal static class Program
         Run("PassModelChecks.Calibrating", PassModelChecks.Calibrating);
         Run("GivenBackChecks.Asking", GivenBackChecks.Asking);
         Run("BareTermsChecks.Reading", BareTermsChecks.Reading);
+        Run("BareTermsChecks.FoundWhereverItStands", BareTermsChecks.FoundWhereverItStands);
         Run("BareTermsChecks.HeadOfAName", BareTermsChecks.HeadOfAName);
         Run("BareTermsChecks.Boundaries", BareTermsChecks.Boundaries);
         Run("BareTermsChecks.Asking", BareTermsChecks.Asking);

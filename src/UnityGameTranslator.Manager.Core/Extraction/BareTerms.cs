@@ -36,6 +36,20 @@ public sealed class BareTerms
     private readonly HashSet<string> _establishedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _establishedHeads = new(StringComparer.Ordinal);
     private readonly List<string> _spellings;
+    private readonly Dictionary<string, List<int>> _byStart = new(StringComparer.Ordinal);
+
+    /// <summary>The places (in the order the spellings are read: the longest first) of the spellings a text may hold.</summary>
+    private IEnumerable<int> Candidates(string text)
+    {
+        var places = new SortedSet<int>();
+        for (int at = 0; at < text.Length; at++)
+        {
+            if (at + 2 <= text.Length && _byStart.TryGetValue(text.Substring(at, 2), out var two)) places.UnionWith(two);
+            if (_byStart.TryGetValue(text.Substring(at, 1), out var one)) places.UnionWith(one);
+        }
+
+        return places;
+    }
 
     /// <param name="keys">The texts of the game.</param>
     /// <param name="wholeNames">The game's whole names (not terms of the glossary).</param>
@@ -83,6 +97,18 @@ public sealed class BareTerms
 
         _spellings = spellings.Where(s => terms.ContainsKey(Casing.Lower(s)!) && s.Any(Upper)).Concat(wholeNames).Distinct(StringComparer.Ordinal)
             .OrderByDescending(s => s.Length).ThenBy(s => s, StringComparer.Ordinal).ToList();
+
+        // a spelling can only be found in a text that holds its first characters: told by its first two (a name, by those of either case of its first word), so that a text is read only for the spellings it may hold
+        for (int i = 0; i < _spellings.Count; i++)
+        {
+            var starts = _wholeNameSet.Contains(_spellings[i]) ? realign.Of(_spellings[i]).FirstStarts : new[] { _spellings[i] };
+            foreach (var start in starts)
+            {
+                string prefix = start.Length >= 2 ? start.Substring(0, 2) : start;
+                if (!_byStart.TryGetValue(prefix, out var same)) _byStart[prefix] = same = new List<int>();
+                if (same.Count == 0 || same[^1] != i) same.Add(i);
+            }
+        }
     }
 
     private static bool Upper(char c) => UnicodeCategories.Of(c.ToString(), 0) is "Lu" or "Lt";
@@ -125,8 +151,9 @@ public sealed class BareTerms
         var found = new List<string>();
         if (!CapitalsSay(k)) return found;   // all in capitals: no capital marks a name there
         bool isName = GameGlossary.IsNameText(k);
-        foreach (string s in _spellings)
+        foreach (int spelling in Candidates(k))
         {
+            string s = _spellings[spelling];
             // a word of names is read in names only, where it stands in them: last
             bool nameWord = _nameWords.Contains(Casing.Lower(s)!);
             if (nameWord && (!isName || !k.EndsWith(" " + s, StringComparison.Ordinal))) continue;
@@ -142,6 +169,8 @@ public sealed class BareTerms
                 }
             }
 
+            // a word that is nowhere in the text as written is nowhere in what is left of it (slots and tags blanked, nothing added): not looked for place by place
+            if (_wholeNameSet.Contains(s) ? !_realign.Of(s).CouldMatch(k) : !k.Contains(s, StringComparison.Ordinal)) continue;
             string now = new string(rest);
             bool inner = s.Skip(1).Any(Upper);
             // a whole name in any form its words take (`Star Coins`), as it is counted; a term as it is spelled

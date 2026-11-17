@@ -81,16 +81,58 @@ public sealed class WordSequence
         return i - at;
     }
 
+    /// <summary>The starts the first word may have: a match begins with one of them, whatever else it holds. Empty for a sequence with no word.</summary>
+    public IReadOnlyList<string> FirstStarts => _parts.Count == 0 ? Array.Empty<string>() : _parts[0].Starts;
+
+    /// <summary>
+    /// Whether every word of the sequence has, somewhere in the text, one of the starts it may have: what a match needs at the very least. A text that fails it holds no match and is not read
+    /// place by place. Plain text comparison, nothing of a script: a word is found where its characters are, whatever they are.
+    /// </summary>
+    public bool CouldMatch(string text)
+    {
+        foreach (var part in _parts)
+        {
+            bool found = false;
+            foreach (var start in part.Starts)
+                if (text.Contains(start, StringComparison.Ordinal)) { found = true; break; }
+            if (!found) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The places where the first word may start, in order, each once: a match can only begin on one of them.</summary>
+    private List<int> Candidates(string text)
+    {
+        if (_parts.Count == 0) return Enumerable.Range(0, text.Length).ToList();   // no word: a match of nothing at every place, as ever
+        var places = new SortedSet<int>();
+        foreach (var start in _parts[0].Starts)
+        {
+            for (int from = 0; from < text.Length; )
+            {
+                int at = text.IndexOf(start, from, StringComparison.Ordinal);
+                if (at < 0 || at >= text.Length) break;
+                places.Add(at);
+                from = at + 1;
+            }
+        }
+
+        return places.ToList();
+    }
+
     /// <summary>Every match, the leftmost first, none overlapping the one before.</summary>
     public List<(int At, int Length)> Matches(string text)
     {
         var found = new List<(int At, int Length)>();
-        for (int at = 0; at < text.Length; at++)
+        if (!CouldMatch(text)) return found;
+        int next = 0;
+        foreach (int at in Candidates(text))
         {
+            if (at < next) continue;
             int n = MatchAt(text, at);
             if (n < 0) continue;
             found.Add((at, n));
-            at += Math.Max(n, 1) - 1;
+            next = at + Math.Max(n, 1);
         }
 
         return found;
@@ -98,7 +140,8 @@ public sealed class WordSequence
 
     public bool IsMatch(string text)
     {
-        for (int at = 0; at < text.Length; at++)
+        if (!CouldMatch(text)) return false;
+        foreach (int at in Candidates(text))
             if (MatchAt(text, at) >= 0) return true;
         return false;
     }

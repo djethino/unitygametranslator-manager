@@ -163,6 +163,10 @@ public static class ColdChain
         var guard = input.Guard;
         guard?.Check("the start");
         var steps = new List<string>();
+        // where the time went, stage by stage: a stage is named when it ENDS
+        var stages = new List<string>();
+        var stageWatch = System.Diagnostics.Stopwatch.StartNew();
+        void Took(string stage) { stages.Add($"{stage} {stageWatch.Elapsed.TotalSeconds:F1} s"); stageWatch.Restart(); }
         var record = input.Record;
         // ⚠ Answers from a record by default; given, they come from where the caller says (the one door a pass asks through) and only the families are read from files.
         var answered = input.Answers ?? ColdChainAnswers.Recorded(record);
@@ -186,6 +190,7 @@ public static class ColdChain
             if (input.StopAfter == id && id != PassPhases.All[^1].Id) throw new PhaseReachedStop(id, steps.ToList());
         }
 
+        Took("reading the game");
         guard?.Check("the families");
         PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
@@ -215,12 +220,14 @@ public static class ColdChain
 
         Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage, families),
             kept.Unanswered.Count + kept.Selection.Missing.Count);
+        Took("families and routing");
         guard?.Check("the shown form");
         input.Progress?.Begin("formatting", "unit", kept.Kept.Count);
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
         Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units, shaped), shaped.Missing.Count);
+        Took("formatting");
         guard?.Check("the game's code");
         var facts = (CodeReaders.For(input.GameFolder, data) ?? throw new InvalidOperationException("no reader reads this game's code: the pass is refused before it starts")).Facts().Facts;
         var tokens = GameTokens.Find(facts, shaped.Units);
@@ -234,10 +241,12 @@ public static class ColdChain
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
         Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units), holes.Missing.Count);
+        Took("the code, tokens, variables and holes");
         guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
         steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
 
+        Took("the keys and the recipes");
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
         InducedTemplates? induced = null;
         int translationMissing = 0;
@@ -295,10 +304,14 @@ public static class ColdChain
                 if (!answers.ContainsKey(key) && answered.Translation(key) is { } translation) answers[key] = translation;
             glossary = answered.GlossaryKept is { } keptGlossary ? GameGlossary.Of(extracted.Keys, keptGlossary, syntax) : GameGlossary.Of(extracted.Keys, answered.Glossary, syntax);
         }
+        Took("the translation and the templates");
         steps.Add($"glossary: {(delimiter is null ? "No term is written between signs in this game." : $"Terms are written between {delimiter.Syntax.Pair} in this game: {glossary.Terms.Count(t => t.Kind == TermKind.BetweenDelimiters)} found.")} {glossary.Terms.Count} terms; {glossary.NotKept.Count} the glossary holds no word for, {glossary.NotWritten.Count} of its words not written by this extraction");
 
+        Took("the glossary");
         var header = new ColdFileHeader(input.GameName, input.SteamId, input.SourceLanguage, input.TargetLanguage, input.Uuid);
         var file = ColdFile.Assemble(header, extracted.Keys, answers, glossary.Terms, extracted.Recipes.Templates, tokens.Tokens, variables.Declared, induced);
+        Took("the file");
+        steps.Add("timing: " + string.Join("; ", stages));
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
         // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
         string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);

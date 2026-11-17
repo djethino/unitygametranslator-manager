@@ -80,7 +80,29 @@ public static class LexiconRepass
         var lexLines = keys.Where(k => !isDerived(k) && lines.TryGetValue(k, out var l) && l != k).Select(k => (Key: k, Line: lines[k])).ToList();
         // the words of the whole names each line cites (any case): the names' business, never counted as the word's use
         var nameWords = wholeNames.Select(n => (Name: n, Words: LexiconSplits.Words(n))).Where(n => n.Words.Count > 0).ToList();
-        var ignoredOf = lexLines.Select(l => (IReadOnlySet<string>)nameWords.Where(n => Names.IndexOf(l.Key, n.Name) >= 0).SelectMany(n => n.Words).ToHashSet(StringComparer.Ordinal)).ToList();
+        // each text and each name folded to capitals ONCE (Names.IndexOf folds both on every call)
+        var foldedNames = nameWords.Select(n => (Folded: Names.Fold(n.Name), n.Words)).ToList();
+        // a name can only be in a text that holds the first two characters of the name: the names are told by those two characters, and a text is looked in only for the names whose two characters it holds
+        var byStart = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (int ni = 0; ni < foldedNames.Count; ni++)
+        {
+            string start = foldedNames[ni].Folded.Length >= 2 ? foldedNames[ni].Folded.Substring(0, 2) : foldedNames[ni].Folded;
+            if (!byStart.TryGetValue(start, out var same)) byStart[start] = same = new List<int>();
+            same.Add(ni);
+        }
+
+        var ignoredOf = lexLines.Select(l =>
+        {
+            string folded = Names.Fold(l.Key);
+            var candidates = new SortedSet<int>();
+            for (int at = 0; at < folded.Length; at++)
+            {
+                if (at + 2 <= folded.Length && byStart.TryGetValue(folded.Substring(at, 2), out var two)) candidates.UnionWith(two);
+                if (byStart.TryGetValue(folded.Substring(at, 1), out var one)) candidates.UnionWith(one);   // a name of one character (never a name of the game, but never ruled out)
+            }
+
+            return (IReadOnlySet<string>)candidates.Where(ni => folded.IndexOf(foldedNames[ni].Folded, StringComparison.Ordinal) >= 0).SelectMany(ni => foldedNames[ni].Words).ToHashSet(StringComparer.Ordinal);
+        }).ToList();
         var splits = LexiconSplits.Of(lexLines, i => ignoredOf[i]);
 
         // THE FORMS OF ONE SOURCE WORD (`room`, `rooms`) splitting between the forms of the same two words are one decision: decided apart, `sigil` kept « sigile » and `sigils` « sceaux ».
@@ -93,11 +115,15 @@ public static class LexiconRepass
             if (family is null) families.Add(new List<LexiconSplits.Split> { s }); else family.Add(s);
         }
 
+        var keyWordsOf = new HashSet<string>?[lexLines.Count];
+        // the words of each text and each translation as the question reads them, once (the lines kept below are written into `lines`, never into this list)
+        var rawKeyWords = new HashSet<string>?[lexLines.Count];
+        var lineWords = new HashSet<string>?[lexLines.Count];
         int one = 0, unanswered = 0, asked = 0, kept = 0;
         foreach (var family in families)
         {
             var head = family[0];
-            if (oneThing(LexiconQuestion.Of(sourceLanguage, targetLanguage, head, lexLines)) is not { } yes) { unanswered++; continue; }
+            if (oneThing(LexiconQuestion.Of(sourceLanguage, targetLanguage, head, lexLines, i => rawKeyWords[i] ??= LexiconSplits.Words(lexLines[i].Key), i => lineWords[i] ??= LexiconSplits.Words(lexLines[i].Line))) is not { } yes) { unanswered++; continue; }
             if (!yes) continue;
             one++;
             int ForHeadT1(LexiconSplits.Split s) => LexiconSplits.SameWord(s.T1, head.T1) ? s.C1 : s.C2;
@@ -112,9 +138,9 @@ public static class LexiconRepass
                 {
                     string key = lexLines[li].Key;
                     if (!lines.TryGetValue(key, out var was)) continue;
-                    var keyWords = LexiconSplits.Words(key);
-                    keyWords.ExceptWith(ignoredOf[li]);
-                    if (!keyWords.Contains(s.Word)) continue;
+                    // a text's words (its names' own aside) are read once, not once per form of each word
+                    if (keyWordsOf[li] is null) { keyWordsOf[li] = LexiconSplits.Words(key); keyWordsOf[li]!.ExceptWith(ignoredOf[li]); }
+                    if (!keyWordsOf[li]!.Contains(s.Word)) continue;
                     var wasWords = LexiconSplits.Words(was);
                     if (!wasWords.Contains(s.T2) || wasWords.Contains(s.T1)) continue;
                     asked++;

@@ -59,6 +59,11 @@ internal static class LexiconRepassChecks
         var named = LexiconRepass.Run(keys, _ => false, new[] { "Keep gems" }, new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
         Program.Check(named.OneThing == 0 && named.Asked == 0 && named.Splits < counts.Splits, "the words of a whole name that every line cites are not counted, so the word never splits", named.ToString() + " / " + counts);
 
+        // a name is cited whatever its case, and glued to what stands beside it (a name found by its first two characters, never ruled out by the shape of its neighbours)
+        var cased = LexiconRepass.Run(keys, _ => false, new[] { "kEEP GEMS" }, new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
+        var glued = LexiconRepass.Run(keys.Select(k => "(" + k + ")").ToList(), _ => false, new[] { "Keep gems" }, lines.ToDictionary(p => "(" + p.Key + ")", p => p.Value), "English", "French", Thing, Ask);
+        Program.Check(cased.Splits == named.Splits && glued.Splits == named.Splits, "a name is ignored in a line whatever its case, and when the line holds it between signs", $"{cased.Splits} / {glued.Splits} / {named.Splits}");
+
         // a text that follows another's translation is never asked
         var follows = LexiconRepass.Run(keys, k => k.EndsWith("1", StringComparison.Ordinal) || k.EndsWith("2", StringComparison.Ordinal) || k.EndsWith("3", StringComparison.Ordinal), Array.Empty<string>(), new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
         Program.Check(follows.Asked < 5, "a text that follows another's is left out of the count and of the questions", follows.ToString());

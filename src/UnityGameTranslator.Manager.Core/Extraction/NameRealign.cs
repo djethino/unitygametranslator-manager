@@ -59,7 +59,17 @@ public sealed class NameRealign
     public bool Cites(string text, string name) => Of(name).IsMatch(text);
 
     /// <summary>The texts citing a name that are no name themselves, and that the main pass answered.</summary>
-    public List<string> Citing(string name) => _keys.Where(k => k != name && !GameGlossary.IsNameText(k) && _answers.ContainsKey(k) && Cites(k, name)).ToList();
+    public List<string> Citing(string name)
+    {
+        if (_citing.TryGetValue(name, out var held)) return held;
+        // the texts that may cite anything (no name, answered) are told once; a name's citing texts are read once
+        _citable ??= _keys.Where(k => !GameGlossary.IsNameText(k) && _answers.ContainsKey(k)).ToList();
+        var sequence = Of(name);
+        return _citing[name] = _citable.Where(k => k != name && sequence.CouldMatch(k) && sequence.IsMatch(k)).ToList();
+    }
+
+    private List<string>? _citable;
+    private readonly Dictionary<string, List<string>> _citing = new(StringComparer.Ordinal);
 
     /// <summary>How many of the citing texts' translations hold a word (<see cref="TextHolds.Holds"/>).</summary>
     public int Holding(IReadOnlyList<string> citing, string word) => citing.Count(k => TextHolds.Holds(_answers[k], word));

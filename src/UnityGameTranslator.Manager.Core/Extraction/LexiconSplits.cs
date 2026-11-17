@@ -61,6 +61,9 @@ public static class LexiconSplits
                     var (t1, c1) = (candidates[a].Key, candidates[a].Value);
                     var (t2, c2) = (candidates[b].Key, candidates[b].Value);
                     if (SameWord(t1, t2)) continue;
+                    // the two ways out the number of lines both words are written in cannot change, told without counting them: the pair covers too few lines even if they were never together,
+                    // or it cannot beat the best already found (it takes the place only when it covers MORE lines)
+                    if ((c1 + c2) * 10 < idx.Count * 6 || (best is not null && c1 + c2 <= best.C1 + best.C2)) continue;
                     int both = idx.Count(i => tgt[i].Contains(t1) && tgt[i].Contains(t2));
                     if (both * 10 > Math.Min(c1, c2) || (c1 + c2 - both) * 10 < idx.Count * 6) continue;
                     if (best is null || c1 + c2 > best.C1 + best.C2) best = new Split(w, t1, c1, t2, c2, idx.Count);

@@ -118,4 +118,55 @@ internal static class WordSequenceChecks
         Program.Check(differences == 0, "8000 random texts, the name of a tag and whether a text holds one: no difference", differences == 0 ? "" : first);
         Program.Check(TextChars.TagNameOf("<a\u0903b>") == "a\u0903b", "a spacing mark is part of a name (the regular expression's class stopped at it)", "");
     }
+
+    /// <summary>The places a match is looked for are the places the first word is written: what was found by trying every place is found, in any script, glued to a sign, a digit or another word.</summary>
+    public static void SameAsEveryPlace()
+    {
+        Program.Section("Word sequences: looked for where the first word is written, the same matches as at every place");
+
+        static List<(int At, int Length)> Slow(WordSequence sequence, string text)
+        {
+            var found = new List<(int At, int Length)>();
+            for (int at = 0; at < text.Length; at++)
+            {
+                int n = sequence.MatchAt(text, at);
+                if (n < 0) continue;
+                found.Add((at, n));
+                at += Math.Max(n, 1) - 1;
+            }
+
+            return found;
+        }
+
+        var sequences = new[]
+        {
+            new WordSequence(new[] { new WordSequence.Part(new[] { "中文" }, 0) }, anySpace: false, guarded: false),
+            new WordSequence(new[] { new WordSequence.Part(new[] { "中文" }, 0) }, anySpace: false, guarded: true),
+            new WordSequence(new[] { new WordSequence.Part(new[] { "aa" }, 0) }, anySpace: false, guarded: false),
+            new WordSequence(new[] { new WordSequence.Part(new[] { "key", "Key" }, 1), new WordSequence.Part(new[] { "ab" }, -1) }, anySpace: true, guarded: true),
+            new WordSequence(new[] { new WordSequence.Part(new[] { "Star" }, 2), new WordSequence.Part(new[] { "Coin" }, 2) }, anySpace: false, guarded: true, TestSyntax.Star),
+            new WordSequence(new[] { new WordSequence.Part(new[] { "" }, 0) }, anySpace: false, guarded: false),
+            new WordSequence(Array.Empty<WordSequence.Part>(), anySpace: false, guarded: false),
+        };
+        // text glued to a sign, a digit, a letter of another script, written with no space at all, at the very start and end, overlapping
+        var pieces = new[] { "中文", "你好", "(", ")", "3", "aa", "a", "b", " ", "  ", "Key", "key", "ab", "abab", "Star", "Coins", " Coin", "*", "\n", "é", "𝒜", "ن", "ل" };
+        var r = new Random(7);
+        int differences = 0;
+        string first = "";
+        for (int n = 0; n < 6000; n++)
+        {
+            string text = string.Concat(Enumerable.Range(0, r.Next(0, 9)).Select(_ => pieces[r.Next(pieces.Length)]));
+            foreach (var sequence in sequences)
+            {
+                var fast = sequence.Matches(text);
+                if (!fast.SequenceEqual(Slow(sequence, text)) || sequence.IsMatch(text) != (Slow(sequence, text).Count > 0)) { differences++; if (first == "") first = $"«{text}»"; }
+            }
+        }
+
+        Program.Check(differences == 0, "6000 random texts of signs, digits, letters of other scripts and unspaced runs, seven sequences: no difference to a search at every place", differences == 0 ? "" : first);
+        var unspaced = sequences[0];
+        Program.Check(unspaced.IsMatch("你好中文吗") && unspaced.Matches("中文中文").Count == 2 && sequences[1].IsMatch("(中文)") && !sequences[1].IsMatch("好中文") && sequences[0].IsMatch("3中文4"),
+            "a word written with no space, glued to a sign or a digit, is found where it stands", "");
+        Program.Check(!sequences[3].CouldMatch("only key here") && sequences[3].CouldMatch("Key ab") && !sequences[4].CouldMatch("Star only"), "a text that lacks one of the words is no match: told before it is read place by place", "");
+    }
 }

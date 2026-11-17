@@ -26,7 +26,6 @@ public static class SmartPassPlan
         "Names, capital letters and the same text in other cases are checked only when the game's own language is written with capital letters.",
         "Words that the game translates two ways are looked for only in languages written with spaces between words.",
         "A word with a long ending or a prefix glued to it (Finnish, Turkish, Arabic) is not found in a translation, so the checks that rely on finding it do not see it.",
-        "Names a game builds from its lists have no line.",
         "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
     };
 

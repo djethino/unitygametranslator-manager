@@ -276,7 +276,13 @@ public sealed class PassModel
                            ?? throw new QuestionNotRecorded(question, "the model gave no answer");
                 }
 
-                return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
+                // a line every attempt left without a usable translation is counted by the chain: which line, and how its attempts ended, is said here — the count alone names nothing
+                try { return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax); }
+                catch (QuestionNotRecorded left)
+                {
+                    PassJournal.LineLeft(step, choice.Model, choice.Effort, left);
+                    throw;
+                }
             }
 
             var reply = _probe.AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), question, spec.Schema!, FieldOf(step, choice), _stop, server.Key, Heard)

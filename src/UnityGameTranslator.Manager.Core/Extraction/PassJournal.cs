@@ -42,6 +42,17 @@ public static class PassJournal
         Journal.Event("SmartPass.ReplyNotRead", $"step={step} action=\"{kind}\" model={model} level={effort} | {why} | reply=\"{reply.Replace("\r", "\\r").Replace("\n", "\\n")}\"");
     }
 
+    /// <summary>
+    /// A line of the translation that every attempt left without a usable answer (refused by the socle's checks, or never answered): the line and its note whole, and how its attempts
+    /// ended. The chain only counts it; this is the one place a person can see WHICH line it was.
+    /// </summary>
+    public static void LineLeft(string step, string model, string? effort, QuestionNotRecorded why)
+    {
+        string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;
+        string how = why.Message.Split('\n')[0];
+        Journal.Event("SmartPass.LineLeft", $"step={step} action=\"{kind}\" model={model} level={effort ?? "recommended"} | {how} | question=\"{why.Asked.Replace("\r", "\\r").Replace("\n", "\\n")}\"");
+    }
+
     /// <summary>A pass ended for a reason that is not a question: a game started, the memory, the person's stop, a phase left unanswered, a step not ready.</summary>
     public static void Ended(string how, string fact) => Journal.Event(Topic, $"{how} | {fact}");
 

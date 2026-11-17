@@ -117,6 +117,34 @@ internal static class InductionProof
             Console.WriteLine($"        {identicalLines} of our {myReport.Distinct().Count()} distinct report lines are in the prototype's report");
         }
 
+        // ---- the notes of the entries: what the prototype asked each entry with, against what ours says of it
+        string literalPath = Path.Combine(recordFolder, "literal-lists.json");
+        var literal = File.Exists(literalPath) ? JsonConvert.DeserializeObject<List<LiteralList>>(File.ReadAllText(literalPath))! : new List<LiteralList>();
+        var entryNotes = ListEntryNotes.Of(named.Templates, literal);
+        int noteSame = 0, noteDifferent = 0, noteOnlyOurs = 0, noteOnlyOursAsked = 0, noteOnlyTheirs = 0;
+        var byLine = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var k in answers.Keys)
+        {
+            int at = k.IndexOf((char)1);
+            if (at < 0) continue;
+            string note = k.Substring(at + 1);
+            if (note.StartsWith("This text is one entry of a list", StringComparison.Ordinal) || note.StartsWith("This text is entry ", StringComparison.Ordinal))
+            {
+                if (!byLine.TryGetValue(k.Substring(0, at), out var held)) byLine[k.Substring(0, at)] = held = new List<string>();
+                held.Add(note);
+            }
+        }
+        var firstNotes = new List<string>();
+        foreach (var (entry, note) in entryNotes)
+        {
+            if (!byLine.TryGetValue(entry, out var recorded)) { noteOnlyOurs++; if (lineOf.ContainsKey(entry)) noteOnlyOursAsked++; continue; }
+            if (recorded.Any(r => r == note || r.StartsWith(note + "\n", StringComparison.Ordinal))) noteSame++;
+            else { noteDifferent++; if (firstNotes.Count < 3) firstNotes.Add($"{entry}\n          ours   {Clip(note)}\n          theirs {Clip(recorded[0])}"); }
+        }
+        foreach (var line in byLine.Keys) if (!entryNotes.ContainsKey(line)) noteOnlyTheirs++;
+        Console.WriteLine($"NOTES   entries told by ours {entryNotes.Count}, by the prototype's answers {byLine.Count}: identical {noteSame}, different {noteDifferent}, only ours {noteOnlyOurs} (of which lines of the file: {noteOnlyOursAsked}), only the prototype's {noteOnlyTheirs}");
+        foreach (var d in firstNotes) Console.WriteLine("        " + d);
+
         // ---- the file's shape
         var fileLines = TemplateFileForm.Of(named.Templates, induced, k => lineOf.TryGetValue(k, out var v) ? v : null);
         Console.WriteLine($"FORM    entries with fields {fileLines.Entries.Count} (forms {fileLines.Entries.Count(e => e.Value.Forms is { Count: > 0 })}, use {fileLines.Entries.Count(e => e.Value.Use is { Count: > 0 })}, class {fileLines.Entries.Count(e => e.Value.Class is { Count: > 0 })}), template lines {fileLines.Templates.Count}, lists {fileLines.Lists.Count}, notes {fileLines.Notes.Count}");

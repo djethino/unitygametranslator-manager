@@ -107,8 +107,9 @@ public static class MainPass
         // THE GAME'S NAMES (a text of two words or more, its last word in a capital, that the glossary does not hold as a term): whole, with the answers the main pass gave
         var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(Casing.Lower(k)!)).ToList();
 
-        // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what the main pass answered, before any repass
+        // A NAME THAT IS THE ODD ONE of the lines citing it: asked again with how they write it, kept when more of them hold the new answer. Measured on what an EARLIER pass answered when there is one (the prototype's second launch), else on what this main pass answered, before any repass
         var mainAnswers = new Dictionary<string, string>(lines, StringComparer.Ordinal);
+        foreach (var key in keys) if (lines.ContainsKey(key) && earlier(key) is { } before) mainAnswers[key] = before;
         var realign = new NameRealign(keys, mainAnswers, syntax);
         // A SENTENCE GIVEN BACK AS IT IS (declined): asked once more, saying it is a line the player reads. A name or a title declined again is kept as it is. A sentence is told by its spaces between
         // letters, no language involved; never the game's own name, however the file capitalises it (asked again, « Back To The Dawn » came back « Retour à l'aube »). A text asked with a note is not

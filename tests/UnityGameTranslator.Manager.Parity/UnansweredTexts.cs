@@ -45,7 +45,7 @@ internal static class WhereTexts
             foreach (var raw in u.Texts.Distinct(StringComparer.Ordinal))
             {
                 string t = UnityGameTranslator.Common.KeyChars.Trim(raw)!;
-                if (wanted.Contains(t)) { if (!places.TryGetValue(t, out var l)) places[t] = l = new List<string>(); l.Add(GameUnits.Location(u) + " (" + u.Texts.Count + " texts)"); }
+                if (wanted.Contains(t)) { if (!places.TryGetValue(t, out var l)) places[t] = l = new List<string>(); l.Add(u.Id + " @@ " + GameUnits.Location(u) + " (" + u.Texts.Count + " texts)"); }
             }
         File.WriteAllLines(outFile, wanted.Select(t => t.Replace("\n", "\n") + "\t" + (places.TryGetValue(t, out var l) ? string.Join(" || ", l) : "NOT IN ANY UNIT")));
         Console.WriteLine($"WHERE {wanted.Count} texts, {places.Count} found in a unit");

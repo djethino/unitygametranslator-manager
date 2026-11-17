@@ -1210,6 +1210,7 @@ internal static class Program
             Console.WriteLine($"RECORD  {source} -> {target}");
             var result = ColdChain.Run(new ColdChainInput(game, record, name, Opt("--steam-id", null!), source, target, uuid, Guard: guard, Answers: answers, Phases: args.Contains("--profile") ? new TimingSink(sw) : null));
             File.WriteAllText(outFile, result.File.Json);
+            File.WriteAllText(outFile + ".units.json", Newtonsoft.Json.JsonConvert.SerializeObject(result.Extracted.Units.ToDictionary(p => p.Key, p => p.Value)));
             foreach (var l in result.Steps) Console.WriteLine("CHAIN   " + l);
             Console.WriteLine($"FILE    {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out");
             foreach (var sk in result.File.Skipped) Console.WriteLine("LEFTOUT " + sk.Key.Replace("\n", "\\n") + " | " + sk.Why);

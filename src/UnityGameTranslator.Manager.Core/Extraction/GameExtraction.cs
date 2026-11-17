@@ -127,7 +127,7 @@ public static class GameExtraction
         var recipes = new GameRecipes(facts, serialized, all, shownKeys.Contains, keptRaw.Contains).Run();
         // one name, one list in the file: a template that reads a name another field already holds takes its field's full name
         var named = TemplateNames.Apart(recipes.Templates);
-        recipes = recipes with { Templates = named.Templates };
+        recipes = recipes with { Templates = named.Templates, Renamed = named.RenamedAt };
         notes.AddRange(named.Said);
         foreach (var t in recipes.Made)
             if (shownKeys.Add(keys.Key(t))) added++;

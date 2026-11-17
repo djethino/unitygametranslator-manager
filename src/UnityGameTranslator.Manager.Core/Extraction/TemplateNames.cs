@@ -9,8 +9,12 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 public static class TemplateNames
 {
     /// <param name="Templates">The templates in their own order, a renamed one a copy; the ones given are never changed.</param>
-    /// <param name="Said">One line for each rename: what was renamed, to what, in which template.</param>
-    public sealed record Named(IReadOnlyList<RecipeTemplate> Templates, IReadOnlyList<string> Said);
+    /// <param name="RenamedAt">One line for each rename: the template (its place in the list given) and what was renamed, to what.</param>
+    public sealed record Named(IReadOnlyList<RecipeTemplate> Templates, IReadOnlyList<(int Template, string Said)> RenamedAt)
+    {
+        /// <summary>One line for each rename: what was renamed, to what, in which template.</summary>
+        public IReadOnlyList<string> Said => RenamedAt.Select(r => r.Said).ToList();
+    }
 
     public static Named Apart(IReadOnlyList<RecipeTemplate> templates)
     {
@@ -20,7 +24,7 @@ public static class TemplateNames
             Key = t.Key, Method = t.Method, Lists = new Dictionary<string, TemplateList>(t.Lists, StringComparer.Ordinal), OpenType = t.OpenType,
             OpenFrom = t.OpenFrom is null ? null : new List<string>(t.OpenFrom), Line = t.Line, Fields = new List<string>(t.Fields),
         }).ToList();
-        var said = new List<string>();
+        var said = new List<(int, string)>();
         var claimed = new Dictionary<string, string>(StringComparer.Ordinal);   // a name: the field that holds it
 
         // the templates over lists first, those with an open slot after them (the order the names are given in)
@@ -37,7 +41,7 @@ public static class TemplateNames
                 t.Key = t.Key.Replace($"[!L*{clash}]", $"[!L*{full}]", StringComparison.Ordinal).Replace($"[!L*{clash}*]", $"[!L*{full}*]", StringComparison.Ordinal);
                 foreach (var other in result.Where(o => o.OpenFrom is not null))
                     other.OpenFrom = other.OpenFrom!.Select(k => k == before ? t.Key : k).ToList();
-                said.Add($"RENAMED {clash} → {full} in {t.Key}: the name is another field's list");
+                said.Add((ti, $"RENAMED {clash} → {full} in {t.Key}: the name is another field's list"));
             }
 
             foreach (var (name, list) in t.Lists) claimed.TryAdd(name, list.Field);

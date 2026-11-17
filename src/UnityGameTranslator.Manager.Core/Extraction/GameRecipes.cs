@@ -51,7 +51,8 @@ public sealed class LiteralList
 /// <param name="Templates">The templates over named lists (`templates.json`).</param>
 /// <param name="LiteralLists">The lists the code builds from literals that have a parallel list (`literal-lists.json`).</param>
 /// <param name="Summary">One line: how many lists, columns, templates and entries.</param>
-public sealed record RecipeReading(IReadOnlyList<string> Lines, IReadOnlyList<string> Made, IReadOnlyList<RecipeTemplate> Templates, IReadOnlyList<LiteralList> LiteralLists, string Summary);
+public sealed record RecipeReading(IReadOnlyList<string> Lines, IReadOnlyList<string> Made, IReadOnlyList<RecipeTemplate> Templates, IReadOnlyList<LiteralList> LiteralLists, string Summary,
+                            IReadOnlyList<(int Template, string Said)>? Renamed = null);
 
 /// <summary>
 /// THE RECIPES — the names a game GLUES from pieces of its lists (`外门弟子` + `锦袍` → `外门弟子锦袍`), read in its code before

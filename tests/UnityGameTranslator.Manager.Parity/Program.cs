@@ -24,6 +24,8 @@ internal static class Program
         // --witness-proof <our file> <the prototype's file>: what ours holds against the prototype's, line by line (files only, no game read)
         if (args.Length > 0 && args[0] == "--witness-proof") return WitnessProof(args[1], args[2]);
         if (args.Length > 0 && args[0] == "--replay-pass") return ReplayPass(args);
+        // --induction-proof <record folder> <out folder> [cold file name]: the templates' induction run on the prototype's own inputs, against what it made
+        if (args.Length > 0 && args[0] == "--induction-proof") return InductionProof.Run(args[1], args[2], args.Length > 3 ? args[3] : null);
         // --not-read <game folder>: what the reading of a game says it could not read, one per line
         if (args.Length > 0 && args[0] == "--not-read") { var inv = GameInventory.Read(args[1], PlanData(args[1]), GameInventory.MemoryLeft()); foreach (var n in inv.NotRead) Console.WriteLine("NOTREAD " + n); Console.WriteLine($"SOURCES {inv.Sources.Count}, NOT READ {inv.NotRead.Count}"); return 0; }
         // --grep-text <game folder> <needle>: the texts of the game's units that hold the needle (what a rule saw), one per line

@@ -146,7 +146,9 @@ public static class SmartPassRunner
         try
         {
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
-                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress, Mine: request.Mine);
+                                           Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress, Mine: request.Mine,
+                                           EarlierFamilies: KeptFamilies.Read(request.Folder, model.ModelOf("hypotheses"), request.Source),
+                                           FamiliesFound: families => KeptFamilies.Write(request.Folder, model.ModelOf("hypotheses"), request.Source, families));
             var result = ColdChain.Run(input);
             Directory.CreateDirectory(request.Folder);
             SmartGameState.WriteReading(request.Folder, result.Steps, DateTimeOffset.Now);

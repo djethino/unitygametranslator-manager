@@ -106,6 +106,8 @@ internal static class FamiliesChecks
             "a code assembly whose question nobody could answer is named, and counted as holding no text rather than invented", string.Join(" | ", nobodyCode.Notes));
     }
 
+    private static string Whole(RecordedFamily f) => string.Join("|", f.Name, f.Holds, f.How, f.Where, f.WhatTells, f.Confirm, f.MergedFrom, string.Join(",", f.Members), f.Parts is null ? "" : string.Join(";", f.Parts.Select(Whole)));
+
     public static void Reusing()
     {
         Program.Section("Families: those of an earlier pass are kept, only the containers they do not know are asked");
@@ -134,5 +136,24 @@ internal static class FamiliesChecks
         var again = new Said<string>(Answer);
         Families.Of(units, "English", 300, null, again, merge, new Said<bool>(q => true));
         Program.Check(again.Asked.Count == 3, "without the earlier families every container is asked again", again.Asked.Count.ToString());
+
+        // on real files: pass 1 over two containers writes its families into the game's folder, pass 2 reads them and asks the third container alone
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-check-kept-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            KeptFamilies.Write(folder, "model-a/none", "English", first.Families);
+            var back = KeptFamilies.Read(folder, "model-a/none", "English");
+            Program.Check(back is not null && back.Select(Whole).SequenceEqual(first.Families.Select(Whole)), "the families a pass kept are read back whole", back is null ? "(none)" : string.Join(" | ", back.Select(f => f.Name)));
+            var secondPass = new Said<string>(q => "{\"families\":[" + Family("Rings", new[] { "C1" }, "yes", how: "a json") + "]}");
+            var secondCode = new Said<bool>(q => true);
+            Families.Of(units, "English", 300, null, secondPass, merge, secondCode, earlier: back);
+            Program.Check(secondPass.Asked.Count == 1 && secondPass.Asked[0].Contains("c.json", StringComparison.Ordinal) && secondCode.Asked.Count == 0,
+                "a second pass over a game that gained a container asks ONE window, read from the kept files", $"{secondPass.Asked.Count} windows, {secondCode.Asked.Count} code questions");
+            Program.Check(KeptFamilies.Read(folder, "model-b/none", "English") is null && KeptFamilies.Read(folder, "model-a/none", "French") is null,
+                "families found for another model, or for another language, are not taken up", "");
+            SmartGameState.DeleteAnswers(folder);
+            Program.Check(KeptFamilies.Read(folder, "model-a/none", "English") is null && !File.Exists(KeptFamilies.PathIn(folder)), "Reset of the game's answers deletes the kept families: the next pass asks every container", "");
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 }

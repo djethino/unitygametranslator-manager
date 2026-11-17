@@ -53,7 +53,7 @@ public sealed class PrototypeRecord
 /// <param name="StopAfter">The phase to stop at the end of (<see cref="PhaseReachedStop"/>): how one phase is run alone. The phases before it are replayed from the answers kept, and ask what they lack.</param>
 /// <param name="Mine">The lines of the translation a person already made, in their file's order: those they stand behind (`H` with words, `V`, `S`) are the translations the pass is given, by text: the pass is NEVER asked them again and takes them as the answer, so what follows from a text (its derived forms, the names that cite it) follows from the person's line (decided by the user, 2026-11-15: « ce qui est déjà validé reste »).</param>
 /// <param name="Guard">What the pass owes the machine (no game running, memory held): checked between the steps and while the files are read; null for a bench that runs where it is told to.</param>
-public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null, PassProgress? Progress = null, IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, IReadOnlyList<RecordedFamily>? EarlierFamilies = null);
+public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, string GameName, string? SteamId, string SourceLanguage, string TargetLanguage, string Uuid, int ContextTokens = 32768, PassGuard? Guard = null, ColdChainAnswers? Answers = null, ITokenCalibration? Calibration = null, IPhaseSink? Phases = null, string? StopAfter = null, PassProgress? Progress = null, IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, IReadOnlyList<RecordedFamily>? EarlierFamilies = null, Action<IReadOnlyList<RecordedFamily>>? FamiliesFound = null);
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
@@ -206,6 +206,8 @@ public static class ColdChain
             var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => { guard?.Check($"the families, at most {most} questions"); input.Progress?.SetTotal(most); }, input.EarlierFamilies);
             families = found.Families.ToList();
             familiesMissing = found.Missing.Count;
+            // a window nobody could read leaves its families out: only a whole reading is kept for the next pass
+            if (familiesMissing == 0) input.FamiliesFound?.Invoke(families);
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
         }

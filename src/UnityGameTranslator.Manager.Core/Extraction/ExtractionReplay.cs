@@ -21,7 +21,7 @@ public static class RecordedFamilies
         return doc.RootElement.EnumerateArray().Select(One).ToList();
     }
 
-    private static RecordedFamily One(JsonElement f)
+    internal static RecordedFamily One(JsonElement f)
     {
         string Text(string name) => f.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         return new RecordedFamily(Text("name"), f.GetProperty("members").EnumerateArray().Select(m => m.GetString() ?? "").ToList(),

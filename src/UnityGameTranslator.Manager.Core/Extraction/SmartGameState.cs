@@ -210,6 +210,7 @@ public sealed class SmartGameState
             if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
         string calibration = StoredCalibration.PathIn(folder);
         if (File.Exists(calibration)) File.Delete(calibration);
+        KeptFamilies.Delete(folder);
         // what the phases made of those answers goes with them
         PhaseStore.DeleteAll(folder);
         return (state.Answers, state.Bytes);
@@ -231,6 +232,9 @@ public sealed class SmartGameState
             string effort = chosen.Effort ?? "recommended", rule = PassSteps.RuleOf(spec, context);
             gone += ledger.Remove(step, e => e.Model == chosen.Model && e.Effort == effort && e.Rule == rule);
         }
+
+        // the families this step found go with its answers: a pass that follows must ask every container again
+        if (phase.Id == "families") KeptFamilies.Delete(folder);
 
         return gone;
     }

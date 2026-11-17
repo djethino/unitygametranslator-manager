@@ -180,6 +180,7 @@ internal static class Program
         Run("WordSequenceChecks.WordsAsLetters", WordSequenceChecks.WordsAsLetters);
         Run("WordSequenceChecks.TagNames", WordSequenceChecks.TagNames);
         Run("WordSequenceChecks.SameAsEveryPlace", WordSequenceChecks.SameAsEveryPlace);
+        Run("WrapperMarksChecks.Keeping", WrapperMarksChecks.Keeping);
         Run("CodeNamesChecks.SameAsTheRegularExpressions", CodeNamesChecks.SameAsTheRegularExpressions);
         Run("CodeNamesChecks.TheRuleOfTheLanguage", CodeNamesChecks.TheRuleOfTheLanguage);
         Run("CodeNamesChecks.Identifiers", CodeNamesChecks.Identifiers);

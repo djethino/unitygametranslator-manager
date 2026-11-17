@@ -45,8 +45,10 @@ public static class ColdFile
     /// <param name="templates">The templates of the names the game glues (<see cref="RecipeReading.Templates"/>): their lines follow the extracted texts, their lists go to `_lists`.</param>
     /// <param name="tokens">The game's tokens (<see cref="TokenReading.Tokens"/>): written in `_lists.tokens`.</param>
     /// <param name="variables">What the player types and the game writes into its texts (<see cref="VariableReading.Declared"/>): the file's `_variables`.</param>
+    /// <param name="induced">What the induction made of the templates (<see cref="TemplateInduction"/>): their lines, the forms of the entries, the lists. Null when the chain was not run through a model: a template of whole lines is then the answer to its own text, and a template of lists has no line.</param>
     public static ColdFileReading Assemble(ColdFileHeader header, IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> answers,
-                                           IReadOnlyList<GlossaryTerm> terms, IReadOnlyList<RecipeTemplate> templates, IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables)
+                                           IReadOnlyList<GlossaryTerm> terms, IReadOnlyList<RecipeTemplate> templates, IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables,
+                                           InducedTemplates? induced = null)
     {
         var skipped = new List<ColdFileSkip>();
         var notes = new List<string>();
@@ -64,14 +66,34 @@ public static class ColdFile
                 else lists[name] = new ColdList(list.Values.ToList(), null, list.Field, list.Row);
             }
 
+        // what the induction found, in the file's shape: the forms each entry takes, the lists with their joins
+        var induction = induced is null ? null : TemplateFileForm.Of(templates, induced, k => answers.TryGetValue(k, out var own) ? own : null);
+        if (induction is not null)
+        {
+            notes.AddRange(induction.Notes);
+            lists.Clear();
+            foreach (var (name, list) in induction.Lists) lists[name] = list;
+        }
+
         var all = new List<KeyValuePair<string, TranslationLine>>();
         void Add(string key, string? oracle)
         {
             if (!answers.TryGetValue(key, out var value)) { skipped.Add(new ColdFileSkip(key, "no translation yet")); return; }
             if (LoneSurrogate(key) || LoneSurrogate(value)) { skipped.Add(new ColdFileSkip(key, "holds half of a surrogate pair: a text that cannot be written in a file")); return; }
-            all.Add(new KeyValuePair<string, TranslationLine>(key, new TranslationLine(value, MachineTag) { Oracle = oracle }));
+            var line = new TranslationLine(value, MachineTag) { Oracle = oracle };
+            if (induction is not null && induction.Entries.TryGetValue(key, out var fields)) { line.Forms = fields.Forms; line.Use = fields.Use; line.Class = fields.Class; }
+            all.Add(new KeyValuePair<string, TranslationLine>(key, line));
         }
-        foreach (var k in keys) Add(k, null);
+
+        // ONE source for a name a template makes: a text the template answers whole is not written (the entries stay: the templates compose with them)
+        var covers = induced is null ? new List<System.Text.RegularExpressions.Regex>()
+            : induced.Lines.Where(l => !TemplateKeys.IsFreeName(l.Key)).Select(l => TemplateWitnesses.Matcher(l.Key, induced.Lists.By)).Where(m => m is not null).Select(m => m!).ToList();
+        var entryTexts = induced is null ? new HashSet<string>(StringComparer.Ordinal) : induced.Lists.By.Values.SelectMany(l => l.Values).ToHashSet(StringComparer.Ordinal);
+        foreach (var k in keys)
+        {
+            if (answers.ContainsKey(k) && !entryTexts.Contains(k) && covers.Any(m => m.IsMatch(k))) { skipped.Add(new ColdFileSkip(k, "a template answers it whole: the name is written once, by the template")); continue; }
+            Add(k, null);
+        }
         // a term whose key is a line of the extraction is that line, marked; any other is a line of its own, written after them
         var inFile = all.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         foreach (var t in terms)
@@ -89,8 +111,22 @@ public static class ColdFile
                 all.Add(new KeyValuePair<string, TranslationLine>(t.Key, new TranslationLine(t.Word, MachineTag) { Term = true }));
             }
         }
-        // a template of lists has no line until its translation is induced (D11); a template of whole lines is the model's own answer, said so
-        foreach (var t in templates) Add(t.Key, t.Line ? "line" : null);
+        if (induction is null)
+        {
+            // a template of lists has no line until its translation is induced; a template of whole lines is the model's own answer, said so
+            foreach (var t in templates) Add(t.Key, t.Line ? "line" : null);
+        }
+        else
+        {
+            foreach (var template in induction.Templates)
+            {
+                if (LoneSurrogate(template.Key) || LoneSurrogate(template.Value)) { skipped.Add(new ColdFileSkip(template.Key, "holds half of a surrogate pair: a text that cannot be written in a file")); continue; }
+                all.Add(new KeyValuePair<string, TranslationLine>(template.Key, new TranslationLine(template.Value, MachineTag) { Oracle = template.Oracle }));
+            }
+
+            foreach (var t in templates.Where(t => induction.Templates.All(l => l.Key != t.Key)).GroupBy(t => t.Key).Select(g => g.First()))
+                skipped.Add(new ColdFileSkip(t.Key, "no line: " + (induced!.Meta.FirstOrDefault(m => m.Key == t.Key).Value?.Oracle ?? "the induction wrote none")));
+        }
 
         return Compose(header, all, lists, tokens, variables, skipped, notes);
     }

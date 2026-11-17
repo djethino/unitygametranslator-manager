@@ -27,7 +27,7 @@ public static class PassPhases
         new PassPhase("formatting", "Text formatting", new[] { "shaping", "shaping-transforms" }, new[] { "shaping" }),
         new PassPhase("placeholders", "Placeholders", new[] { "holes" }, new[] { "holes" }),
         // the line breaks are asked in the translation's pass, with the model of the shaping kind
-        new PassPhase("translation", "Translation", new[] { "translation", "glossary", "lexicon", "wrap" }, new[] { "translation", "glossary", "shaping" }),
+        new PassPhase("translation", "Translation", new[] { "translation", "glossary", "lexicon", "wrap", "wholes" }, new[] { "translation", "glossary", "shaping" }),
     };
 
     public static PassPhase? Of(string id) => All.FirstOrDefault(p => p.Id == id);

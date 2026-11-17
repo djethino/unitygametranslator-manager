@@ -268,6 +268,19 @@ internal static class PassModelChecks
         Program.Check(term.Ask("glossary", LineQuestion.Key("*Core*", "A note.")) == "*Cœur*" && JsonDocument.Parse(Asked(line)[^1]).RootElement.GetProperty("messages")[1].GetProperty("content").GetString() == "*Core*",
             "a term is asked alone, with its note, and no token is protected in it", "");
 
+        // a glued name: the two halves of its question are the system turn and the user turn, the reply a short one, asked of the translation's model at its level
+        var whole = new Stub { Reply = "Épée rouge" };
+        string wholeName = new PassModel(ProbeOver(whole), server, Chosen(smart), Context).Ask("wholes", WholeQuestion.Key("You write item names.", "The game shows this name as \"红剑\"."));
+        using var wholeSent = JsonDocument.Parse(Asked(whole)[0]);
+        var wholeRoot = wholeSent.RootElement;
+        Program.Check(wholeName == "Épée rouge" && wholeRoot.GetProperty("model").GetString() == "all-model" && wholeRoot.GetProperty("reasoning_effort").GetString() == "low"
+                      && wholeRoot.GetProperty("messages")[0].GetProperty("role").GetString() == "system" && wholeRoot.GetProperty("messages")[0].GetProperty("content").GetString() == "You write item names."
+                      && wholeRoot.GetProperty("messages")[1].GetProperty("content").GetString() == "The game shows this name as \"红剑\"." && wholeRoot.GetProperty("max_tokens").GetInt32() == WholeQuestion.MaxTokens
+                      && !wholeRoot.TryGetProperty("response_format", out _),
+            "a glued name is asked with its two turns, a short reply and no schema, of the translation's model at the level chosen for it", wholeName);
+        Program.Check(WholeQuestion.Name("  \"Épée rouge\"  ", "红剑") == "Épée rouge" && WholeQuestion.Name("红剑", "红剑") is null && WholeQuestion.Name(" ", "红剑") is null && WholeQuestion.Name("红剑", "红剑\u0001fixed-word") == "红剑",
+            "a reply is the name without the spaces and quotation marks around it; the name the game shows, or nothing, is no answer", "");
+
         // a text holding terms whose translation lost them is asked once more at the repair temperature, and a translation still short is not taken over an earlier one that held them
         var lost = new Stub { Sequence = n => n <= 1 ? "Bonjour le monde" : "Bonjour *le* monde" };
         var repairing = new PassModel(ProbeOver(lost), server, Chosen(smart), Context) { TermSyntax = TestSyntax.Star };

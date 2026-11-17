@@ -121,6 +121,7 @@ public sealed class PrototypeModel
     private readonly RecordedAnswers<string> _selection, _shaping, _holes;
     private readonly RecordedAnswers<IReadOnlyList<string>>? _lexicon;
     private readonly Dictionary<string, string> _lines, _glossary, _answers;
+    private readonly Dictionary<string, string?> _wholes;
     private readonly string _folder;
     private readonly bool _byQuestion;
     private int _answers2;
@@ -135,7 +136,8 @@ public sealed class PrototypeModel
     public PrototypeModel(PrototypeRecord record, bool byQuestion = false)
     {
         _byQuestion = byQuestion;
-        _answers = byQuestion ? RecordedAnswers.ReadGlossary(record.Answers) : new Dictionary<string, string>();
+        _answers = byQuestion ? LfNotes(RecordedAnswers.ReadGlossary(record.Answers)) : new Dictionary<string, string>();
+        _wholes = File.Exists(record.Wholes) ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllBytes(record.Wholes))! : new Dictionary<string, string?>();
         _folder = record.Folder;
         _routing = RecordedAnswers.ReadAnswers(record.Routing);
         _selection = RecordedAnswers.ReadReplies(record.Selection);
@@ -167,10 +169,42 @@ public sealed class PrototypeModel
                 var drawn = _lexicon.Get(pair);
                 if (pairDraw - 1 < drawn.Count) return Spaced("{\"answer\":\"" + drawn[pairDraw - 1] + "\"}");
                 throw new QuestionNotRecorded(question, "the draws recorded for it", null, 0, $"it holds {drawn.Count} answers, draw {pairDraw} was asked");
+            case "wholes": return Whole(question);
             case "translation": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_lines, question, "translations-cold.json");
             case "glossary": return _byQuestion ? Keyed(_answers, question, "translations-cold.json.answers.json") : Keyed(_glossary, question, "the glossary kept beside it");
             default: throw new ArgumentException("no such step: " + step);
         }
+    }
+
+    /// <summary>
+    /// The note of a recorded question with the line ends of the Manager (LF): the prototype wrote the note of a template's frame with those of the machine it ran on (CRLF under Windows), and the
+    /// Manager writes the same note on every machine.
+    /// </summary>
+    private static Dictionary<string, string> LfNotes(Dictionary<string, string> recorded)
+    {
+        var kept = new Dictionary<string, string>(recorded.Count, StringComparer.Ordinal);
+        foreach (var (question, reply) in recorded)
+        {
+            int at = question.IndexOf(LineQuestion.NoteMark);
+            kept[at < 0 ? question : question.Substring(0, at + 1) + question.Substring(at + 1).Replace("\r\n", "\n", StringComparison.Ordinal)] = reply;
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// What the prototype recorded for a glued name's question. It kept the answers by the name the game shows, and by what keeps two questions about one name apart (a template holding a word of the
+    /// game itself, a name made of repeated entries): the key is read back from the question.
+    /// </summary>
+    private string Whole(string question)
+    {
+        var (system, user) = WholeQuestion.Split(question);
+        var shown = System.Text.RegularExpressions.Regex.Match(user, "^The game shows this name as \"(.*)\"\\. Write ", System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!shown.Success) throw new QuestionNotRecorded(question, "the record of the whole names", null, 0, "the question does not say the name the game shows");
+        string key = shown.Groups[1].Value
+                     + (system.StartsWith("You write the names of characters for a video game", StringComparison.Ordinal) ? "\u0001name-no-pieces"
+                         : user.Contains("(a word of the game itself: translate it as the name needs)", StringComparison.Ordinal) ? "\u0001fixed-word" : "");
+        return _wholes.TryGetValue(key, out var written) ? written ?? "" : throw new QuestionNotRecorded(question, "the record of the whole names", null, 0, "none under " + key);
     }
 
     private static string Keyed(Dictionary<string, string> held, string key, string source) =>
@@ -178,7 +212,9 @@ public sealed class PrototypeModel
 }
 
 /// <summary>The door the main pass asks through (see <see cref="MainPass.Run"/>).</summary>
-public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm, Func<string, string, string?> AskAgain, Func<string, bool?>? OneThing = null);
+/// <param name="AskWhole">A glued name's two messages (system, user) to the reply that writes it, or null when nobody could answer (<see cref="WholeQuestion"/>); null: the templates are not induced.</param>
+public sealed record MainPassSource(Func<string, string?> Earlier, Func<string, string?, string?> AskLine, Func<string, string?, string?> AskTerm, Func<string, string, string?> AskAgain, Func<string, bool?>? OneThing = null,
+                                    Func<string, string, string?>? AskWhole = null);
 
 /// <summary>
 /// WHERE EACH STEP OF THE COLD CHAIN GETS ITS ANSWERS: the record of the prototype (<see cref="Recorded"/>) or the one door a real pass
@@ -284,7 +320,9 @@ public sealed class ColdChainAnswers
                 {
                     try { return new AskedLexicon(Of("lexicon")).Get(question); }
                     catch (QuestionNotRecorded) when (self.CountUnanswered("lexicon")) { return null; }
-                });
+                },
+                // a glued name: the two messages of its question, kept in the ledger as one text
+                (system, user) => Word("wholes", WholeQuestion.Key(system, user)));
 
         return new ColdChainAnswers(self)
         {

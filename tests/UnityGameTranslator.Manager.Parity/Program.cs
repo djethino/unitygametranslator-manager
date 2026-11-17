@@ -36,6 +36,8 @@ internal static class Program
         if (args.Length > 0 && args[0] == "--cases-compare") return CasesCompare(args[1], args[2], args[3]);
         string game = args[0], witness = args[1];
         string data = Directory.GetDirectories(game, "*_Data").First(d => File.Exists(Path.Combine(d, "globalgamemanagers")) || File.Exists(Path.Combine(d, "data.unity3d")));
+        // --unanswered-texts <unanswered file> <out file>: the texts of the units whose routing question a replay could not answer
+        if (args.Contains("--unanswered-texts")) return UnansweredTexts.Run(game, data, args[Array.IndexOf(args, "--unanswered-texts") + 1], args[Array.IndexOf(args, "--unanswered-texts") + 2]);
         if (args.Contains("--fonts")) return Fonts(data);
         if (args.Contains("--scripts")) return Scripts(data);
         if (args.Contains("--externals")) return Externals(data);

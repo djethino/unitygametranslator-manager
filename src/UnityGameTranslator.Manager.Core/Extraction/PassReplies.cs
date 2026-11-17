@@ -13,7 +13,7 @@ public static class PassReplies
     /// <summary>Why the reply of this step cannot be read, or null when it can. A line of the game or a term is free text: nothing to read in it.</summary>
     public static string? Why(string step, string reply)
     {
-        if (step is "translation" or "glossary") return null;
+        if (step is "translation" or "glossary" or "wholes") return null;
         if (!UnityGameTranslator.Common.Spaces.TrimSpacesStart(reply).StartsWith('{')) return "the reply is not the object asked for: " + Clip(reply);
         try
         {

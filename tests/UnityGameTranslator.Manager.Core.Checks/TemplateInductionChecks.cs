@@ -1,3 +1,4 @@
+using System.Text.Json;
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Extraction;
 
@@ -82,6 +83,20 @@ internal static class TemplateInductionChecks
             "a line's frame is asked once, its slots sent as texts the game inserts, then put back as the slots", noteSeen ?? "");
         var lost = TemplateInduction.Run(new[] { line }, "French", "Test Game", Translated, (key, system, user) => null, (frame, note) => "Acheter");
         Program.Check(lost.Lines.Count == 0 && lost.Meta.Single().Value.Oracle == "refused", "an answer that lost its slot is refused: no line", "");
+
+        // the file: the entry carries its form, the template has its line and its oracle, the text the template answers whole is not written, the lists keep the entries
+        var header = new ColdFileHeader("Test Game", null, "Chinese", "French", "00000000-0000-4000-8000-000000000000");
+        var answers = new Dictionary<string, string>(StringComparer.Ordinal) { ["红"] = "Rouge", ["蓝"] = "Bleu", ["剑"] = "Épée", ["刀"] = "Couteau", ["红剑"] = "Une épée rouge", ["Hello"] = "Bonjour" };
+        var file = ColdFile.Assemble(header, new[] { "Hello", "红", "蓝", "剑", "刀", "红剑" }, answers, Array.Empty<GlossaryTerm>(), new[] { template }, Array.Empty<string>(), Array.Empty<PlayerVariable>(), done);
+        var written = file.Lines.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        Program.Check(!written.ContainsKey("红剑") && file.Skipped.Any(s => s.Key == "红剑" && s.Why.StartsWith("a template answers it whole", StringComparison.Ordinal)),
+            "a text the template answers whole is left to the template: the name is written once", string.Join(" | ", file.Skipped.Select(s => s.Key + ": " + s.Why)));
+        Program.Check(written["[!L*a][!L*b]"].Value == "[!L*b] [!L*a]" && written["[!L*a][!L*b]"].Oracle == "accepted" && written["红"].Forms!.Single().Value == "rouge" && written["红"].Use!.Single().Key == id
+                      && written["Hello"].Forms is null && file.Format == 2,
+            "the file holds the template's line with its oracle, the entry's form and what the template takes from it; a text no template touches holds none", file.Json);
+        using var json = JsonDocument.Parse(file.Json);
+        Program.Check(json.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("a").GetProperty("values").GetArrayLength() == 2 && json.RootElement.GetProperty("_lists").GetProperty("lists").GetProperty("b").GetProperty("field").GetString() == "Item.kind",
+            "the lists keep their entries and the field they come from", "");
 
         // a key matched whole, and a name made of repeated entries
         var matcher = TemplateWitnesses.Matcher("[!L*a][!L*b]", done.Lists.By)!;

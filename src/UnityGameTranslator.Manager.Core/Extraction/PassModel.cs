@@ -56,7 +56,14 @@ public static class PassSteps
         // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
         new("translation", "translation", TranslationWords, null, false, Free: true),
         new("glossary", "glossary", TranslationWords, null, false, Free: true),
+        // a glued name is written from its pieces: two messages and a short reply, asked in the translation's pass with the translation's model
+        new("wholes", "translation", WholeWords, null, false, Free: true),
     };
+
+    /// <summary>What a whole name's answers depend on: that the model writes it (its system turn is part of each question) and the warmth and seed it is asked with.</summary>
+    private static string WholeWords(PassContext c) =>
+        $"The model writes a video game's glued name in {c.TargetLanguage} from the translations of its pieces; each question holds its own system turn."
+        + (char)10 + (char)0x1F + c.LineSettings.Said();
 
     /// <summary>The instructions of a line of the game (a phrase with no marker) and the settings it is asked with: what a translation's answers depend on.</summary>
     private static string TranslationWords(PassContext c) =>
@@ -261,6 +268,14 @@ public sealed class PassModel
 
                     return answer;
                 };
+                if (step == "wholes")
+                {
+                    var (system, user) = WholeQuestion.Split(question);
+                    var job = LineHandler.JobOf(_context);
+                    return guarded(new[] { new ChatMessage("system", system), new ChatMessage("user", user) }, job.Temperature, WholeQuestion.MaxTokens, job.Seed)
+                           ?? throw new QuestionNotRecorded(question, "the model gave no answer");
+                }
+
                 return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax);
             }
 

@@ -149,6 +149,7 @@ internal static class Program
         Run("QuestionLedgerChecks.Recording", QuestionLedgerChecks.Recording);
         Run("QuestionLedgerChecks.Durability", QuestionLedgerChecks.Durability);
         Run("TemplateNamesChecks.OneNameOneList", TemplateNamesChecks.OneNameOneList);
+        Run("ListEntryNotesChecks.Notes", ListEntryNotesChecks.Notes);
         Run("PassGuardChecks.Owing", PassGuardChecks.Owing);
         Run("PassGuardChecks.Announcing", PassGuardChecks.Announcing);
         Run("PassAskerChecks.Resuming", PassAskerChecks.Resuming);

@@ -23,8 +23,7 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
 ///
 /// Port of the prototype's `ColdTranslate.Run` from the terms down to the derived forms, with its repairs: a sentence given back as written, the names the lines do not follow, the capitals,
 /// the answers left in the source language, the words split two ways, the same text in another case, the final mark, the words half in two scripts, the terms written bare; a line the socle refused
-/// is repaired in <see cref="LineAsker"/> (<see cref="RefusedLine"/>). What it does NOT port, and a pass over a game says so: the notes of the lists' entries (they come with the templates'
-/// induction), and the lines of the templates. Where the order differs from the prototype's (it repairs inside the loop of the texts, a second run reads the first's answers), the pass runs once and
+/// is repaired in <see cref="LineAsker"/> (<see cref="RefusedLine"/>). What it does NOT port, and a pass over a game says so: the lines of the templates (the induction). Where the order differs from the prototype's (it repairs inside the loop of the texts, a second run reads the first's answers), the pass runs once and
 /// each repair reads what the texts were answered, as <c>analyse/smart-suivi-manager.md</c> says.
 ///
 /// The model is not here: <paramref name="askLine"/> and <paramref name="askTerm"/> are the one door a pass asks through (the ledger, the guard, then a model),
@@ -48,7 +47,7 @@ public static class MainPass
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
-                                     Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null)
+                                     Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null)
     {
         var derived = DerivedLines.Of(keys);
         var syntax = termSyntax ?? TermSyntax.None;
@@ -92,7 +91,8 @@ public static class MainPass
             // the braced shape of a text whose formatted shape an earlier pass answered: derived from that answer
             if (derived.Bare.TryGetValue(key, out var bareKey) && earlier(key) is null && earlier(bareKey) is not null) continue;
 
-            string? note = LineQuestion.Join(LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms, syntax));
+            // what the code proves of an entry of a list comes first, then what its tokens stand for, then its terms (the prototype's order)
+            string? note = LineQuestion.Join(entryNotes is not null && entryNotes.TryGetValue(key, out var entryNote) ? entryNote : null, LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms, syntax));
             asked++;
             if (note is not null) { withNote.Add(key); noteOf[key] = note; }
             if (askLine(key, note) is { } said) lines[key] = said;

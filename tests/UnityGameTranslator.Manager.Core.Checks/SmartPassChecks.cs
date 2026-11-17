@@ -39,9 +39,10 @@ internal static class SmartPassChecks
             Directory.CreateDirectory(Path.Combine(game, "Some_Data"));
             File.WriteAllText(Path.Combine(game, "Some_Data", "globalgamemanagers"), "");
 
-            Program.Check(SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, game) == "UGT Manager does not run Smart on IL2CPP games yet." && SmartPassPlan.WhyUnreadable(UnityRuntime.Mono, game) is null
+            Program.Check(SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, game) is null && SmartPassPlan.WhyUnreadable(UnityRuntime.Mono, game) is null
+                          && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, Path.Combine(game, "nowhere")) is not null
                           && SmartPassPlan.WhyUnreadable(UnityRuntime.Mono, Path.Combine(game, "nowhere")) is not null && SmartPassPlan.WhyUnreadable(UnityRuntime.Unknown, game) is not null,
-                "a game built with IL2CPP, one nobody knows how it is built, one with no data folder UGT Manager can read: each is said, in a sentence", "");
+                "a game built with Mono or IL2CPP is read; one nobody knows how it is built, one with no data folder UGT Manager can read: each is said, in a sentence", "");
             Program.Check(Refusals(Ready(game)).Count == 0, "a game that can be read, a server, a model for every kind and two languages that differ: nothing refuses", "");
 
             // 🔴 neither a game that runs nor little memory free keeps a pass from starting (none of it was in the prototype, nobody asked for it): the memory is told, never a reason to grey the button

@@ -35,16 +35,12 @@ public static class SmartPassPlan
 
     /// <summary>
     /// Why this game's texts cannot be read at all, or null. A game built with IL2CPP has its CODE read (<see cref="Il2CppCodeReader"/>) when its metadata is a version measured (<see cref="Il2CppMetadata.Measured"/>): another version is refused
-    /// with that fact; and the rest of the chain is not proven on these games yet (their code and the fields of their scripts ARE read), which is said as it is until it is.
+    /// with that fact, before anything is asked. A measured version runs the same chain as a Mono game (code, script fields, units, templates).
     /// </summary>
     public static string? WhyUnreadable(UnityRuntime runtime, string gamePath)
     {
-        if (runtime == UnityRuntime.Il2Cpp)
-        {
-            if (DataFolder(gamePath) is { } data && Il2CppMetadata.PathIn(data) is { } metadata && Il2CppMetadata.VersionOf(metadata) is { } version && !Il2CppMetadata.Reads(version))
-                return Il2CppMetadata.WhyNotRead(version);
-            return "UGT Manager does not run Smart on IL2CPP games yet.";
-        }
+        if (runtime == UnityRuntime.Il2Cpp && DataFolder(gamePath) is { } data && Il2CppMetadata.PathIn(data) is { } metadata && Il2CppMetadata.VersionOf(metadata) is { } version && !Il2CppMetadata.Reads(version))
+            return Il2CppMetadata.WhyNotRead(version);
 
         if (runtime == UnityRuntime.Unknown) return "UGT Manager does not know how this game is built, so it cannot read its texts.";
         return DataFolder(gamePath) is null ? "UGT Manager cannot find the data folder of this game." : null;

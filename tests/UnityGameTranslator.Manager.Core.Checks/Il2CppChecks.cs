@@ -103,10 +103,10 @@ internal static class Il2CppChecks
             var cipher = new Il2CppCodeReader(encrypted, Path.Combine(encrypted, "Some_Data")).Literals();
             Program.Check(cipher.Literals.Count == 0 && cipher.NotRead.Count == 1 && cipher.NotRead[0].StartsWith("metadata not plain", StringComparison.Ordinal), "encrypted metadata is said, not read", string.Join(" | ", cipher.NotRead));
 
-            // the pass is refused with the same fact, before it asks anything; a measured version still lacks the scripts' fields (T3)
+            // the pass is refused with the same fact, before it asks anything; a measured version is not refused
             Program.Check(SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v39) == Il2CppMetadata.WhyNotRead(39)
-                          && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v31) == "UGT Manager does not run Smart on IL2CPP games yet.",
-                "the pass says the metadata version when that is what stops it, and that Smart does not run there yet otherwise", SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v39) ?? "");
+                          && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v31) is null,
+                "the pass says the metadata version when that is what stops it, and runs on a measured version", SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, v31) ?? "");
         }
         finally { foreach (var g in new[] { v39, v31, encrypted }) Directory.Delete(g, true); }
     }

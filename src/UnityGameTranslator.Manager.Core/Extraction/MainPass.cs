@@ -248,6 +248,9 @@ public static class MainPass
         }
 
         Lap("terms written bare");
+        // what the game wraps whole in a pair of signs comes back wrapped (a stage direction is no plain line)
+        foreach (var key in keys)
+            if (!derived.IsDerived(key) && lines.TryGetValue(key, out var wrapped) && WrapperMarks.Keep(key, wrapped) is { } kept && kept != wrapped) lines[key] = kept;
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 

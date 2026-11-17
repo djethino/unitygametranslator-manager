@@ -43,6 +43,14 @@ internal static class SmartPassChecks
                           && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, Path.Combine(game, "nowhere")) is not null
                           && SmartPassPlan.WhyUnreadable(UnityRuntime.Mono, Path.Combine(game, "nowhere")) is not null && SmartPassPlan.WhyUnreadable(UnityRuntime.Unknown, game) is not null,
                 "a game built with Mono or IL2CPP is read; one nobody knows how it is built, one with no data folder UGT Manager can read: each is said, in a sentence", "");
+            // a game that keeps everything in one `data.unity3d` (no `globalgamemanagers`) is found, as the prototype finds it; a data folder with neither is not
+            string packed = Path.Combine(game, "packed");
+            Directory.CreateDirectory(Path.Combine(packed, "Pack_Data"));
+            File.WriteAllText(Path.Combine(packed, "Pack_Data", "data.unity3d"), "");
+            string empty = Path.Combine(game, "empty");
+            Directory.CreateDirectory(Path.Combine(empty, "Nothing_Data"));
+            Program.Check(SmartPassPlan.DataFolder(packed) == Path.Combine(packed, "Pack_Data") && SmartPassPlan.DataFolder(game) == Path.Combine(game, "Some_Data") && SmartPassPlan.DataFolder(empty) is null,
+                "a data folder with a `data.unity3d` and no `globalgamemanagers` is the game's, one holding neither is not", SmartPassPlan.DataFolder(packed) ?? "(none)");
             Program.Check(Refusals(Ready(game)).Count == 0, "a game that can be read, a server, a model for every kind and two languages that differ: nothing refuses", "");
 
             // 🔴 neither a game that runs nor little memory free keeps a pass from starting (none of it was in the prototype, nobody asked for it): the memory is told, never a reason to grey the button

@@ -171,8 +171,8 @@ public static class ColdChain
         // ⚠ Answers from a record by default; given, they come from where the caller says (the one door a pass asks through) and only the families are read from files.
         var answered = input.Answers ?? ColdChainAnswers.Recorded(record);
         if ((input.Answers is null ? record.Missing() : input.Answers.Windows is null ? record.MissingFamilies() : Array.Empty<string>()) is { Count: > 0 } absent) throw new FileNotFoundException("the record is not whole: " + string.Join(", ", absent.Select(Path.GetFileName)));
-        string data = Directory.GetDirectories(input.GameFolder, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")))
-            ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers in " + input.GameFolder);
+        string data = SmartPassPlan.DataFolder(input.GameFolder)
+            ?? throw new DirectoryNotFoundException("no `*_Data` folder with a globalgamemanagers or a data.unity3d in " + input.GameFolder);
 
         var reading = System.Diagnostics.Stopwatch.StartNew();
         var inv = GameInventory.Read(input.GameFolder, data, GameInventory.MemoryLeft(), progress: (_, _) => guard?.Check("reading the game's files"));

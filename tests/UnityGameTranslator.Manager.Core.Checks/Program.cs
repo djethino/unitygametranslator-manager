@@ -181,6 +181,7 @@ internal static class Program
         Run("WordSequenceChecks.TagNames", WordSequenceChecks.TagNames);
         Run("WordSequenceChecks.SameAsEveryPlace", WordSequenceChecks.SameAsEveryPlace);
         Run("WrapperMarksChecks.Keeping", WrapperMarksChecks.Keeping);
+        Run("GameLooseFilesChecks.Reading", GameLooseFilesChecks.Reading);
         Run("EarlierAnswersChecks.NamesAreMeasuredOnEarlierAnswers", EarlierAnswersChecks.NamesAreMeasuredOnEarlierAnswers);
         Run("CodeNamesChecks.SameAsTheRegularExpressions", CodeNamesChecks.SameAsTheRegularExpressions);
         Run("CodeNamesChecks.TheRuleOfTheLanguage", CodeNamesChecks.TheRuleOfTheLanguage);

@@ -29,9 +29,11 @@ public static class SmartPassPlan
         "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
     };
 
-    /// <summary>The `*_Data` folder of a Unity game that holds its files, or null.</summary>
+    /// <summary>
+    /// The `*_Data` folder of a Unity game that holds its files, or null: the one with `globalgamemanagers`, or the one that keeps everything in one `data.unity3d` (the same two the prototype looks for).
+    /// </summary>
     public static string? DataFolder(string gamePath) =>
-        Directory.Exists(gamePath) ? Directory.GetDirectories(gamePath, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers"))) : null;
+        Directory.Exists(gamePath) ? Directory.GetDirectories(gamePath, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")) || File.Exists(Path.Combine(d, "data.unity3d"))) : null;
 
     /// <summary>
     /// Why this game's texts cannot be read at all, or null. A game built with IL2CPP has its CODE read (<see cref="Il2CppCodeReader"/>) when its metadata is a version measured (<see cref="Il2CppMetadata.Measured"/>): another version is refused

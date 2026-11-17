@@ -134,6 +134,31 @@ public static class MainPass
         }
 
         Lap("names asked again");
+        // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
+        // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
+        string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
+        int dropped = 0;
+        var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
+        {
+            if (Decided(holder) is { } fromLines) { terms[holder.Id] = fromLines; nameWordIds.Add(holder.Id); continue; }
+            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm, syntax) is not { } word) continue;
+            int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
+            if (holding * 2 <= holder.Texts.Count) dropped++;
+            else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
+        }
+
+        Lap("words of names");
+        // A TERM WRITTEN BARE: a text that writes a term, or a name, without asterisks, whose answer lacks its word, is asked again with the glossary. After the words of names (a name's last word is read in
+        // names), before the derived texts follow, as the prototype's per-line repair comes before them
+        var bareCounts = new BareRepass.Counts(0, 0, 0);
+        if (askAgain is not null)
+        {
+            var bare = new BareTerms(keys, wholeNames, terms, nameWordIds, holders.SelectMany(h => h.Spellings ?? Array.Empty<string>()), mainAnswers, realigned.Answers, realign, syntax);
+            bareCounts = BareRepass.Run(bare, keys, derived.IsDerived, k => noteOf.GetValueOrDefault(k), earlier, lines, targetLanguage, askLine);
+        }
+
+        Lap("terms written bare");
         // A TEXT IN CAPITALS asked in small letters: the answer is taken unless it lost the text's form or the game's sentences write the earlier one more often. Decided for
         // every text first, then applied: a decision reads the other texts' answers.
         int capsAsked = 0, capsChanged = 0;
@@ -223,31 +248,6 @@ public static class MainPass
             mixed = MixedWordsRepass.Run(keys, derived.IsDerived, withNote.Contains, lines, Writing.ScriptsOf(Languages.ScriptOf(targetLanguage)), askAgain);
 
         Lap("words half in two scripts");
-        // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
-        // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
-        string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
-        int dropped = 0;
-        var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
-        {
-            if (Decided(holder) is { } fromLines) { terms[holder.Id] = fromLines; nameWordIds.Add(holder.Id); continue; }
-            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm, syntax) is not { } word) continue;
-            int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
-            if (holding * 2 <= holder.Texts.Count) dropped++;
-            else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
-        }
-
-        Lap("words of names");
-        // A TERM WRITTEN BARE: a text that writes a term, or a name, without asterisks, whose answer lacks its word, is asked again with the glossary. After the words of names (a name's last word is read in
-        // names), before the derived texts follow, as the prototype's per-line repair comes before them
-        var bareCounts = new BareRepass.Counts(0, 0, 0);
-        if (askAgain is not null)
-        {
-            var bare = new BareTerms(keys, wholeNames, terms, nameWordIds, holders.SelectMany(h => h.Spellings ?? Array.Empty<string>()), mainAnswers, realigned.Answers, realign, syntax);
-            bareCounts = BareRepass.Run(bare, keys, derived.IsDerived, k => noteOf.GetValueOrDefault(k), earlier, lines, targetLanguage, askLine);
-        }
-
-        Lap("terms written bare");
         // what the game wraps whole in a pair of signs comes back wrapped (a stage direction is no plain line)
         foreach (var key in keys)
             if (!derived.IsDerived(key) && lines.TryGetValue(key, out var wrapped) && WrapperMarks.Keep(key, wrapped) is { } kept && kept != wrapped) lines[key] = kept;

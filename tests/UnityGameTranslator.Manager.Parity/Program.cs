@@ -38,6 +38,7 @@ internal static class Program
         string data = Directory.GetDirectories(game, "*_Data").First(d => File.Exists(Path.Combine(d, "globalgamemanagers")) || File.Exists(Path.Combine(d, "data.unity3d")));
         // --unanswered-texts <unanswered file> <out file>: the texts of the units whose routing question a replay could not answer
         if (args.Contains("--unanswered-texts")) return UnansweredTexts.Run(game, data, args[Array.IndexOf(args, "--unanswered-texts") + 1], args[Array.IndexOf(args, "--unanswered-texts") + 2]);
+        if (args.Contains("--where-texts")) return WhereTexts.Run(game, data, args[Array.IndexOf(args, "--where-texts") + 1], args[Array.IndexOf(args, "--where-texts") + 2]);
         if (args.Contains("--fonts")) return Fonts(data);
         if (args.Contains("--scripts")) return Scripts(data);
         if (args.Contains("--externals")) return Externals(data);
@@ -1207,7 +1208,7 @@ internal static class Program
             string source = Opt("--language", Said("_source_language", "English")), target = Opt("--target", Said("_target_language", "French"));
             string name = Opt("--game-name", header.TryGetProperty("_game", out var g) && g.ValueKind == System.Text.Json.JsonValueKind.Object && g.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } said ? said : "Game");
             Console.WriteLine($"RECORD  {source} -> {target}");
-            var result = ColdChain.Run(new ColdChainInput(game, record, name, Opt("--steam-id", null!), source, target, uuid, Guard: guard, Answers: answers));
+            var result = ColdChain.Run(new ColdChainInput(game, record, name, Opt("--steam-id", null!), source, target, uuid, Guard: guard, Answers: answers, Phases: args.Contains("--profile") ? new TimingSink(sw) : null));
             File.WriteAllText(outFile, result.File.Json);
             foreach (var l in result.Steps) Console.WriteLine("CHAIN   " + l);
             Console.WriteLine($"FILE    {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out");
@@ -1693,4 +1694,14 @@ internal static class Program
         GC.KeepAlive(index);
         return 0;
     }
+}
+
+/// <summary>BANC: says when each phase of the chain was reached (what a phase's own table costs is in these figures: a profile, not a proof).</summary>
+internal sealed class TimingSink : UnityGameTranslator.Manager.Core.Extraction.IPhaseSink
+{
+    private readonly System.Diagnostics.Stopwatch _clock;
+    private double _last;
+    public TimingSink(System.Diagnostics.Stopwatch clock) { _clock = clock; }
+    public void Reached(UnityGameTranslator.Manager.Core.Extraction.PhaseReport report) { double now = _clock.Elapsed.TotalSeconds; Console.WriteLine($"PROFILE phase {report.Id}: reached at {now:F1}s, {now - _last:F1}s since the last"); _last = now; }
+    public void Read(TimeSpan took, int sources, IReadOnlyList<string> notRead) { _last = _clock.Elapsed.TotalSeconds; Console.WriteLine($"PROFILE reading the game: {took.TotalSeconds:F1}s, {sources} sources, ends at {_last:F1}s"); }
 }

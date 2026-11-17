@@ -47,8 +47,11 @@ public static class MainPass
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
-                                     Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null)
+                                     Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null,
+                                     Action<string, TimeSpan>? lap = null)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        void Lap(string what) { lap?.Invoke(what, clock.Elapsed); clock.Restart(); }
         var derived = DerivedLines.Of(keys);
         var syntax = termSyntax ?? TermSyntax.None;
 
@@ -72,6 +75,7 @@ public static class MainPass
             if (word is not null) terms[holder.Id] = word;
         }
 
+        Lap("the terms between delimiters");
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
         int asked = 0, termAlone = 0;
@@ -99,6 +103,7 @@ public static class MainPass
             else unanswered.Add(key);
         }
 
+        Lap("each text asked");
         // THE GAME'S NAMES (a text of two words or more, its last word in a capital, that the glossary does not hold as a term): whole, with the answers the main pass gave
         var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(Casing.Lower(k)!)).ToList();
 
@@ -120,6 +125,7 @@ public static class MainPass
             }
         }
 
+        Lap("names and sentences given back");
         var realigned = new NameRealign.Result(new Dictionary<string, string>(), Array.Empty<NameRealign.Row>(), 0);
         if (askAgain is not null)
         {
@@ -127,6 +133,7 @@ public static class MainPass
             foreach (var (name, answer) in realigned.Answers) lines[name] = answer;
         }
 
+        Lap("names asked again");
         // A TEXT IN CAPITALS asked in small letters: the answer is taken unless it lost the text's form or the game's sentences write the earlier one more often. Decided for
         // every text first, then applied: a decision reads the other texts' answers.
         int capsAsked = 0, capsChanged = 0;
@@ -154,6 +161,7 @@ public static class MainPass
             capsChanged = decided.Count;
         }
 
+        Lap("texts in capitals");
         // AN ANSWER STILL IN THE SOURCE LANGUAGE: a title the model read as a request to it, a line it answered as an assistant, a line rephrased in the source language. The markup and the
         // slots are right, so the socle sees none. Asked again, told it is a line the player reads; asked a third time, told its answer stayed in the source language, only when that
         // answer REWORDS the line; an answer still in the source language gives no line (the game shows its own text rather than the model's paraphrase).
@@ -185,6 +193,7 @@ public static class MainPass
             }
         }
 
+        Lap("answers left in the source language");
         // ONE THING OF THE GAME, TWO WORDS: a word the lines split between two translations, that the model says names one thing, is made one: the lines writing the rarer are asked again
         var lexicon = new LexiconRepass.Counts(0, 0, 0, 0, 0);
         if (askAgain is not null && oneThing is not null)
@@ -192,10 +201,12 @@ public static class MainPass
             lexicon = LexiconRepass.Run(keys, derived.IsDerived, wholeNames, lines, string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage, targetLanguage, oneThing, askLine);
         }
 
+        Lap("words split two ways");
         // THE SAME TEXT IN ANOTHER CASE: the variants of a text by case alone are made one translation when most of them agree
         var caseCounts = new CaseVariantsRepass.Counts(0, 0);
         if (askAgain is not null) caseCounts = CaseVariantsRepass.Run(keys, derived.IsDerived, lines, targetLanguage, askLine, syntax);
 
+        Lap("the same text in another case");
         // THE FINAL MARK: a text whose source ends a sentence with a mark and whose answer does not is asked once more, and the new answer kept when it ends with one
         int markAsked = 0, markKept = 0;
         if (askAgain is not null)
@@ -205,11 +216,13 @@ public static class MainPass
                 if (FinalMark.Kept(askAgain(FinalMark.Name, key)) is { } kept) { lines[key] = kept; markKept++; }
             }
 
+        Lap("final marks");
         // A WORD HALF IN ONE SCRIPT, HALF IN ANOTHER: last, on the line as every step left it
         var mixed = new MixedWordsRepass.Counts(0, 0, 0, 0);
         if (askAgain is not null)
             mixed = MixedWordsRepass.Run(keys, derived.IsDerived, withNote.Contains, lines, Writing.ScriptsOf(Languages.ScriptOf(targetLanguage)), askAgain);
 
+        Lap("words half in two scripts");
         // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
         // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
         string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
@@ -224,6 +237,7 @@ public static class MainPass
             else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
         }
 
+        Lap("words of names");
         // A TERM WRITTEN BARE: a text that writes a term, or a name, without asterisks, whose answer lacks its word, is asked again with the glossary. After the words of names (a name's last word is read in
         // names), before the derived texts follow, as the prototype's per-line repair comes before them
         var bareCounts = new BareRepass.Counts(0, 0, 0);
@@ -233,9 +247,11 @@ public static class MainPass
             bareCounts = BareRepass.Run(bare, keys, derived.IsDerived, k => noteOf.GetValueOrDefault(k), earlier, lines, targetLanguage, askLine);
         }
 
+        Lap("terms written bare");
         var followers = derived.Translate(k => lines.TryGetValue(k, out var t) ? t : null);
         foreach (var (key, translation) in followers) lines[key] = translation;
 
+        Lap("derived texts");
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
             lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote,
             realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged, evidence.Values.ToList(), fromEvidence);

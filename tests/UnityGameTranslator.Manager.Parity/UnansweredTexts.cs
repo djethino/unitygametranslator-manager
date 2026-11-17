@@ -32,3 +32,23 @@ internal static class UnansweredTexts
         return 0;
     }
 }
+
+/// <summary>BANC: where the game keeps each text of a list (one per line, line ends written `\n`): the places of the units that hold it.</summary>
+internal static class WhereTexts
+{
+    public static int Run(string game, string data, string listFile, string outFile)
+    {
+        var wanted = File.ReadAllLines(listFile).Select(l => l.Replace("\n", "\n")).ToHashSet(StringComparer.Ordinal);
+        var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
+        var places = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var u in GameUnits.Of(inv))
+            foreach (var raw in u.Texts.Distinct(StringComparer.Ordinal))
+            {
+                string t = UnityGameTranslator.Common.KeyChars.Trim(raw)!;
+                if (wanted.Contains(t)) { if (!places.TryGetValue(t, out var l)) places[t] = l = new List<string>(); l.Add(GameUnits.Location(u) + " (" + u.Texts.Count + " texts)"); }
+            }
+        File.WriteAllLines(outFile, wanted.Select(t => t.Replace("\n", "\n") + "\t" + (places.TryGetValue(t, out var l) ? string.Join(" || ", l) : "NOT IN ANY UNIT")));
+        Console.WriteLine($"WHERE {wanted.Count} texts, {places.Count} found in a unit");
+        return 0;
+    }
+}

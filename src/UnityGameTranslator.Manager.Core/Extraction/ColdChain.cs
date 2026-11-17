@@ -257,8 +257,11 @@ public static class ColdChain
             var askAgain = GivenLines.Again(given, main.AskAgain);
             // the main pass of the translation: the terms, then each text with its notes, the derived ones following
             Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = input.Mine is null ? null : terms => TermEvidence.OfAll(terms, input.Mine);
+            var laps = new List<string>();
             var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, askLine, main.AskTerm, askAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax,
-                evidenceOf, ListEntryNotes.Of(extracted.Recipes.Templates, extracted.Recipes.LiteralLists));
+                evidenceOf, ListEntryNotes.Of(extracted.Recipes.Templates, extracted.Recipes.LiteralLists),
+                lap: (what, took) => laps.Add($"{what}: {took.TotalSeconds:F1} s"));
+            steps.Add("translation timing: " + string.Join("; ", laps));
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the questions that got no reply read (a server that failed, a reply that could not be read): a line the model answered and the checks refused is an answer, said as « left out »
             translationMissing = answered.Unanswered("translation") + answered.Unanswered("glossary") + answered.Unanswered("lexicon");

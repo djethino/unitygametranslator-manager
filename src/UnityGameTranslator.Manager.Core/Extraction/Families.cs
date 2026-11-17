@@ -98,10 +98,19 @@ public static class Families
     /// </summary>
     /// <param name="plan">How the questions are cut: the first at the bound, the others by what the server said it cost (<see cref="PromptPlan"/>).</param>
     /// <param name="announce">Told, before the first question, the most the step may ask (the windows at the bound, plus the code assemblies): calibration can only make it fewer.</param>
+    /// <param name="earlier">The families an earlier pass found: kept as they are, and only the containers none of them names are asked.</param>
     public static FamiliesReading Of(IEnumerable<GameUnit> units, string sourceLanguage, PromptPlan plan, SceneObjects? world,
-                                     IAnswers<string> windows, IAnswers<string> merge, IAnswers<bool> code, Action<int>? announce = null)
+                                     IAnswers<string> windows, IAnswers<string> merge, IAnswers<bool> code, Action<int>? announce = null, IReadOnlyList<RecordedFamily>? earlier = null)
     {
         var containers = HypothesesQuestion.Of(units);
+        // THE FAMILIES OF AN EARLIER PASS ARE KEPT (the prototype's `--reuse`): a container they know is not asked again; only the containers they do not know — a script that failed to read, a file the game
+        // has gained — are asked, and their families come after the kept ones. Without them every window from the first change on is cut again, and asked again.
+        if (earlier is not null)
+        {
+            var known = earlier.SelectMany(f => f.Members).ToHashSet(StringComparer.Ordinal);
+            containers = new HypothesesQuestion.Containers(containers.CodeByUse.Where(c => !known.Contains(c.Name)).ToList(), containers.Others.Where(c => !known.Contains(c.Name)).ToList());
+        }
+
         var notes = new List<string>();
         var missing = new List<QuestionNotRecorded>();
 
@@ -159,6 +168,6 @@ public static class Families
             catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add("the merge was not answered: the families are kept as found"); }
         }
 
-        return new FamiliesReading(merged.Concat(codeFamilies).ToList(), notes, missing, shown.Count, containers.CodeByUse.Count);
+        return new FamiliesReading((earlier ?? Array.Empty<RecordedFamily>()).Concat(merged).Concat(codeFamilies).ToList(), notes, missing, shown.Count, containers.CodeByUse.Count);
     }
 }

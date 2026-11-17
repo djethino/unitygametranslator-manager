@@ -158,6 +158,7 @@ internal static class Program
         Run("ColdChainAnswersChecks.State", ColdChainAnswersChecks.State);
         Run("FamiliesChecks.Reading", FamiliesChecks.Reading);
         Run("FamiliesChecks.Step", FamiliesChecks.Step);
+        Run("FamiliesChecks.Reusing", FamiliesChecks.Reusing);
         Run("PassModelChecks.Asking", PassModelChecks.Asking);
         Run("PassModelChecks.GivingTheServerBack", PassModelChecks.GivingTheServerBack);
         Run("StuckQuestionChecks.Cutting", StuckQuestionChecks.Cutting);

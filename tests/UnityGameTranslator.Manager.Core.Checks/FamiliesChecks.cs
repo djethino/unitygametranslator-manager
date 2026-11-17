@@ -105,4 +105,34 @@ internal static class FamiliesChecks
         Program.Check(nobodyCode.Missing.Count == 1 && nobodyCode.Families.Last().Holds == "no" && nobodyCode.Notes.Any(n => n.Contains("code:Game.dll", StringComparison.Ordinal)),
             "a code assembly whose question nobody could answer is named, and counted as holding no text rather than invented", string.Join(" | ", nobodyCode.Notes));
     }
+
+    public static void Reusing()
+    {
+        Program.Section("Families: those of an earlier pass are kept, only the containers they do not know are asked");
+
+        var units = new List<GameUnit>
+        {
+            Unit("textasset:a.json|items[*].name", "Sword of dawn and the long road home", "Shield of the old kings"),
+            Unit("textasset:b.json|items[*].name", "Bow of the hunter in the deep green forest", "Quiver"),
+            Unit("code:Game.dll|call Text::Set", "Hello player", "Press any key"),
+        };
+        string Answer(string q) => "{\"families\":[" + Family("Items", new[] { q.Contains("a.json", StringComparison.Ordinal) ? "C1" : "C2" }, "yes", how: "a json") + "]}";
+        var merge = new Said<string>(q => "{\"groups\":[]}");
+        var first = Families.Of(units, "English", 300, null, new Said<string>(Answer), merge, new Said<bool>(q => true));
+
+        // the game gained a file: with the earlier families, ONE window is asked (the new container's), the code assembly and the two windows before are not
+        units.Add(Unit("textasset:c.json|items[*].name", "Ring of the river under the mountain", "Cloak"));
+        var windows = new Said<string>(q => "{\"families\":[" + Family("Rings", new[] { "C1" }, "yes", how: "a json") + "]}");
+        var code = new Said<bool>(q => true);
+        var kept = Families.Of(units, "English", 300, null, windows, merge, code, earlier: first.Families);
+        Program.Check(windows.Asked.Count == 1 && windows.Asked[0].Contains("c.json", StringComparison.Ordinal) && !windows.Asked[0].Contains("a.json", StringComparison.Ordinal) && code.Asked.Count == 0,
+            "only the container the earlier families do not know is asked: no window of the known ones, no code assembly", $"{windows.Asked.Count} windows, {code.Asked.Count} code questions");
+        Program.Check(kept.Families.Take(first.Families.Count).SequenceEqual(first.Families) && kept.Families.Count == first.Families.Count + 1 && kept.Families[first.Families.Count].Name == "Rings",
+            "the earlier families stay as they were, first, and the new container's family comes after them", string.Join(" | ", kept.Families.Select(f => f.Name)));
+
+        // without them every window is asked again (what a pass over a changed game costs today)
+        var again = new Said<string>(Answer);
+        Families.Of(units, "English", 300, null, again, merge, new Said<bool>(q => true));
+        Program.Check(again.Asked.Count == 3, "without the earlier families every container is asked again", again.Asked.Count.ToString());
+    }
 }

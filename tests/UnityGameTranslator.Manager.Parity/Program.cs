@@ -1615,6 +1615,9 @@ internal static class Program
         Console.WriteLine($"MIXED   scripts [{string.Join(",", scripts)}]; lines flagged by us {ours.Count}, rows of the prototype {theirs.Count}, both {ours.Count(p => theirs.ContainsKey(p.Key))}, same words {ours.Count(p => theirs.TryGetValue(p.Key, out var w) && w == p.Value)}, only ours {ours.Count(p => !theirs.ContainsKey(p.Key))}, only theirs {theirs.Count(p => !ours.ContainsKey(p.Key))}");
         foreach (var p in ours.Where(p => !theirs.ContainsKey(p.Key)).Take(4)) Console.WriteLine("        only ours: " + p.Key.Replace("\n", "\\n") + " | " + p.Value);
         foreach (var p in theirs.Where(p => !ours.ContainsKey(p.Key)).Take(4)) Console.WriteLine("        only theirs: " + p.Key.Replace("\n", "\\n") + " | " + p.Value);
+        // why a row of the prototype is not one of ours: is it a text of the file, a derived one, has it an answer, what a word of it is today
+        foreach (var p in theirs.Where(p => !ours.ContainsKey(p.Key)))
+            Console.WriteLine($"        WHY {p.Key.Substring(0, Math.Min(30, p.Key.Length)).Replace('\n', ' ')}: key {keys.Contains(p.Key)}, derived {derived.IsDerived(p.Key)}, line {(lines.TryGetValue(p.Key, out var lv) ? (lv == p.Key ? "same as key" : "yes") : "none")}, words now {(lines.TryGetValue(p.Key, out var l2) ? string.Join(",", MixedWordsRepass.Of(p.Key, l2, scripts)) : "-")}");
         return 0;
     }
 

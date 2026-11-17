@@ -1387,9 +1387,18 @@ internal static class Program
             {
                 var found = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
                 using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+                // a file of the old shape (the prototype's) holds its templates' slots WITH their form (`[!L*a:t4=b]`); the format 2 holds the form on the entries' lines, the slot without it (`[!L*a=b]`):
+                // the old lines are put in the format 2's form before they are compared, so that only a real difference counts
+                var oldTemplates = doc.RootElement.TryGetProperty("_lists", out var lists) && lists.ValueKind == System.Text.Json.JsonValueKind.Object && lists.TryGetProperty("templates", out var templates)
+                    ? templates.EnumerateObject().Select(t => t.Name).ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
+                var slot = new System.Text.RegularExpressions.Regex(@"\[!L\*([^\]:=*]+)(\*)?(?::([^\]=]+))?(?:=([^\]]+))?\]");
                 foreach (var p in doc.RootElement.EnumerateObject())
                     if (p.Value.ValueKind == System.Text.Json.JsonValueKind.Object && p.Value.TryGetProperty("v", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String)
-                        found[p.Name] = (v.GetString()!, p.Value.TryGetProperty("term", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.True);
+                    {
+                        string text = v.GetString()!;
+                        if (oldTemplates.Contains(p.Name)) text = slot.Replace(text, m => "[!L*" + m.Groups[1].Value + m.Groups[2].Value + (m.Groups[4].Success ? "=" + m.Groups[4].Value : "") + "]");
+                        found[p.Name] = (text, p.Value.TryGetProperty("term", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.True);
+                    }
                 return found;
             }
 

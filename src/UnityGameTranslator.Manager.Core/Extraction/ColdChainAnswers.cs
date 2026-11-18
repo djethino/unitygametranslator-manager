@@ -45,6 +45,9 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
 
     public static string Draw(string question, int number) => question + DrawMark + number;
 
+    /// <summary>What a model reads of a question as the ledger holds it: the question alone, never the number of its draw (one more line under the texts shown changes the answer).</summary>
+    public static string Sent(string asked) => IsDraw(asked, out var question, out _) ? question : asked;
+
     /// <summary>Splits a question as the ledger holds it into the question and the number of its draw; false when it is no draw.</summary>
     public static bool IsDraw(string asked, out string question, out int number)
     {

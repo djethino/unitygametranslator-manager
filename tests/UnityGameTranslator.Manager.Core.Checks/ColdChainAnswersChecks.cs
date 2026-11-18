@@ -6,6 +6,8 @@ namespace UnityGameTranslator.Manager.Core.Checks;
 /// <summary>The steps of the cold chain asking through the one door of a real pass: the routing's draws, the count of what was asked and what was already answered, a stop and a resume.</summary>
 internal static class ColdChainAnswersChecks
 {
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     private static string NewFolder() => Path.Combine(Path.GetTempPath(), "ugt-check-chain-answers-" + Guid.NewGuid().ToString("N"));
 
     public static void Asking()
@@ -54,6 +56,11 @@ internal static class ColdChainAnswersChecks
             Program.Check(odd, "a reply that is not the object of the schema is no answer, never taken for one", "");
             Program.Check(AskedRoutes.IsDraw(AskedRoutes.Draw("a question\nwith two lines", 3), out var back, out int number) && back == "a question\nwith two lines" && number == 3
                           && !AskedRoutes.IsDraw("a question", out _, out _), "a draw is told from the question it numbers, and a plain question is no draw", "");
+            Program.Check(AskedRoutes.Sent(AskedRoutes.Draw("a question\n- its one text", 2)) == "a question\n- its one text" && AskedRoutes.Sent("a plain question") == "a plain question",
+                "the number of a draw is the ledger's, never read by the model: it would stand as one more text under the question", AskedRoutes.Sent(AskedRoutes.Draw("q", 2)));
+            string passModel = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Core", "Extraction", "PassModel.cs")));
+            Program.Check(passModel.Contains("AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), sent,", StringComparison.Ordinal),
+                "a structured question goes to the server without the number of its draw", "PassModel.AskWith");
 
             // a question nobody can answer is counted and leaves the line without a translation; a stop is not swallowed
             var person = new CancellationTokenSource();

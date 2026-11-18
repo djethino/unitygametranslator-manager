@@ -38,11 +38,11 @@ public static class ShapingQuestion
             .Where(g => g.Count() > 1).OrderByDescending(g => g.Count()).Take(6).Select(g => $"\"{Clip(g.Key!, 30)}\" ({g.Count()})"));
         string first = Top(t => t.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault());
         string last = Top(t => t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).LastOrDefault());
-        if (first.Length > 0) sb.Append($"Pieces that start many texts: {first}\n");
-        if (last.Length > 0) sb.Append($"Pieces that end many texts: {last}\n");
+        if (first.Length > 0) sb.Append($"Pieces that start many texts: {first}{QuestionLines.End}");
+        if (last.Length > 0) sb.Append($"Pieces that end many texts: {last}{QuestionLines.End}");
         int n = Math.Min(12, distinct.Count);
-        sb.Append("Texts as stored:\n");
-        for (int i = 0; i < n; i++) sb.Append("  " + Clip(distinct[i * distinct.Count / n], 160) + "\n");
+        sb.Append("Texts as stored:" + QuestionLines.End);
+        for (int i = 0; i < n; i++) sb.Append("  " + Clip(distinct[i * distinct.Count / n], 160) + QuestionLines.End);
         return sb.ToString();
     }
 
@@ -139,7 +139,7 @@ public static class ShapingQuestion
         {
             string raw = distinct[i * distinct.Count / n];
             var after = Apply(ts, raw).ToList();
-            sb.Append($"  stored: {Clip(raw, 140)}\n  shown:  {(after.Count == 0 ? "(nothing)" : string.Join(" ⏐ ", after.Select(a => Clip(a, 140))))}\n");
+            sb.Append($"  stored: {Clip(raw, 140)}\n  shown:  {(after.Count == 0 ? "(nothing)" : string.Join(" ⏐ ", after.Select(a => Clip(a, 140))))}{QuestionLines.End}");
         }
         return sb.ToString();
     }

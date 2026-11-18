@@ -91,9 +91,9 @@ texts themselves). If you give a reason, a few words.
                 if (Len(line.ToString()) + Len(add) > room) { line.Append(" …"); break; }
                 line.Append(add);
             }
-            sb.Append(line).Append('\n');
+            sb.Append(line).Append(QuestionLines.End);
         }
-        if (world?.Line(u, room) is { } neighbours) sb.Append("    ").Append(neighbours).Append('\n');
+        if (world?.Line(u, room) is { } neighbours) sb.Append("    ").Append(neighbours).Append(QuestionLines.End);
         // the fields of its assets whose value changes from one asset to another — fields of the ASSET itself: the "field"
         // selector filters by a property of the whole asset (a field of one entry of an array changes from entry to entry)
         var own = u.Asset.Where(a => a >= 0).Distinct().ToList();
@@ -109,7 +109,7 @@ texts themselves). If you give a reason, a few words.
                     if (Len(line.ToString()) + Len(add) > room) { line.Append(" …"); break; }
                     line.Append(add);
                 }
-                sb.Append(line).Append('\n');
+                sb.Append(line).Append(QuestionLines.End);
             }
         return sb.ToString();
     }

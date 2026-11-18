@@ -1,0 +1,3 @@
+# The words a model is asked are written in these files, some as raw strings whose line ends are the file's own:
+# a checkout that rewrote them would change the questions, and the answers with them.
+src/UnityGameTranslator.Manager.Core/Extraction/Questions/*.cs text eol=lf

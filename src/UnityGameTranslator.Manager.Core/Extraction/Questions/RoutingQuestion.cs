@@ -28,8 +28,8 @@ public sealed class Place
 /// copies of its file shown apart.
 ///
 /// Port of the prototype's `RouteBench.Body` and `Languages.RouteThree`; the questions recorded by the prototype are the
-/// proof (<see cref="RecordedAnswers"/>): every one of them is built here to the character, but for its line ends — the
-/// prototype wrote them with the system's (CRLF on Windows), a question is written with LF here, the same on every system.
+/// proof (<see cref="RecordedAnswers"/>): every one of them is built here to the character, line ends included
+/// (<see cref="QuestionLines.End"/>: the prototype's, written as a constant).
 /// </summary>
 public static class RoutingQuestion
 {
@@ -61,17 +61,18 @@ public static class RoutingQuestion
         bool any = p.Versions.Count > 0;
         var picked = Picked(p);
         var sb = new StringBuilder();
-        sb.Append($"Where the game keeps them: {p.Location}\n");
-        sb.Append($"How many: {p.Texts.Count} texts, {p.Texts.Distinct().Count()} different\n");
-        if (p.NextTo is { } n) sb.Append($"Next to them: {n}\n");
+        const string end = QuestionLines.End;
+        sb.Append($"Where the game keeps them: {p.Location}{end}");
+        sb.Append($"How many: {p.Texts.Count} texts, {p.Texts.Distinct().Count()} different{end}");
+        if (p.NextTo is { } n) sb.Append($"Next to them: {n}{end}");
         string OtherCopies(int i) => string.Join(" | ", p.Versions.Select(v => v[i]).Where(t => t != null).Distinct());
-        sb.Append("Some of its texts, one per line:\n");
-        foreach (int i in picked) sb.Append($"- {Clip(p.Texts[i], 90)}\n");
+        sb.Append($"Some of its texts, one per line:{end}");
+        foreach (int i in picked) sb.Append($"- {Clip(p.Texts[i], 90)}{end}");
         if (any)
         {
-            sb.Append('\n');
-            sb.Append($"For comparison only: the game stores the same records in {p.Versions.Count} other file(s), in another script. They are NOT texts of this place.\n");
-            foreach (int i in picked) if (OtherCopies(i) is { Length: > 0 } r) sb.Append($"- {Clip(p.Texts[i], 40)}: {r}\n");
+            sb.Append(end);
+            sb.Append($"For comparison only: the game stores the same records in {p.Versions.Count} other file(s), in another script. They are NOT texts of this place.{end}");
+            foreach (int i in picked) if (OtherCopies(i) is { Length: > 0 } r) sb.Append($"- {Clip(p.Texts[i], 40)}: {r}{end}");
         }
         return sb.ToString().TrimSpacesEnd();
     }

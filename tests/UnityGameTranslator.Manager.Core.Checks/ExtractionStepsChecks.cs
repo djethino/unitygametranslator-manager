@@ -69,7 +69,7 @@ internal static class ExtractionStepsChecks
         var shaped = ExtractionReplay.Shape(new[] { plain, tagged }, record);
         Program.Check(shaped.Units.Select(u => u.Id).SequenceEqual(new[] { "field:G.A:name", "field:G.B:line", "field:G.B:line|shown" }), "the stored form stays; the shown form is ADDED beside it, only for a unit with hidden parts", string.Join(", ", shaped.Units.Select(u => u.Id)));
         Program.Check(shaped.Units[2].Texts.SequenceEqual(new[] { "Hello", "Goodbye", "Again" }) && shaped.Asked == 2 && shaped.Hidden == 1 && shaped.Accepted == 1 && shaped.Missing.Count == 0, "the speakers are gone from the shown form", string.Join("|", shaped.Units[2].Texts));
-        Program.Check(shaped.Log.Contains("hidden parts: yes") && shaped.Log.Contains("attempt 1: [{\"op\":\"regex_replace\"") && shaped.Log.Contains("  stored: ann: Hello\n  shown:  Hello\n"), "the log says what was asked and what became of it", "");
+        Program.Check(shaped.Log.Contains("hidden parts: yes") && shaped.Log.Contains("attempt 1: [{\"op\":\"regex_replace\"") && shaped.Log.Contains("  stored: ann: Hello\n  shown:  Hello\r\n"), "the log says what was asked and what became of it", "");
 
         // a first answer that writes text the game does not store is refused and asked again, the correction appended
         string retry = ShapingQuestion.TransformsQuestion(FactsB) + ShapingQuestion.Invented("\"ann: Hello\" became \"ann: Salut\"");
@@ -169,7 +169,7 @@ internal static class ExtractionStepsChecks
 
         string prompt = SelectionQuestion.Prompt(new RecordedFamily("Texts", new[] { "field:G.Row" }, "yes", "a table", "the languages", "its header"), "field:G.Row", "English", new[] { u }, new HashSet<string> { u.Id }, assets, null, 32768)!;
         Program.Check(prompt.StartsWith("Family: Texts\nHow it stores its texts: a table\nWhere English was seen: the languages — its header\n\nContainer: field:G.Row\nUnits:\nU1 | component: G.Row, field: Languages | 4 texts | samples: Hello ⏐ Bonjour ⏐ Salut ⏐ Hi\n")
-                      && prompt.Contains("    array \"rows[*].Languages.Array\": 2 positions — [0] Hello (2 texts); [1] Bonjour (2 texts);\n") && prompt.Contains("    asset field \"m_Locale\": en (2 texts); fr (2 texts);\n"),
+                      && prompt.Contains("    array \"rows[*].Languages.Array\": 2 positions — [0] Hello (2 texts); [1] Bonjour (2 texts);\r\n") && prompt.Contains("    asset field \"m_Locale\": en (2 texts); fr (2 texts);\r\n"),
             "the question: the family's words, then each unit with its facts — arrays by position, fields that change", prompt.Replace("\n", " / "));
         Program.Check(SelectionQuestion.Prompt(new RecordedFamily("T", new[] { "c" }, "yes"), "c", "English", new[] { u }, new HashSet<string> { u.Id }, assets, null, 40) is null,
             "a question that does not fit the room a prompt may take is not asked, never cut", "");

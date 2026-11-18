@@ -47,6 +47,14 @@ internal static class ExtractionQuestionsChecks
             Program.Check(RoutingAnswer.Of(new[] { "all", "all" }) == "all" && RoutingAnswer.Of(new[] { "all", "none", "none" }) == "none"
                           && RoutingAnswer.Of(new[] { "all", "some", "none" }) == "all" && RoutingAnswer.Of(new[] { "some", "none" }) is null && RoutingAnswer.Of(new[] { "some" }) is null,
                 "the answer is the majority; a three-way tie keeps more; two that differ without a third say nothing", "");
+
+            // a question is sent with the line ends the prototype's answers were measured with: LF where its words hold one, CR LF between the lines of its list
+            string asked = RoutingQuestion.Of("English", new Place { Location = "a field", Texts = new List<string> { "One text.", "Another text." } });
+            Program.Check(asked == "How many of these texts are written in English?\n\nWhere the game keeps them: a field\r\nHow many: 2 texts, 2 different\r\nSome of its texts, one per line:\r\n- One text.\r\n- Another text.",
+                "a routing question is written to the character as the prototype wrote it, line ends included: with LF alone the same model answers other places differently", asked.Replace("\r", "<CR>").Replace("\n", "<LF>"));
+            string shaped = ShapingQuestion.Facts(Unit("field:G.C:f", "One text.", "Another text."));
+            Program.Check(shaped == "Where the game keeps them: component: G.C, field: f (2 texts)\nPieces that end many texts: \"text.\" (2)\r\nTexts as stored:\r\n  One text.\r\n  Another text.\r\n",
+                "the facts of a formatting question too: LF after the place, CR LF after each line of its list", shaped.Replace("\r", "<CR>").Replace("\n", "<LF>"));
         }
         finally { Directory.Delete(folder, true); }
     }
@@ -75,19 +83,19 @@ internal static class ExtractionQuestionsChecks
             Paths = { "row0", "row1", "row2", "row3" },
         };
         Program.Check(RoutingQuestion.Of("English", column) ==
-            "How many of these texts are written in English?\n\nWhere the game keeps them: file: f, table column 1, first cell: \"name\"\nHow many: 4 texts, 4 different\nSome of its texts, one per line:\n- Sword\n- Shield\n- Axe",
+            "How many of these texts are written in English?\n\nWhere the game keeps them: file: f, table column 1, first cell: \"name\"\r\nHow many: 4 texts, 4 different\r\nSome of its texts, one per line:\r\n- Sword\r\n- Shield\r\n- Axe",
             "a column's header cell is not a text of the column; the rest, one per line", RoutingQuestion.Of("English", column).Replace("\n", " / "));
 
         var many = new Place { Id = "field:G.C:x", Location = "component: G.C, field: x", NextTo = "on the same objects as its 20 texts: G.D on 3 (k: v);" };
         for (int i = 0; i < 20; i++) { many.Texts.Add("text " + i); many.Paths.Add("p" + i); }
         string body = RoutingQuestion.Body(many);
-        Program.Check(body.Contains("Next to them: on the same objects as its 20 texts: G.D on 3 (k: v);\n") && body.Contains("- text 0\n- text 2\n- text 5\n- text 7\n- text 10\n- text 12\n- text 15\n- text 17"),
+        Program.Check(body.Contains("Next to them: on the same objects as its 20 texts: G.D on 3 (k: v);\r\n") && body.Contains("- text 0\r\n- text 2\r\n- text 5\r\n- text 7\r\n- text 10\r\n- text 12\r\n- text 15\r\n- text 17"),
             "eight texts spread over the place, and what sits next to it", body.Replace("\n", " / "));
 
         var copied = new Place { Id = "textasset:f|a", Location = "file: f, path: a", Texts = { "Sword", "Shield", "Axe" }, Paths = { "x", "y", "z" } };
         copied.Versions.Add(new List<string?> { "Epee", null, "Hache" });
         string apart = RoutingQuestion.Body(copied);
-        Program.Check(apart.EndsWith("- Axe\n\nFor comparison only: the game stores the same records in 1 other file(s), in another script. They are NOT texts of this place.\n- Sword: Epee\n- Axe: Hache"),
+        Program.Check(apart.EndsWith("- Axe\r\n\r\nFor comparison only: the game stores the same records in 1 other file(s), in another script. They are NOT texts of this place.\r\n- Sword: Epee\r\n- Axe: Hache"),
             "the other copies of a file come APART, after the texts, said not to be texts of this place", apart.Replace("\n", " / "));
 
         var instruction = RoutingInstruction.Of("Space Game", "English", "French");
@@ -107,7 +115,7 @@ internal static class ExtractionQuestionsChecks
             var other = Unit("textasset:Ids|x", "id_1", "id_2");
             var absent = Unit("textasset:New|x", "Bow");
             var all = new List<GameUnit> { english, copy, other, absent };
-            string Q(GameUnit u) => RoutingQuestion.Of("English", RoutingQuestion.PlaceOf(u, null, RoutingQuestion.VersionsIndex(all))).Replace("\n", "\r\n");
+            string Q(GameUnit u) => RoutingQuestion.Of("English", RoutingQuestion.PlaceOf(u, null, RoutingQuestion.VersionsIndex(all)));
             string Json(string answers, GameUnit u) => System.Text.Json.JsonSerializer.Serialize(Q(u)) + ":" + answers;
             string path = Path.Combine(folder, "route-three.byquestion.json");
             File.WriteAllText(path, "{" + string.Join(",", new[] { Json("[\"all\",\"all\"]", english), Json("[\"some\",\"some\"]", copy), Json("[\"none\",\"none\",\"none\"]", other) }) + "}");

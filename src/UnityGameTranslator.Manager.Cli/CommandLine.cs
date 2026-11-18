@@ -123,7 +123,7 @@ public static class CommandLine
               forget <path or name>        Forget the answers given for a game (--runtime, --arch, --force)
               ai [--test] [--model M]      Find a local AI server, optionally translate one line
               smart-pass <game> --work F   Run the Smart pass on a game, in the folder F (never the game's own)
-                  [--from English] [--into French] [--through <phase>] [--model M] [--no-wait]
+                  [--from English] [--into French] [--through <phase>] [--model M] [--model kind=M] [--no-wait]
                   [--mine <copy of the game's translation file> [--complete-to <file>]]
               ai --compare a,b,c            Score several models on the job UGT Mod asks of them
               ai --suite --model M          Put one model through UGT Mod's instructions, hardest last
@@ -1047,7 +1047,7 @@ public static class CommandLine
     /// <summary>
     /// THE SMART PASS, from the command line, by the same engine as the button (<see cref="SmartPassRunner"/>: the same guards, the same answers kept, the same journal). The pass works in a folder
     /// the caller gives (<c>--work</c>, a copy of a game's <c>smart</c> folder to begin from what is already answered), never in the game's own, and writes nothing into the game: the file it makes
-    /// stays in that folder. The server and the models are those of Smart defaults and Mod defaults, read and never changed; <c>--model</c> asks every kind of one model instead.
+    /// stays in that folder. The server and the models are those of Smart defaults and Mod defaults, read and never changed; <c>--model M</c> asks every kind of one model instead, <c>--model kind=M</c> one kind only.
     /// </summary>
     private static async Task<int> SmartPassAsync(string[] args)
     {
@@ -1067,10 +1067,24 @@ public static class CommandLine
 
         var report = inventory.BuildReport(game);
         var settings = new SettingsStore(platform).Current;
-        string? only = ValueOf(args, "--model");
-        Func<string, SmartChoice> choiceOf = kind => only is not null
-            ? new SmartChoice(new SmartKindChoice { Model = only }, SmartChoiceSource.AllActions)
-            : SmartResolver.For(kind, settings.Smart, true, null, null);
+        // --model M asks every kind of action of M; --model kind=M (as many as wanted) asks that one kind of M, the others keeping --model M or Smart defaults
+        string? only = null;
+        var perKind = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            if (!string.Equals(args[i], "--model", StringComparison.OrdinalIgnoreCase)) continue;
+            string value = args[i + 1];
+            int equals = value.IndexOf('=');
+            if (equals < 0) { only = value; continue; }
+            string named = value[..equals];
+            if (SmartKinds.Of(named) is null) { Console.WriteLine($"No such kind of action: {named}."); return 1; }
+            perKind[named] = value[(equals + 1)..];
+        }
+        Func<string, SmartChoice> choiceOf = kind => perKind.TryGetValue(kind, out var forKind)
+            ? new SmartChoice(new SmartKindChoice { Model = forKind }, SmartChoiceSource.AllActions)
+            : only is not null
+                ? new SmartChoice(new SmartKindChoice { Model = only }, SmartChoiceSource.AllActions)
+                : SmartResolver.For(kind, settings.Smart, true, null, null);
         var server = SmartServers.For(settings.Smart, settings.AiUrl, settings.AiApiKey);
         string from = ValueOf(args, "--from") ?? "English", into = ValueOf(args, "--into") ?? "French";
         string? through = ValueOf(args, "--through");

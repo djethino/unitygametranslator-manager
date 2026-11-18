@@ -58,6 +58,12 @@ internal static class ColdChainAnswersChecks
                           && !AskedRoutes.IsDraw("a question", out _, out _), "a draw is told from the question it numbers, and a plain question is no draw", "");
             Program.Check(AskedRoutes.Sent(AskedRoutes.Draw("a question\n- its one text", 2)) == "a question\n- its one text" && AskedRoutes.Sent("a plain question") == "a plain question",
                 "the number of a draw is the ledger's, never read by the model: it would stand as one more text under the question", AskedRoutes.Sent(AskedRoutes.Draw("q", 2)));
+            var heard = new List<string>();
+            var asIs = new PassAsker(new QuestionLedger(NewFolder()), "shaping", "m", "none", "r", 1, null, q => { heard.Add(q); return "{\"answer\":\"yes\"}"; });
+            asIs.Ask("a place\r\n  its text\r\n");
+            asIs.Ask("a place\n  its text\n");
+            Program.Check(heard.Count == 1 && heard[0] == "a place\r\n  its text\r\n",
+                "the model reads a question with the line ends it was written with; the ledger keeps it with LF alone, so the same question written the other way is not asked twice", string.Join(" | ", heard.Select(h => h.Replace("\r", "<CR>").Replace("\n", "<LF>"))));
             string passModel = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "UnityGameTranslator.Manager.Core", "Extraction", "PassModel.cs")));
             Program.Check(passModel.Contains("AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), sent,", StringComparison.Ordinal),
                 "a structured question goes to the server without the number of its draw", "PassModel.AskWith");

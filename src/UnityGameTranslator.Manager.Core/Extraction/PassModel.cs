@@ -34,7 +34,8 @@ public sealed record PassContext(string? Game, string SourceLanguage, string Tar
 /// <param name="Reasons">Whether the prototype let the model reason for it (`think`): advice for what a person chooses, never applied behind their back.</param>
 /// <param name="Free">Whether the answer is free text asked the mod's way (<see cref="LineTranslation"/>: the attempts, the repairs, the checks of the placeholders) rather than a JSON object of a schema.</param>
 /// <param name="Drawn">Whether the step asks one question several times and keeps each answer (<see cref="AskedRoutes.Draw"/>): the model reads the question alone, never the number of its draw.</param>
-public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons, bool Free = false, bool Drawn = false)
+/// <param name="Listed">Whether the step's question holds a list written with <see cref="QuestionLines.End"/>: the ledger keeps a question with LF alone, so the line end is told by the rule.</param>
+public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons, bool Free = false, bool Drawn = false, bool Listed = false)
 {
     public bool IsAskable => Instruction is not null && (Schema is not null || Free);
 }
@@ -47,10 +48,10 @@ public static class PassSteps
         new("hypotheses", "hypotheses", c => HypothesesQuestion.Instruction(c.SourceLanguage), HypothesesQuestion.Schema, true),
         new("hypotheses-merge", "hypotheses", _ => HypothesesQuestion.MergeInstruction, HypothesesQuestion.MergeSchema, true),
         new("hypotheses-code", "hypotheses", _ => HypothesesQuestion.CodeInstruction, ShapingQuestion.YesNoSchema, false),
-        new("routing", "routing", c => RoutingInstruction.Of(c.Game, c.SourceLanguage, c.TargetLanguage), RoutingQuestion.AnswerSchema, false, Drawn: true),
-        new("selection", "selection", c => SelectionQuestion.Instruction(c.SourceLanguage), SelectionQuestion.Schema, true),
-        new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
-        new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true),
+        new("routing", "routing", c => RoutingInstruction.Of(c.Game, c.SourceLanguage, c.TargetLanguage), RoutingQuestion.AnswerSchema, false, Drawn: true, Listed: true),
+        new("selection", "selection", c => SelectionQuestion.Instruction(c.SourceLanguage), SelectionQuestion.Schema, true, Listed: true),
+        new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Listed: true),
+        new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true, Listed: true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
         new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Drawn: true),
         new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
@@ -75,10 +76,12 @@ public static class PassSteps
 
     /// <summary>
     /// The fingerprint of what a step's answers depend on: its instruction AND its schema, so a change to either is another question. A step asked by draws also says that the model reads the
-    /// question without the number of its draw: an answer recorded when that number was sent with it answered another question, and is not read again.
+    /// question without the number of its draw: an answer recorded when that number was sent with it answered another question, and is not read again. A step whose question holds a list
+    /// says the line end the list is sent with, for the same reason: the ledger keeps every question with LF alone, so two line ends would read as one question.
     /// </summary>
     public static string RuleOf(PassStep step, PassContext context) =>
-        QuestionLedger.RuleOf((step.Instruction?.Invoke(context) ?? "(not written)") + "\n\u001F" + (step.Schema ?? "") + (step.Drawn ? "\n\u001Fthe draw's number is not sent" : ""));
+        QuestionLedger.RuleOf((step.Instruction?.Invoke(context) ?? "(not written)") + "\n\u001F" + (step.Schema ?? "") + (step.Drawn ? "\n\u001Fthe draw's number is not sent" : "")
+                              + (step.Listed ? "\n\u001Fa list ends its lines with U+000D U+000A" : ""));
 }
 
 /// <summary>A pass could not ask: the kind has no model chosen, the server refused the request, or the step's question is not written. Said whole; nothing is recorded for it.</summary>

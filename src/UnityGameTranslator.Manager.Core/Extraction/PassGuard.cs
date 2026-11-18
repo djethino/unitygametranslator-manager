@@ -122,7 +122,9 @@ public sealed class PassAsker
         if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
         _guard?.Check(_step);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        answer = _ask(q);
+        // 🔴 The model reads the question AS IT WAS WRITTEN: the ledger alone keeps it with LF (one question, however a file was checked out). A list sent with other line ends than the ones
+        // its answers were measured with is answered differently on the places a model hesitates over (QuestionLines).
+        answer = _ask(question);
         Progress?.Sent(clock.Elapsed);
         if (Reads?.Invoke(answer) is { } unreadable)
         {

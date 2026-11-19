@@ -150,6 +150,9 @@ internal static class StreamedAnswerChecks
         Program.Check(empty.Kind == AiFailureKind.Empty && empty.Sentence == "The model returned an empty answer.", "a stream that finishes with nothing in it is an empty answer", empty.Sentence);
         var blank = Ask(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"  \"}}]}", Encoding.UTF8, "application/json") });
         Program.Check(blank.Kind == AiFailureKind.Empty, "a whole answer that is blank is an empty answer too", blank.Sentence);
+        var noBody = Ask(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("", Encoding.UTF8, "application/json") });
+        Program.Check(noBody.Kind == AiFailureKind.Cut && noBody.Sentence == "The answer stopped before the end.",
+            "a status that says yes over no body at all is an answer that never began (the server's engine went away), never « not a chat answer »: the address is right", noBody.Sentence);
         var refused = Ask(_ => Sse("end", "data: {\"error\":{\"message\":\"context length exceeded\"}}"));
         Program.Check(refused.Kind == AiFailureKind.Refused && refused.Sentence == "The AI server refused the request: context length exceeded.", "an error fragment is the server's refusal, in its words", refused.Sentence);
         var denied = Ask(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });

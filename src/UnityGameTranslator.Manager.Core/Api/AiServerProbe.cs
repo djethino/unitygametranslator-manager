@@ -862,6 +862,9 @@ public sealed class AiServerProbe
         if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
         {
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            // 🔴 Nothing at all under a status that says yes: the server went away before the first character (its engine died on the question before, seen with a server short of
+            // memory). An answer that never began, not « something that is not a chat answer »: the address is right, and nothing here is for a person to correct.
+            if (Spaces.IsBlank(body)) { LastFailure = new AiFailure(AiFailureKind.Cut, address, model, Characters: 0); return null; }
             LastPromptTokens = ReadPromptTokens(body);
             var whole = ReadFirstChoice(body);
             LastFinishReason = FinishReasonOf(body);

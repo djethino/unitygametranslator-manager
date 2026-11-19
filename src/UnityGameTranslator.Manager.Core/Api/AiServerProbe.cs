@@ -793,6 +793,11 @@ public sealed class AiServerProbe
 
             var payload = JsonSerializer.Serialize(fields);
 
+            // 🔴 A connection can go dead with neither end saying so (seen: the answer written by the server, nothing of it reaching us, both sides waiting for eight hours). While this
+            // question is silent it is watched (SilentQuestion): the watch ends the exchange through `exchange`, never through the caller's `ct`, so a stop stays a stop.
+            using var exchange = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var silence = new SilentQuestion();
+            Task watching = WatchSilenceAsync(silence, baseUrl, fields, apiKey, exchange, address, model, withoutReasoning: rung == "none", loading, heard);
             try
             {
                 heard?.Invoke(loading ? $"Loading the model {model}…" : $"Waiting for the model {model}…");
@@ -806,9 +811,10 @@ public sealed class AiServerProbe
                     request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 
                 // The headers are enough: the answer is read as it comes, a fragment at a time
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, exchange.Token).ConfigureAwait(false);
+                silence.Sign();
 
-                if (response.IsSuccessStatusCode) return await ReadAnswerAsync(response, address, model, apiKey, heard, ct).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode) return await ReadAnswerAsync(response, address, model, apiKey, heard, exchange.Token, silence).ConfigureAwait(false);
 
                 int status = (int)response.StatusCode;
                 string error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -834,6 +840,13 @@ public sealed class AiServerProbe
             {
                 throw;
             }
+            // The watch ended it (its proof is in the journal: AiServerProbe.SilentQuestionEnded). An answer that will never come: cut, asked again once like any other.
+            catch (OperationCanceledException ended) when (silence.Dead)
+            {
+                Journal.Note("AiServerProbe.SilentQuestion", $"{address} {model}: the exchange was ended by its watch ({ended.GetType().Name})");
+                LastFailure = new AiFailure(AiFailureKind.Cut, address, model, Characters: 0);
+                return null;
+            }
             // Before any answer: nothing is there to talk to (refused, no such host, a connection that never opened)
             catch (HttpRequestException ex)
             {
@@ -848,16 +861,258 @@ public sealed class AiServerProbe
                 LastFailure = new AiFailure(AiFailureKind.Unreadable, address, model);
                 return null;
             }
+            finally
+            {
+                // the exchange is over, however it ended: the watch has nothing left to look at
+                silence.Over();
+                await watching.ConfigureAwait(false);
+            }
         }
 
         return null;
+    }
+
+    /// <summary>How often a silent question is looked at: the prototype's (`prototypes/recipe-probe/Ai.cs:166`, where the look was at the server's list of loaded models). A look, not a limit on the answer.</summary>
+    public TimeSpan SilenceLook { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// ONE QUESTION WHILE IT SAYS NOTHING. Every sign of life of its exchange is counted (the headers, each fragment of the stream); the watch reads the count, and is told when the
+    /// exchange is over.
+    /// </summary>
+    private sealed class SilentQuestion
+    {
+        private long _signs;
+        private readonly TaskCompletionSource _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly System.Diagnostics.Stopwatch _sinceSign = System.Diagnostics.Stopwatch.StartNew();
+
+        public long Signs => Interlocked.Read(ref _signs);
+        public void Sign() { Interlocked.Increment(ref _signs); lock (_sinceSign) _sinceSign.Restart(); }
+
+        /// <summary>How long the exchange has said nothing.</summary>
+        public TimeSpan Silent { get { lock (_sinceSign) return _sinceSign.Elapsed; } }
+        public Task Ended => _over.Task;
+        public void Over() => _over.TrySetResult();
+
+        /// <summary>Set by the watch, before it ends the exchange: the question was answered elsewhere while this exchange stayed silent.</summary>
+        public volatile bool Dead;
+    }
+
+    /// <summary>What a server says of its own work, asked while a question of ours is silent.</summary>
+    public enum ServerWork
+    {
+        /// <summary>It does not say, or what it says cannot be read: nothing is concluded, and it is not asked again for this question.</summary>
+        Unknown,
+        /// <summary>It says it has nothing in progress and nothing waiting: a question of ours it has been silent on will never be answered.</summary>
+        Nothing,
+        /// <summary>It says something is in progress or waiting: ours may be it. Nothing is concluded.</summary>
+        Busy,
+        /// <summary>It says it holds this model in its own memory, and nothing of what it does with it.</summary>
+        HoldsTheModel,
+    }
+
+    /// <summary>
+    /// WHAT A SERVER SAYS OF ITS WORK — per server, since none of this is in the OpenAI-compatible surface they otherwise share (the same family as the socle's
+    /// <see cref="ModelMemory"/>). Read against each server's own documentation (2026-11-19):
+    ///
+    /// | server | route | what it says |
+    /// |---|---|---|
+    /// | vLLM | GET /metrics (always there) | `vllm:num_requests_running` and `vllm:num_requests_waiting`: the requests it runs and holds, by model |
+    /// | llama.cpp llama-server | GET /metrics (with `--metrics`) | `llamacpp:requests_processing` and `llamacpp:requests_deferred` |
+    /// | llama.cpp llama-server | GET /slots (there unless `--no-slots`) | each slot's `is_processing` |
+    /// | Ollama | GET /api/ps | the models in its memory, with their size: not what it does with them |
+    /// | LM Studio | GET /api/v0/models | each model's `state` (« loaded »): not what it does with it |
+    ///
+    /// ⚠ No server says which one it is, so each route is tried in this order until one is understood; a route a server does not know answers « not found » at once. Only a server on this
+    /// machine or network is ever asked (<see cref="Endpoints.IsOnYourOwnNetwork"/>): a provider elsewhere, or a relay to one, is asked nothing.
+    /// </summary>
+    public async Task<ServerWork> WorkOfAsync(string baseUrl, string model, string? apiKey = null, CancellationToken ct = default)
+    {
+        if (!Endpoints.IsOnYourOwnNetwork(baseUrl)) return ServerWork.Unknown;
+        string root = Endpoints.RootOf(baseUrl);
+
+        if (await SaysAsync(root + "/metrics", apiKey, ct).ConfigureAwait(false) is { } metrics)
+        {
+            if (GaugesOf(metrics, "vllm:num_requests_running", "vllm:num_requests_waiting") is { } held) return held > 0 ? ServerWork.Busy : ServerWork.Nothing;
+            if (GaugesOf(metrics, "llamacpp:requests_processing", "llamacpp:requests_deferred") is { } processed) return processed > 0 ? ServerWork.Busy : ServerWork.Nothing;
+        }
+
+        if (await SaysAsync(root + "/slots", apiKey, ct).ConfigureAwait(false) is { } slots && SlotsBusy(slots) is { } busy) return busy ? ServerWork.Busy : ServerWork.Nothing;
+        if (await PlacementAsync(baseUrl, model, ct).ConfigureAwait(false) is not null) return ServerWork.HoldsTheModel;
+        if (await SaysAsync(root + "/api/v0/models", apiKey, ct).ConfigureAwait(false) is { } listed && SaysLoaded(listed, model)) return ServerWork.HoldsTheModel;
+        return ServerWork.Unknown;
+    }
+
+    /// <summary>The body a route of the server answers with a success status, or null: the route is not this server's, or the server is not there.</summary>
+    private async Task<string?> SaysAsync(string url, string? apiKey, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!string.IsNullOrEmpty(apiKey)) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false) : null;
+        }
+        catch (Exception ex) when (Reading.RequestFailed(ex, ct))
+        {
+            // asked of every kind of server: one that is not there for this route is the expected answer of most
+            Journal.Note("AiServerProbe.Says", $"{Sanitize.Url(url)}: {ex.GetType().Name}");
+            return null;
+        }
+    }
+
+    /// <summary>The sum of the named gauges of a Prometheus text (every label of each), or null when the text holds none of them: it is another server's.</summary>
+    public static double? GaugesOf(string metrics, params string[] names)
+    {
+        double sum = 0;
+        bool any = false;
+        foreach (string raw in metrics.Split('\n'))
+        {
+            string line = raw.TrimSpaces();
+            if (line.Length == 0 || line[0] == '#') continue;
+            foreach (string name in names)
+            {
+                // `name{labels} value` or `name value`: the name ends at the brace or the space, never in the middle of a longer name
+                if (!line.StartsWith(name, StringComparison.Ordinal) || line.Length == name.Length || (line[name.Length] != '{' && line[name.Length] != ' ')) continue;
+                int at = line.LastIndexOf(' ');
+                if (at < 0 || !double.TryParse(line.AsSpan(at + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value)) continue;
+                sum += value;
+                any = true;
+            }
+        }
+
+        return any ? sum : null;
+    }
+
+    /// <summary>Whether any slot of a llama-server is at work, or null when the text is not its list of slots.</summary>
+    public static bool? SlotsBusy(string slots)
+    {
+        if (!slots.TrimSpacesStart().StartsWith("[", StringComparison.Ordinal)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(slots);
+            bool any = false, busy = false;
+            foreach (var slot in document.RootElement.EnumerateArray())
+            {
+                if (slot.ValueKind != JsonValueKind.Object || !slot.TryGetProperty("is_processing", out var processing) || processing.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+                any = true;
+                busy |= processing.GetBoolean();
+            }
+
+            return any ? busy : null;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.SlotsBusy", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Whether LM Studio's list of models says this one is loaded.</summary>
+    public static bool SaysLoaded(string listed, string model)
+    {
+        if (!listed.TrimSpacesStart().StartsWith("{", StringComparison.Ordinal)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(listed);
+            if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return false;
+            foreach (var entry in data.EnumerateArray())
+                if (entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() == model
+                    && entry.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String && state.GetString() == "loaded")
+                    return true;
+            return false;
+        }
+        catch (JsonException ex)
+        {
+            Faults.Say("AiServerProbe.SaysLoaded", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// THE WATCH OF A SILENT QUESTION. At each look (<see cref="SilenceLook"/>) that passed with no sign of life, three things, the first for every server and every question:
+    ///
+    /// 1. the person is told how long nothing has come (Stop is theirs);
+    /// 2. the server is asked what it says of its own work (<see cref="WorkOfAsync"/>). One that says it has NOTHING in progress and nothing waiting will never answer a question it has
+    ///    been silent on: the exchange is ended and the caller asks again once (<see cref="AskAgainOnceAsync"/>). One that says it is busy is left alone, however long;
+    /// 3. a server that only says it holds the model in its own memory is asked the SAME question for one token, on a connection of its own — only for a question asked without
+    ///    reasoning (one the model reasons on may be silent for as long as it thinks, where a server keeps the reasoning to itself). A server still reading the first makes the second
+    ///    wait its turn, or sends the first's fragments meanwhile: nothing is ended. A second that comes back while the first has still said nothing proves the first is dead.
+    ///
+    /// 🔴 A second question is never asked of a server that does not say, itself, that the model is in its memory: behind any other address there may be a relay to a provider that bills
+    /// each question, or several machines, where one answering proves nothing about the other. There, the system watches the connection (the keep-alive of <see cref="Net.Http"/>) and
+    /// the person reads the silence on the screen.
+    /// </summary>
+    private async Task WatchSilenceAsync(SilentQuestion question, string baseUrl, Dictionary<string, object?> fields, string? apiKey, CancellationTokenSource exchange, string address, string model,
+                                         bool withoutReasoning, bool loading, Action<string>? heard)
+    {
+        bool askTheServer = !loading;
+        while (true)
+        {
+            long before = question.Signs;
+            if (await Task.WhenAny(question.Ended, Task.Delay(SilenceLook)).ConfigureAwait(false) == question.Ended) return;
+            if (question.Signs != before) continue;
+
+            heard?.Invoke($"{(loading ? "Loading" : "Waiting for")} the model {model}… No sign from the server for {SilenceSaid(question.Silent)}.");
+            if (!askTheServer) continue;
+
+            var work = await WorkOfAsync(baseUrl, model, apiKey).ConfigureAwait(false);
+            if (question.Ended.IsCompleted) return;
+            if (work == ServerWork.Unknown) { askTheServer = false; continue; }
+            if (work == ServerWork.Busy || question.Signs != before) continue;
+
+            string proof = "the server says it has nothing in progress and nothing waiting";
+            if (work == ServerWork.HoldsTheModel)
+            {
+                if (!withoutReasoning) continue;
+                bool answeredElsewhere = await AnswersOneTokenAsync(question, baseUrl, fields, apiKey, address).ConfigureAwait(false);
+                if (question.Ended.IsCompleted) return;
+                if (!answeredElsewhere || question.Signs != before) continue;
+                proof = "the same question, asked for one token on another connection, was answered";
+            }
+
+            Journal.Event("AiServerProbe.SilentQuestionEnded", $"server={address} model={model} silent={SilenceSaid(question.Silent)} | {proof} while this one had said nothing: the exchange is ended and asked again");
+            question.Dead = true;
+            exchange.Cancel();
+            return;
+        }
+    }
+
+    /// <summary>A silence as the screen says it: whole seconds under a minute, whole minutes from there.</summary>
+    public static string SilenceSaid(TimeSpan silent) =>
+        silent.TotalSeconds < 60 ? $"{(int)silent.TotalSeconds} s" : $"{(int)silent.TotalMinutes} min";
+
+    /// <summary>The question of an exchange, asked again for ONE token and whole (no stream) on a connection of its own: true when the server answered it with a success status.</summary>
+    private async Task<bool> AnswersOneTokenAsync(SilentQuestion question, string baseUrl, Dictionary<string, object?> fields, string? apiKey, string address)
+    {
+        var one = new Dictionary<string, object?>(fields) { ["stream"] = false, [_negotiation.TokenField] = 1 };
+        one.Remove("stream_options");
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(one), Encoding.UTF8, "application/json");
+            using var client = _chatClients();
+            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoints.Chat(baseUrl)) { Content = content };
+            if (!string.IsNullOrEmpty(apiKey)) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+            var sending = client.SendAsync(request, HttpCompletionOption.ResponseContentRead, stop.Token);
+            // the exchange it watches ended first: its answer is no longer needed
+            if (await Task.WhenAny(sending, question.Ended).ConfigureAwait(false) != sending) { stop.Cancel(); return false; }
+            using var response = await sending.ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (Reading.RequestFailed(ex, stop.Token) || ex is HttpRequestException)
+        {
+            // the server is not there for this second question either: nothing is proved about the first
+            Faults.Say("AiServerProbe.AnswersOneToken", ex, address);
+            return false;
+        }
     }
 
     /// <summary>
     /// What a successful answer says, read as it arrives. A server that streams sends `data:` lines, each a fragment (the words, or the thinking before them: either one is the sign that it
     /// is working); one that sends the whole answer at once is read as it always was. The failure of an answer that began and did not end is <see cref="AiFailureKind.Cut"/>.
     /// </summary>
-    private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string address, string model, string? apiKey, Action<string>? heard, CancellationToken ct)
+    private async Task<string?> ReadAnswerAsync(HttpResponseMessage response, string address, string model, string? apiKey, Action<string>? heard, CancellationToken ct, SilentQuestion? silence = null)
     {
         if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
         {
@@ -886,6 +1141,7 @@ public sealed class AiServerProbe
             string? line;
             while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) is not null)
             {
+                silence?.Sign();
                 // `event:` and `:` comment lines carry nothing of the answer
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
                 string data = line.Substring(5).Trim();

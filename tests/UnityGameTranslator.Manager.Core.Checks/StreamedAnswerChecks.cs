@@ -17,19 +17,29 @@ internal static class StreamedAnswerChecks
         public List<string> Bodies { get; } = new();
         public List<string> Resident { get; } = new();
         public List<string> Unloaded { get; } = new();
+        /// <summary>What the server says each resident model takes of its own memory; 0: it does not say (a server that is no engine, or a relay).</summary>
+        public long ResidentSize { get; set; }
+        /// <summary>The routes of its own this server answers, by path, with what it says there.</summary>
+        public Dictionary<string, string> Routes { get; } = new(StringComparer.Ordinal);
         public HttpStatusCode PsStatus { get; set; } = HttpStatusCode.OK;
         public Func<int, HttpResponseMessage> Respond { get; set; } = _ => throw new InvalidOperationException("no script");
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/api/ps", StringComparison.Ordinal))
-                return new HttpResponseMessage(PsStatus) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { models = Resident.Select(name => new { name }) }), Encoding.UTF8, "application/json") };
+                return new HttpResponseMessage(PsStatus) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { models = Resident.Select(name => new { name, size = ResidentSize, size_vram = ResidentSize }) }), Encoding.UTF8, "application/json") };
             if (request.RequestUri.AbsolutePath.EndsWith("/api/generate", StringComparison.Ordinal))
             {
                 using var asked = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
                 Unloaded.Add(asked.RootElement.GetProperty("model").GetString()!);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
             }
+
+            // what a server says of itself on a route of its own (its metrics, its slots, its list of models); a route it does not have is not found
+            if (request.Method == HttpMethod.Get)
+                return Routes.TryGetValue(request.RequestUri.AbsolutePath, out var said)
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(said, Encoding.UTF8, "text/plain") }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound);
 
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             return Respond(Bodies.Count - 1);
@@ -153,6 +163,98 @@ internal static class StreamedAnswerChecks
         var noBody = Ask(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("", Encoding.UTF8, "application/json") });
         Program.Check(noBody.Kind == AiFailureKind.Cut && noBody.Sentence == "The answer stopped before the end.",
             "a status that says yes over no body at all is an answer that never began (the server's engine went away), never « not a chat answer »: the address is right", noBody.Sentence);
+
+        // a connection that died with neither end saying so: the same question, asked for one token elsewhere, comes back while the first says nothing
+        var deadLine = new Scripted { Respond = i => i == 0 ? Sse("wait")
+            : i == 1 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"{\"},\"finish_reason\":\"length\"}]}", Encoding.UTF8, "application/json") }
+            : Sse("end", Words("{\"answer\":\"yes\"}"), Finished, Done), ResidentSize = 1 };
+        deadLine.Resident.Add("m");
+        var deadProbe = ProbeOver(deadLine);
+        deadProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var revived = deadProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, "none").GetAwaiter().GetResult();
+        Program.Check(revived.Reply == "{\"answer\":\"yes\"}" && deadLine.Bodies.Count == 3 && deadLine.Bodies[1].Contains("\"stream\":false", StringComparison.Ordinal) && deadLine.Bodies[1].Contains("_tokens\":1", StringComparison.Ordinal),
+            "a question that says nothing while the same one, asked for one token on another connection, is answered will never answer: it is ended and asked again once", $"{deadLine.Bodies.Count} requests, reply {revived.Reply ?? revived.Refusal}");
+
+        // a server still busy with the first makes the second wait its turn: nothing is proved, nothing is ended, and the person's Stop is still a stop
+        using var halt = new CancellationTokenSource();
+        var busy = new Scripted { Respond = _ => Sse("wait"), ResidentSize = 1 };
+        busy.Resident.Add("m");
+        var busyProbe = ProbeOver(busy);
+        busyProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var asking = busyProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, "none", halt.Token);
+        bool endedAlone = asking.Wait(TimeSpan.FromMilliseconds(600));
+        halt.Cancel();
+        Exception? halted = null;
+        try { asking.GetAwaiter().GetResult(); } catch (OperationCanceledException ex) { halted = ex; }
+        Program.Check(!endedAlone && halted is not null && busy.Bodies.Count == 2 && busyProbe.LastFailure is null,
+            "while the second question waits its turn the first is left alone, however long: only the person ends it", $"ended alone: {endedAlone}, {busy.Bodies.Count} requests");
+
+        // 🔴 a server that does not say the model is in its own memory may be a relay to a provider that bills each question: no second question, ever — only the silence is said
+        using var haltRelay = new CancellationTokenSource();
+        var relay = new Scripted { Respond = i => i == 0 ? Sse("wait") : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") } };
+        var relayProbe = ProbeOver(relay);
+        relayProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var relaySaid = new List<string>();
+        var relayed = relayProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, "none", haltRelay.Token, heard: text => { lock (relaySaid) relaySaid.Add(text); });
+        bool relayEnded = relayed.Wait(TimeSpan.FromMilliseconds(400));
+        haltRelay.Cancel();
+        Exception? relayHalted = null;
+        try { relayed.GetAwaiter().GetResult(); } catch (OperationCanceledException ex) { relayHalted = ex; }
+        bool silenceSaid; lock (relaySaid) silenceSaid = relaySaid.Any(t => t.Contains("No sign from the server for ", StringComparison.Ordinal));
+        Program.Check(!relayEnded && relayHalted is not null && relay.Bodies.Count == 1 && silenceSaid,
+            "a server that does not say it holds the model in its own memory is never asked a second question (it could bill it): the screen says how long nothing has come", $"{relay.Bodies.Count} requests, silence said: {silenceSaid}");
+        Program.Check(AiServerProbe.SilenceSaid(TimeSpan.FromSeconds(59.9)) == "59 s" && AiServerProbe.SilenceSaid(TimeSpan.FromSeconds(125)) == "2 min", "a silence is said in whole seconds, then whole minutes", AiServerProbe.SilenceSaid(TimeSpan.FromSeconds(125)));
+
+        // a server that says of itself it has nothing in progress and nothing waiting: the silent question is dead, with no second question — and whether the model reasons or not
+        var idle = new Scripted { Respond = i => i == 0 ? Sse("wait") : Sse("end", Words("{\"answer\":\"yes\"}"), Finished, Done) };
+        idle.Routes["/metrics"] = "# TYPE vllm:num_requests_running gauge\nvllm:num_requests_running{model_name=\"m\"} 0.0\nvllm:num_requests_waiting{model_name=\"m\"} 0.0\nvllm:num_requests_waiting_by_reason{reason=\"capacity\"} 7.0\n";
+        var idleProbe = ProbeOver(idle);
+        idleProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var afterIdle = idleProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, null).GetAwaiter().GetResult();
+        Program.Check(afterIdle.Reply == "{\"answer\":\"yes\"}" && idle.Bodies.Count == 2,
+            "a server whose own count of requests running and waiting is zero will never answer the silent question: it is ended and asked again, and no question is asked to find out", $"{idle.Bodies.Count} requests, reply {afterIdle.Reply ?? afterIdle.Refusal}");
+
+        // a server that says a slot is at work is left alone, however long
+        using var haltSlot = new CancellationTokenSource();
+        var atWork = new Scripted { Respond = _ => Sse("wait") };
+        atWork.Routes["/slots"] = "[{\"id\":0,\"is_processing\":false},{\"id\":1,\"is_processing\":true}]";
+        var atWorkProbe = ProbeOver(atWork);
+        atWorkProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var slotAsked = atWorkProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, "none", haltSlot.Token);
+        bool slotEnded = slotAsked.Wait(TimeSpan.FromMilliseconds(400));
+        haltSlot.Cancel();
+        Exception? slotHalted = null;
+        try { slotAsked.GetAwaiter().GetResult(); } catch (OperationCanceledException ex) { slotHalted = ex; }
+        Program.Check(!slotEnded && slotHalted is not null && atWork.Bodies.Count == 1, "a server that says one of its slots is at work is left alone: the question may be the one it works on", $"{atWork.Bodies.Count} requests");
+
+        Program.Check(AiServerProbe.GaugesOf("vllm:num_requests_running{model_name=\"a\"} 2.0\nvllm:num_requests_running{model_name=\"b\"} 1.0\nvllm:num_requests_waiting 0", "vllm:num_requests_running", "vllm:num_requests_waiting") == 3
+                      && AiServerProbe.GaugesOf("vllm:num_requests_running_total 9\n# vllm:num_requests_running 4", "vllm:num_requests_running") is null
+                      && AiServerProbe.GaugesOf("llamacpp:requests_processing 0\nllamacpp:requests_deferred 0", "llamacpp:requests_processing", "llamacpp:requests_deferred") == 0,
+            "the gauges of a server's metrics are summed over their labels; a longer name or a comment is not the gauge, and a text without them is another server's", "");
+        Program.Check(AiServerProbe.SlotsBusy("[{\"is_processing\":false}]") == false && AiServerProbe.SlotsBusy("[{\"is_processing\":true},{\"is_processing\":false}]") == true
+                      && AiServerProbe.SlotsBusy("[]") is null && AiServerProbe.SlotsBusy("[{\"id\":0}]") is null && AiServerProbe.SlotsBusy("<html>") is null,
+            "the slots of a server say whether one is at work; a list that is not of slots says nothing", "");
+        Program.Check(AiServerProbe.SaysLoaded("{\"data\":[{\"id\":\"m\",\"state\":\"loaded\"},{\"id\":\"n\",\"state\":\"not-loaded\"}]}", "m") && !AiServerProbe.SaysLoaded("{\"data\":[{\"id\":\"n\",\"state\":\"not-loaded\"}]}", "n")
+                      && !AiServerProbe.SaysLoaded("not found", "m"),
+            "a server's list of models says which one it holds loaded", "");
+        var elsewhere = new Scripted();
+        elsewhere.Routes["/metrics"] = "vllm:num_requests_running 0\nvllm:num_requests_waiting 0";
+        Program.Check(ProbeOver(elsewhere).WorkOfAsync("https://api.example.com/v1", "m").GetAwaiter().GetResult() == AiServerProbe.ServerWork.Unknown
+                      && ProbeOver(elsewhere).WorkOfAsync(Url, "m").GetAwaiter().GetResult() == AiServerProbe.ServerWork.Nothing,
+            "a server that is not on this machine or network is asked nothing about its work, whatever it would say", "");
+
+        // a question the model reasons on may be silent for as long as it thinks: it is not watched
+        using var haltThought = new CancellationTokenSource();
+        var thinking = new Scripted { Respond = i => i == 0 ? Sse("wait") : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }, ResidentSize = 1 };
+        thinking.Resident.Add("m");
+        var thinkingProbe = ProbeOver(thinking);
+        thinkingProbe.SilenceLook = TimeSpan.FromMilliseconds(40);
+        var thought = thinkingProbe.AskStructuredAsync(Url, "m", "i", "q", Schema, null, haltThought.Token);
+        bool thoughtEnded = thought.Wait(TimeSpan.FromMilliseconds(400));
+        haltThought.Cancel();
+        Exception? thoughtHalted = null;
+        try { thought.GetAwaiter().GetResult(); } catch (OperationCanceledException ex) { thoughtHalted = ex; }
+        Program.Check(!thoughtEnded && thoughtHalted is not null && thinking.Bodies.Count == 1, "a question asked with the model's own reasoning is never asked a second time elsewhere", $"{thinking.Bodies.Count} requests");
         var refused = Ask(_ => Sse("end", "data: {\"error\":{\"message\":\"context length exceeded\"}}"));
         Program.Check(refused.Kind == AiFailureKind.Refused && refused.Sentence == "The AI server refused the request: context length exceeded.", "an error fragment is the server's refusal, in its words", refused.Sentence);
         var denied = Ask(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });

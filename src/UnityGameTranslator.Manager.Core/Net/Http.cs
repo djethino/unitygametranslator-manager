@@ -210,22 +210,54 @@ public static class Http
     /// uses the system proxy, which is what `new HttpClient()` did here before. The only reason
     /// this exists is that decompression has to be set on a handler, and "default" mode had none.
     /// </remarks>
-    private static HttpMessageHandler DefaultHandler() =>
-        new HttpClientHandler
+    private static HttpMessageHandler DefaultHandler()
+    {
+        var handler = Watched();
+        handler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+        return handler;
+    }
+
+    /// <summary>How long a connection may say nothing before the system asks the other end whether it is still there, how often it asks again, and how many unanswered asks end the connection.</summary>
+    public const int KeepAliveAfterSeconds = 30, KeepAliveEverySeconds = 5, KeepAliveAsks = 3;
+
+    /// <summary>
+    /// A handler whose connections the SYSTEM watches (TCP keep-alive): an end that went away without closing — a machine switched off, a path that stopped carrying anything — is found
+    /// by the system, and the read that was waiting on it fails instead of waiting for ever. It costs nothing of the server and says nothing about how long an answer may take: an end
+    /// that is there and merely slow answers the system's ask. Without it a read waits two hours before the system looks (its default), on an answer read with no time limit.
+    /// </summary>
+    private static SocketsHttpHandler Watched() => new()
+    {
+        ConnectCallback = async (context, ct) =>
         {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
+            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket, System.Net.Sockets.SocketOptionName.KeepAlive, true);
+                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveTime, KeepAliveAfterSeconds);
+                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveInterval, KeepAliveEverySeconds);
+                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveRetryCount, KeepAliveAsks);
+                await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                // the connection never opened: the socket is given back and the failure goes on to the caller, who says it (Describe)
+                socket.Dispose();
+                throw;
+            }
+        },
+    };
 
     /// <summary>
     /// Null for "default", which leaves HttpClient to its own defaults — the behaviour of every
     /// build before this existed, and the one that works for almost everybody.
     /// </summary>
-    private static HttpClientHandler? BuildHandler()
+    private static SocketsHttpHandler? BuildHandler()
     {
         var mode = (Proxy.Mode ?? "default").Trim().ToLowerInvariant();
         if (mode == "default") return null;
 
-        var handler = new HttpClientHandler();
+        var handler = Watched();
 
         try
         {

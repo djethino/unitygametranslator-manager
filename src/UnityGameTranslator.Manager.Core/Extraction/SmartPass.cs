@@ -80,7 +80,17 @@ public static class SmartPassPlan
 /// <param name="Mine">The lines of the translation a person already made (<see cref="ColdChainInput.Mine"/>): the ones they stand behind are never asked, and what they write for a term decides it.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
                                       SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
-                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null, CancellationToken GameStop = default);
+                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null, CancellationToken GameStop = default)
+{
+    /// <summary>
+    /// THE NAME A PASS GIVES OF A GAME — to the model, in every question that names it, and in the file it writes: what Unity recorded (`app.info`), the name the mod itself sends
+    /// (`Application.productName`) and writes in a translation file. The name of a library's manifest is the display name only, used when Unity recorded none.
+    ///
+    /// 🔴 Not a matter of display: the name is part of what the model reads. The same places of one game, asked with the library's longer title in place of the game's own name, were
+    /// answered « none » where the game's own name got « all » (15 places lost against 4, on a game whose two names differ).
+    /// </summary>
+    public static string NameOf(UnityGameTranslator.Manager.Core.Model.GameInstall game) => game.ProductName ?? game.Name;
+}
 
 /// <summary>How a pass ended.</summary>
 /// <param name="Result">What the chain made, when it went to the end.</param>

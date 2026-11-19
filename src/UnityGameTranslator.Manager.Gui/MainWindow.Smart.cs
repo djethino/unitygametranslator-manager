@@ -397,7 +397,7 @@ public partial class MainWindow
         string smartFolder = SmartGameState.Folder(_platform, path);
         SmartStarts.Begin(smartFolder, start);
 
-        var request = new SmartPassRequest(path, report.Game.Name, report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
+        var request = new SmartPassRequest(path, SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
             Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token);
         run.Wait.Changed = attention =>

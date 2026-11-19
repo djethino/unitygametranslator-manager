@@ -1123,7 +1123,7 @@ public static class CommandLine
                 lastFact = attention.Fact;
                 Console.WriteLine($"  {DateTime.Now:HH:mm:ss} WAITING {attention.Fact}{(attention.SecondsLeft is { } seconds ? $" Trying again in {seconds} s." : " Waiting for you: stop with Ctrl+C.")}");
             };
-        var request = new SmartPassRequest(game.Path, game.Name, null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress,
+        var request = new SmartPassRequest(game.Path, SmartPassRequest.NameOf(game), null, from, into, work, new AiServerProbe(), server, choiceOf, Through: through, Progress: progress,
             Wait: wait, ServerNow: () => { var now = new SettingsStore(platform).Current; return SmartServers.For(now.Smart, now.AiUrl, now.AiApiKey); }, Mine: mineLines);
         var outcome = await Task.Run(() => SmartPassRunner.Run(request, line =>
         {

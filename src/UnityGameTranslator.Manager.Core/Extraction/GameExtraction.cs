@@ -97,15 +97,14 @@ public sealed class GameKeys
 /// <param name="Recipes">What the recipes found: the templates and lists of the names the game glues.</param>
 /// <param name="Keys">Every key, ordered by its characters.</param>
 /// <param name="Units">For each unit, the keys of its texts: the texts the game itself ranges together.</param>
-/// <param name="Panels">For each key, the keys of the texts shown WITH it, from the scenes' tree (the smallest panel of its occurrences).</param>
 /// <param name="AddedByRecipes">How many keys the recipes' entries added.</param>
 /// <param name="WrittenAsFormat">How many format strings were also keyed as written, braces and all.</param>
-public sealed record ExtractedTexts(RecipeReading Recipes, IReadOnlyList<string> Keys, IReadOnlyList<KeyValuePair<string, List<string>>> Units, IReadOnlyList<KeyValuePair<string, List<string>>> Panels,
+public sealed record ExtractedTexts(RecipeReading Recipes, IReadOnlyList<string> Keys, IReadOnlyList<KeyValuePair<string, List<string>>> Units,
                                     int AddedByRecipes, int WrittenAsFormat, IReadOnlyList<string> Notes);
 
 /// <summary>
 /// WRITING THE EXTRACTION — the texts the game shows (what the player SEES of each kept text, the holes written the mod's way),
-/// the names its recipes glue, as keys; where each came from; the texts shown with each. Pure: the steps before it did the asking.
+/// the names its recipes glue, as keys; where each came from. Pure: the steps before it did the asking.
 /// Port of the end of the prototype's `--hypotheses`.
 /// </summary>
 public static class GameExtraction
@@ -113,10 +112,9 @@ public static class GameExtraction
     /// <param name="shown">The units as they are shown, holes written (<see cref="HolesReplay.Units"/>).</param>
     /// <param name="kept">The units the routing kept, as stored: a text as stored in one of them is a text the recipes may take.</param>
     /// <param name="all">Every unit of the game (<see cref="GameUnits.Of(GameInventory)"/>), the recipes' columns are found in.</param>
-    /// <param name="world">The scenes' tree; null when the game has none (no panels).</param>
     /// <param name="serialized">The values the assets hold per `Type.field` (<see cref="GameInventory.SerializedFields"/>).</param>
     public static ExtractedTexts Build(IReadOnlyList<GameUnit> shown, IReadOnlyList<GameUnit> kept, IReadOnlyList<GameUnit> all, CodeFacts facts, GameKeys keys,
-                                       SceneObjects? world, IReadOnlyDictionary<string, List<string>> serialized)
+                                       IReadOnlyDictionary<string, List<string>> serialized)
     {
         var notes = new List<string>();
         var shownKeys = shown.SelectMany(u => u.Texts).Select(keys.Key).ToHashSet(StringComparer.Ordinal);
@@ -150,36 +148,7 @@ public static class GameExtraction
             .Where(p => p.Keys.Count > 0).GroupBy(p => p.Id)
             .Select(g => new KeyValuePair<string, List<string>>(g.Key, g.SelectMany(p => p.Keys).Distinct().ToList())).ToList();
 
-        // …and the texts shown WITH each, from the scenes' tree: of its occurrences, the smallest panel — the other texts' keys. Texts
-        // of the SAME KIND only (same component class, same field): a state machine on the same objects filled the panels with its
-        // own strings.
-        var panels = new List<KeyValuePair<string, List<string>>>();
-        if (world != null)
-        {
-            var panelOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            var order = new List<string>();
-            foreach (var u in shown)
-                for (int i = 0; i < u.Texts.Count; i++)
-                {
-                    string k = keys.Key(u.Texts[i]);
-                    // a unit's path of a component's value is its field path
-                    string? cls = world.ClassOf(u.Asset[i]);
-                    if (cls == null) continue;
-                    string field = GameInventory.Generalize(u.Path[i]);
-                    string kind = cls + "|" + field;
-                    bool SameKind(int a) => world.KindsOf(a).Contains(kind);
-                    var around = world.Panel(u.Asset[i], SameKind)
-                        .SelectMany(a => world.TextsOf(a)).Where(t => GameInventory.Generalize(t.Field) == field).Select(t => keys.Key(t.Value))
-                        .Where(n => n != k).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-                    if (around.Count > 0 && (!panelOf.TryGetValue(k, out var was) || around.Count < was.Count))
-                    {
-                        if (!panelOf.ContainsKey(k)) order.Add(k);
-                        panelOf[k] = around;
-                    }
-                }
-            panels = order.Select(k => new KeyValuePair<string, List<string>>(k, panelOf[k])).ToList();
-        }
-        else notes.Add("the game has no scene tree: no panels");
-        return new ExtractedTexts(recipes, ordered, units, panels, added, written, notes);
+        // ⚠ No « panel » (the texts the scene shows with each): decided out of the translation on 2026-11-09, see SceneObjects.
+        return new ExtractedTexts(recipes, ordered, units, added, written, notes);
     }
 }

@@ -57,7 +57,7 @@ public sealed record ColdChainInput(string GameFolder, PrototypeRecord Record, s
 
 /// <summary>What the chain found, step by step, and the file it ended on.</summary>
 /// <param name="Steps">One line per step: what was asked, what the record answered, what it did not hold.</param>
-/// <param name="Extracted">The extraction (keys, units, panels, recipes) the file was made from.</param>
+/// <param name="Extracted">The extraction (keys, units, recipes) the file was made from.</param>
 /// <param name="Glossary">The terms the file marks.</param>
 /// <param name="NothingKept">Null when the file has lines; otherwise the fact that says where the chain ended up with none, and what to do about it (a pass that keeps nothing is not a result).</param>
 public sealed record ColdChainResult(IReadOnlyList<string> Steps, ExtractedTexts Extracted, GlossaryReading Glossary, ColdFileReading File, string? NothingKept = null);
@@ -245,8 +245,8 @@ public static class ColdChain
         Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units), holes.Missing.Count);
         Took("the code, tokens, variables and holes");
         guard?.Check("the keys");
-        var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), world, inv.SerializedFields());
-        steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units, {extracted.Panels.Count} with a panel; {extracted.Recipes.Templates.Count} templates");
+        var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), inv.SerializedFields());
+        steps.Add($"extraction: {extracted.Keys.Count} keys ({extracted.AddedByRecipes} from the recipes, {extracted.WrittenAsFormat} formats also as written), {extracted.Units.Count} units; {extracted.Recipes.Templates.Count} templates");
 
         Took("the keys and the recipes");
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);

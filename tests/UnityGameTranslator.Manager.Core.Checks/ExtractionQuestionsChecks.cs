@@ -154,8 +154,7 @@ internal static class ExtractionQuestionsChecks
             new[] { P("m_GameObject.m_FileID", "0"), P("m_GameObject.m_PathID", "11") },   // Quit, on object 11
             new[] { P("m_GameObject.m_FileID", "0"), P("m_GameObject.m_PathID", "10") },   // the key, on object 10 as well
         };
-        var tree = new SceneTreeFile("level0", null, new Dictionary<long, long> { [10] = 12, [11] = 12 });
-        var world = new SceneObjects(new[] { label, loc }, assets, new[] { tree });
+        var world = new SceneObjects(new[] { label, loc }, assets);
 
         var unit = new GameUnit { Id = label.Id, Texts = { "Start", "Quit" }, Path = { "text", "text" }, Last = { "", "" }, Asset = { 0, 1 } };
         Program.Check(world.Neighbours(unit).SequenceEqual(new[] { ("Game.Loc", 1, (string?)"key: MENU_START") }),
@@ -163,8 +162,6 @@ internal static class ExtractionQuestionsChecks
         Program.Check(world.Line(unit, 400) == "on the same objects as its 2 texts: Game.Loc on 1 (key: MENU_START);", "its line of facts", world.Line(unit, 400) ?? "(none)");
         Program.Check(world.Line(unit, 20) == "on the same objects as its 2 texts: …", "within the room it is given, an ellipsis says what is left out", world.Line(unit, 20) ?? "(none)");
         Program.Check(world.HasNeighbour(0) && !world.HasNeighbour(1) && world.Carries(0, "Game.Loc") && world.ClassOf(1) == "Game.Label", "who carries what", "");
-        Program.Check(world.Panel(0, _ => true).SequenceEqual(new[] { 2 }), "the panel of a label: the texts on its own object, when another one is there", string.Join(",", world.Panel(0, _ => true)));
-        Program.Check(world.Panel(0, m => m == 1).Count == 0, "a group found only at the top of the tree is the whole scene, not a panel", "");
     }
 
     public static void Families()

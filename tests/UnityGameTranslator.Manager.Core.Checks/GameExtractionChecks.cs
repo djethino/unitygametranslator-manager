@@ -46,7 +46,7 @@ internal static class GameExtractionChecks
         facts.Calls.Add(new CodeCall("System.String::Format", "G::Hide", new List<string> { "literal " + JsonText.Quote("Never shown {0}"), "int 3" }, new List<int> { -1, -1 }));
         var keys = GameKeys.Of(facts, Array.Empty<string>(), Array.Empty<(string, string)>());
         var shown = new[] { Unit("field:A:name", "Hits {0}", "Cycle {5}", "Hits {0}"), Unit("field:B:name", "Lv 2") };
-        var read = GameExtraction.Build(shown, shown, shown, facts, keys, null, new Dictionary<string, List<string>>());
+        var read = GameExtraction.Build(shown, shown, shown, facts, keys, new Dictionary<string, List<string>>());
 
         Program.Check(read.Keys.SequenceEqual(new[] { "Cycle [!v*0]", "Cycle {[!v*0]}", "Hits [!v*0]", "Hits {[!v*0]}", "Lv [!v*0]" }.OrderBy(k => k, StringComparer.Ordinal)),
             "a text is keyed once whatever its numbers; a braced slot is also keyed unbraced; a format string is also keyed as written, ordered by characters", string.Join(" | ", read.Keys));
@@ -54,6 +54,5 @@ internal static class GameExtractionChecks
         Program.Check(read.WrittenAsFormat == 1, "and the formats written as they are in the code are counted", read.WrittenAsFormat.ToString());
         Program.Check(read.Units.Count == 2 && read.Units[0].Key == "field:A:name" && read.Units[0].Value.SequenceEqual(new[] { "Cycle {[!v*0]}", "Hits [!v*0]" }.OrderBy(k => k, StringComparer.Ordinal)),
             "each unit says the keys of its texts, once each, in the order of its first text", string.Join(" | ", read.Units.Select(u => u.Key + "=" + string.Join(",", u.Value))));
-        Program.Check(read.Panels.Count == 0 && read.Notes.Contains("the game has no scene tree: no panels"), "a game with no scene tree has no panels, and says so", string.Join("; ", read.Notes));
     }
 }

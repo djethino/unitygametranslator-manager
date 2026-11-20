@@ -922,11 +922,10 @@ internal static class Program
             File.WriteAllText(Path.Combine(extractTo, "shown.json"), UnitsJson(shownUnits));
             File.WriteAllText(Path.Combine(extractTo, "kept.json"), UnitsJson(kept.Kept));
             var gameKeys = GameKeys.Of(codeFacts.Facts, tokens, markup);
-            var extracted = GameExtraction.Build(shownUnits, kept.Kept, units, codeFacts.Facts, gameKeys, world, inv.SerializedFields());
+            var extracted = GameExtraction.Build(shownUnits, kept.Kept, units, codeFacts.Facts, gameKeys, inv.SerializedFields());
             File.WriteAllText(Path.Combine(extractTo, "extracted-ours.json"), RecipeJson.Strings(extracted.Keys));
             File.WriteAllText(Path.Combine(extractTo, "extracted-units-ours.json"), RecipeJson.Map(extracted.Units));
-            File.WriteAllText(Path.Combine(extractTo, "extracted-panels-ours.json"), RecipeJson.Map(extracted.Panels));
-            Console.WriteLine($"C8      extracted {extracted.Keys.Count} keys ({extracted.AddedByRecipes} added by the recipes, {extracted.WrittenAsFormat} format strings also keyed as written), {extracted.Units.Count} units, {extracted.Panels.Count} keys with a panel");
+            Console.WriteLine($"C8      extracted {extracted.Keys.Count} keys ({extracted.AddedByRecipes} added by the recipes, {extracted.WrittenAsFormat} format strings also keyed as written), {extracted.Units.Count} units");
             // the file a cold translation leaves, from the answers the prototype's own file holds (the final answer of each key)
             if (Opt("--cold", null!) is string coldPath)
             {
@@ -947,7 +946,7 @@ internal static class Program
             }
 
             // against what the prototype last wrote (older than its last record on some games: said, not proven)
-            foreach (var (name, mine) in new[] { ("extracted.json", "extracted-ours.json"), ("extracted-units.json", "extracted-units-ours.json"), ("extracted-panels.json", "extracted-panels-ours.json") })
+            foreach (var (name, mine) in new[] { ("extracted.json", "extracted-ours.json"), ("extracted-units.json", "extracted-units-ours.json") })
             {
                 var theirs = Path.Combine(outDir, name);
                 if (!File.Exists(theirs)) { Console.WriteLine($"        {name}: the prototype wrote none"); continue; }
@@ -1122,25 +1121,23 @@ internal static class Program
     }
 
     // --extract-all <folder>: the extraction written from EVERY unit of the game taken as shown and as kept (no question asked, none replayed): what
-    // the writing does with the texts of games that have no record — their scenes' panels above all. units-witness --extract writes the prototype's.
+    // the writing does with the texts of games that have no record. units-witness --extract writes the prototype's.
     private static int ExtractAll(string game, string data, string folder)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Directory.CreateDirectory(folder);
         var inv = GameInventory.Read(game, data, GameInventory.MemoryLeft());
         var units = GameUnits.Of(inv);
-        var world = new SceneObjects(inv);
         var facts = (CodeReaders.For(game, data) ?? throw new InvalidOperationException("no reader reads this game's code")).Facts().Facts;
         var tokens = GameTokens.Find(facts, units).Tokens;
         var markup = GameTokens.MarkupReplacements(facts, units, tokens);
         string UnitsJson(IEnumerable<GameUnit> list) => Newtonsoft.Json.JsonConvert.SerializeObject(list.Select(u => new { u.Id, u.Texts, u.Last, u.Path, u.Asset }).ToList());
         File.WriteAllText(Path.Combine(folder, "shown.json"), UnitsJson(units));
         File.WriteAllText(Path.Combine(folder, "kept.json"), UnitsJson(units));
-        var extracted = GameExtraction.Build(units, units, units, facts, GameKeys.Of(facts, tokens, markup), world, inv.SerializedFields());
+        var extracted = GameExtraction.Build(units, units, units, facts, GameKeys.Of(facts, tokens, markup), inv.SerializedFields());
         File.WriteAllText(Path.Combine(folder, "extracted-ours.json"), RecipeJson.Strings(extracted.Keys));
         File.WriteAllText(Path.Combine(folder, "extracted-units-ours.json"), RecipeJson.Map(extracted.Units));
-        File.WriteAllText(Path.Combine(folder, "extracted-panels-ours.json"), RecipeJson.Map(extracted.Panels));
-        Console.WriteLine($"OURS    extracted {extracted.Keys.Count} keys ({extracted.AddedByRecipes} by recipes, {extracted.WrittenAsFormat} as written), {extracted.Units.Count} units, {extracted.Panels.Count} keys with a panel [{sw.Elapsed.TotalSeconds:F1}s, peak {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576} MB]");
+        Console.WriteLine($"OURS    extracted {extracted.Keys.Count} keys ({extracted.AddedByRecipes} by recipes, {extracted.WrittenAsFormat} as written), {extracted.Units.Count} units [{sw.Elapsed.TotalSeconds:F1}s, peak {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576} MB]");
         return 0;
     }
 

@@ -12,8 +12,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 ///
 /// ⚠ Where the prototype's defect is kept, to be equal to it: an object is named by the data file that holds it (the
 /// bundle, for an object inside a bundle), so two objects of two files of ONE bundle that share a number are taken for
-/// one, and the tree of a bundle that holds several files is the last one's. Said here so the day it matters is not a
-/// surprise; the fix is to name an object by its file inside the bundle too.
+/// one. Said here so the day it matters is not a surprise; the fix is to name an object by its file inside the bundle too.
 /// </summary>
 public sealed class SceneObjects
 {
@@ -22,22 +21,17 @@ public sealed class SceneObjects
     private readonly Dictionary<int, string> _classOf = new();               // asset → component class
     private readonly Dictionary<int, List<(string Field, string Value)>> _textsOf = new();   // asset → its texts
 
-    private readonly Dictionary<int, (string File, long Object)> _placeOf = new();                       // asset → its object in its file
-    private readonly Dictionary<(string File, long Object), List<int>> _under = new();                   // object → text assets in its subtree
-    private readonly Dictionary<string, Dictionary<long, long>> _parents;
-    private readonly Dictionary<int, HashSet<string>> _kinds = new();
+    // ⚠ The « panel » of a text (the texts its scene groups it with, climbing the scenes' tree) was computed here and kept for
+    // every key, and nothing used it: the person decided on 2026-11-09 that it does not enter the translation (its bench lost as
+    // much as it gained). Kept whole, a panel ran to thousands of texts on a large game. The scenes' tree is still READ by the
+    // inventory (GameInventory.Tree), for the day it is used again — then with a bounded neighbourhood, never the whole group.
 
-    public SceneObjects(GameInventory inventory) : this(inventory.Sources, inventory.Assets, inventory.Tree.Files) { }
+    public SceneObjects(GameInventory inventory) : this(inventory.Sources, inventory.Assets) { }
 
     /// <param name="sources">The sources of the inventory; the fields of components are what is used.</param>
     /// <param name="assets">The primitives of each asset that holds a text (<see cref="GameInventory.Assets"/>).</param>
-    /// <param name="trees">The tree of each serialized file that has parent links.</param>
-    public SceneObjects(IEnumerable<InventorySource> sources, IReadOnlyList<IReadOnlyList<KeyValuePair<string, string>>> assets, IEnumerable<SceneTreeFile> trees)
+    public SceneObjects(IEnumerable<InventorySource> sources, IReadOnlyList<IReadOnlyList<KeyValuePair<string, string>>> assets)
     {
-        // One tree per data file, the last serialized file of a bundle that has links standing for the bundle (see above).
-        _parents = new Dictionary<string, Dictionary<long, long>>(StringComparer.Ordinal);
-        foreach (var f in trees) _parents[f.File] = f.Parents.ToDictionary(p => p.Key, p => p.Value);
-
         var ids = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var s in sources.Where(s => !s.IsBlob && s.Id.StartsWith("field:", StringComparison.Ordinal)))
         {
@@ -66,50 +60,8 @@ public sealed class SceneObjects
                 _objectOf[v.Asset] = o;
                 if (!_assetsOf.TryGetValue(o, out var members)) _assetsOf[o] = members = new();
                 members.Add(v.Asset);
-
-                // its place in its file's tree, and every object above it holds it in its subtree
-                if (fileId == "0" && long.TryParse(pid, System.Globalization.CultureInfo.InvariantCulture, out long objectId))
-                {
-                    _placeOf[v.Asset] = (file, objectId);
-                    var up = _parents.TryGetValue(file, out var u) ? u : null;
-                    var seen = new HashSet<long>();
-                    for (long a = objectId; seen.Add(a);)
-                    {
-                        if (!_under.TryGetValue((file, a), out var under)) _under[(file, a)] = under = new();
-                        under.Add(v.Asset);
-                        if (up is null || !up.TryGetValue(a, out a)) break;
-                    }
-                }
             }
         }
-    }
-
-    /// <summary>
-    /// The texts shown WITH one: climbing from its object to its parents, the first whose subtree holds another text that
-    /// counts (the caller's kind) — the smallest group the scene itself puts the label in (a panel, a sign, a menu), no
-    /// size chosen by us. Empty when the text is on no object of a known tree, alone in its whole tree, or joined only at
-    /// the tree's top.
-    /// </summary>
-    public List<int> Panel(int asset, Func<int, bool> counts)
-    {
-        if (asset < 0 || !_placeOf.TryGetValue(asset, out var place) || !_parents.TryGetValue(place.File, out var up)) return new List<int>();
-        var seen = new HashSet<long>();
-        for (long o = place.Object; seen.Add(o);)
-        {
-            // a group found only at the top of the tree (an object with no parent) is the whole scene, no panel
-            if (_under.TryGetValue((place.File, o), out var members) && members.Any(m => m != asset && counts(m)))
-                return up.ContainsKey(o) || o == place.Object ? members.Where(m => m != asset && counts(m)).ToList() : new List<int>();
-            if (!up.TryGetValue(o, out o)) break;
-        }
-        return new List<int>();
-    }
-
-    /// <summary>The kinds of text an asset holds: its class and each generalized field, `Class|field` (computed once).</summary>
-    public HashSet<string> KindsOf(int asset)
-    {
-        if (!_kinds.TryGetValue(asset, out var k))
-            _kinds[asset] = k = ClassOf(asset) is string c ? TextsOf(asset).Select(t => c + "|" + GameInventory.Generalize(t.Field)).ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
-        return k;
     }
 
     /// <summary>The component class of a text's asset; null when unknown.</summary>

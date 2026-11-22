@@ -12,8 +12,9 @@ public enum SmartWayOut { None, OpenSmartDefaults, OpenModDefaults }
 public sealed record SmartRefusal(string Text, SmartWayOut WayOut);
 
 /// <summary>What a pass is about to be asked to do: the game, what the machine has, what is chosen.</summary>
+/// <param name="CannotApply">Why what a pass makes could never be put in this game now (the account the game is signed in with, <c>ServerIdentity</c>), or null. 🔴 A pass of hours whose file cannot be applied is an impasse (user, 2026-11-22: « je n'aurais même pas dû pouvoir lancer le smart »): it is not started, and the reason is said.</param>
 public sealed record SmartPassInputs(UnityRuntime Runtime, string GamePath, long Estimate, long FreeMemory,
-                                     SmartServer Server, Func<string, SmartChoice> ChoiceOf, string? From, string? Into);
+                                     SmartServer Server, Func<string, SmartChoice> ChoiceOf, string? From, string? Into, string? CannotApply = null);
 
 /// <summary>
 /// WHAT A PASS NEEDS BEFORE IT STARTS, and what it does not do: said before the click, where the control is greyed — never found out by clicking.
@@ -57,6 +58,7 @@ public static class SmartPassPlan
     {
         var refusals = new List<SmartRefusal>();
         if (WhyUnreadable(i.Runtime, i.GamePath) is { } unreadable) return new[] { new SmartRefusal(unreadable, SmartWayOut.None) };
+        if (i.CannotApply is { } cannot) return new[] { new SmartRefusal(cannot, SmartWayOut.None) };
 
         if (Spaces.IsBlank(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
         else if (Spaces.IsBlank(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));

@@ -334,8 +334,14 @@ public partial class MainWindow
 
         return new SmartPassInputs(report.Game.Runtime, path, estimate, UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryFree(),
             SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind),
-            Languages.NameOf(SmartLanguagesOf(report).From), Languages.NameOf(SmartLanguagesOf(report).Into));
+            Languages.NameOf(SmartLanguagesOf(report).From), Languages.NameOf(SmartLanguagesOf(report).Into), SmartCannotApply(report));
     }
+
+    /// <summary>Why a pass's file could never be applied to this game now: the account's refusal (the same reading as Apply's), with what it means for a pass; null when it could.</summary>
+    private string? SmartCannotApply(GameReport report) =>
+        ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl) is { CanWriteLocally: false } standing
+            ? (standing.Reason ?? standing.SetupRefusal) + " UGT Manager could not apply a Smart translation to it."
+            : null;
 
     /// <summary>
     /// The name of a game running now, or null: what a pass looks at before every request it sends (<see cref="PassModel.GameRunning"/>). The window's own answer (the sweep and the games being started, the one every guard on

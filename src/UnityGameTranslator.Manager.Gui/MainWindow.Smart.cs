@@ -482,6 +482,10 @@ public partial class MainWindow
             : tooNew ?? otherStart ?? standing.Reason ?? (waits ? "Puts this translation in this game. What is there now is backed up first." : "This game's translation already holds this pass."));
         apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
         panel.Children.Add(apply);
+        // 🔴 a grey Apply says WHY under it, not only in its tip (user, 2026-11-22: « je ne peux pas apply » with nothing said — a disabled button shows no tip on every system)
+        if (report.InstalledPluginVersion is null) panel.Children.Add(Note("Install UGT Mod in this game first.", Tone.Warning));
+        else if (running) panel.Children.Add(Note(GameWrites.RunningRefusal, Tone.Warning));
+        else if (!standing.CanWriteLocally && standing.Reason is { } why) panel.Children.Add(Note(why, Tone.Warning));
         if (tooNew is not null && report.InstalledPluginVersion is not null) panel.Children.Add(Note(tooNew, Tone.Warning));
         if (otherStart is not null) panel.Children.Add(Note(otherStart, Tone.Warning));
         else if (!waits && report.InstalledPluginVersion is not null) panel.Children.Add(Note("This game's translation already holds this pass.", Tone.Success));

@@ -632,7 +632,7 @@ public sealed class AiServerProbe
     /// </summary>
     private async Task<string?> AskOnceAsync(string baseUrl, string model, string systemPrompt,
                                              string? userContent, string? effort,
-                                             CancellationToken ct, string? apiKey, string? schema = null, Action<string>? heard = null)
+                                             CancellationToken ct, string? apiKey, string? schema = null, Action<string>? heard = null, double? temperature = null, int? seed = null)
     {
         // Two messages, split exactly as the mod splits them: the rules go in the system turn
         // and only the text to translate goes in the user turn.
@@ -659,8 +659,9 @@ public sealed class AiServerProbe
         int? maxTokens = schema is null ? Math.Max(200, (userContent ?? systemPrompt).Length * 2) : null;
 
         // The temperature of a question with a schema is the prototype's (`Ai.cs:90`, 0.2, the one every recorded answer was measured at); a line to translate keeps the mod's and the Model test's 0.
-        double temperature = schema is null ? 0.0 : StructuredTemperature;
-        return await AskAgainOnceAsync(() => SendAsync(baseUrl, model, messages, temperature, maxTokens, effort, ct, apiKey: apiKey, schema: schema, heard: heard), heard, ct)
+        // A caller asking for another draw of an answer that failed gives its own (AskStructuredAsync, the repair).
+        double drawn = temperature ?? (schema is null ? 0.0 : StructuredTemperature);
+        return await AskAgainOnceAsync(() => SendAsync(baseUrl, model, messages, drawn, maxTokens, effort, ct, seed, apiKey: apiKey, schema: schema, heard: heard), heard, ct)
             .ConfigureAwait(false);
     }
 
@@ -712,11 +713,12 @@ public sealed class AiServerProbe
     /// text, and a reply that only looks like the shape asked for would be read as a model that holds the action.
     /// </summary>
     public async Task<StructuredReply> AskStructuredAsync(string baseUrl, string model, string instruction, string question, string schema,
-                                                          string? effort, CancellationToken ct = default, string? apiKey = null, Action<string>? heard = null)
+                                                          string? effort, CancellationToken ct = default, string? apiKey = null, Action<string>? heard = null,
+                                                          double? temperature = null, int? seed = null)
     {
         LastFailure = null;
         LastPromptTokens = null;
-        var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema, heard).ConfigureAwait(false);
+        var reply = await AskOnceAsync(baseUrl, model, instruction, question, effort, ct, apiKey, schema, heard, temperature, seed).ConfigureAwait(false);
         // 🔴 An empty reply is no answer: nothing of it may reach a ledger, where it would be read again at every resume
         if (reply is not null && Spaces.IsBlank(reply)) { LastFailure = new AiFailure(AiFailureKind.Empty, Sanitize.Url(baseUrl), model, FinishReason: LastFinishReason, ReasoningCharacters: LastReasoningCharacters); reply = null; }
         return reply is not null ? new StructuredReply(reply, null, LastPromptTokens)

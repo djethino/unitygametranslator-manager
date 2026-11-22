@@ -235,9 +235,8 @@ public static class SmartPassRunner
     private static string? Gaps(PhaseWriter phases, SmartPassRequest request)
     {
         if (phases.Incomplete.Count == 0) return null;
-        var parts = phases.Incomplete.Select(i => $"{PassPhases.Of(i.Phase)!.Label}: {Composition.Amount(i.Unanswered, "question has", "questions have")} no answer").ToList();
-        var kinds = phases.Incomplete.SelectMany(i => PassPhases.Of(i.Phase)!.Kinds).Distinct().Select(k => SmartKinds.Of(k)?.Label ?? k);
-        return $"{string.Join("; ", parts)}. These steps are not done: what was answered is kept. Ask again to answer only those, or choose another model for {string.Join(", ", kinds)} in Smart defaults.";
+        var parts = phases.Incomplete.Select(i => $"{PassPhases.Of(i.Phase)!.Label}: the AI server did not answer {Composition.Amount(i.Unanswered, "question", "questions")}").ToList();
+        return $"{string.Join("; ", parts)}. What was answered is kept: Ask again asks only those.";
     }
 
     private static string StageLine(string stage, ColdChainAnswers? answers, PassProgress? shown)

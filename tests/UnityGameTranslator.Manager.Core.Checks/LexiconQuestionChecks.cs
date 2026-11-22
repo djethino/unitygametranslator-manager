@@ -46,7 +46,8 @@ internal static class LexiconQuestionChecks
             Program.Check(thing("no") == false && calls.Count == 7, "two no are the majority: two requests, no", calls.Count.ToString());
             Program.Check(thing("late") == false && calls.Count == 10, "a yes then two no is the majority no, whatever came first", calls.Count.ToString());
             Program.Check(thing("split") == true && calls.Count == 10, "asked again, the same question costs nothing: it is in the ledger", calls.Count.ToString());
-            Program.Check(thing("odd") is null && asked.Unanswered("lexicon") == 1, "a reply that is neither yes nor no is no answer, counted, never a no", asked.Unanswered("lexicon").ToString());
+            Program.Check(thing("odd") is null && asked.Left.Count(l => l.Step == "lexicon" && l.Final) == 1 && asked.Unanswered("lexicon") == 0,
+                "a reply that is neither yes nor no is no answer, never a no: the model's (kept, said), not the server's", string.Join(" | ", asked.Left));
 
             // the stand-in of the prototype's record answers by the exact question and its draws, as the model would reply
             Directory.CreateDirectory(record);

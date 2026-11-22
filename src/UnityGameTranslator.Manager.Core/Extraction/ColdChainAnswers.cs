@@ -24,7 +24,7 @@ public sealed class AskedFlags : IAnswers<bool>
         {
             ShapingAnswer.Yes => true,
             ShapingAnswer.No => false,
-            _ => throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply),
+            _ => throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply, final: true),
         };
     }
 }
@@ -65,7 +65,7 @@ public sealed class AskedRoutes : IAnswers<IReadOnlyList<string>>
         string Word(int draw)
         {
             string reply = _asker.Ask(Draw(question, draw));
-            return RoutingAnswer.WordOf(reply) ?? throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither all, some nor none: " + reply);
+            return RoutingAnswer.WordOf(reply) ?? throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither all, some nor none: " + reply, final: true);
         }
 
         var answers = new List<string> { Word(1), Word(2) };
@@ -95,7 +95,7 @@ public sealed class AskedLexicon : IAnswers<bool>
             {
                 case ShapingAnswer.Yes: yes++; break;
                 case ShapingAnswer.No: no++; break;
-                default: throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply);
+                default: throw new QuestionNotRecorded(question, "the model's reply", null, 0, "the reply is neither yes nor no: " + reply, final: true);
             }
         }
 
@@ -230,6 +230,7 @@ public sealed class ColdChainAnswers
 {
     private readonly Dictionary<string, PassAsker> _askers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _unanswered = new(StringComparer.Ordinal);
+    private readonly List<LeftQuestion> _left = new();
 
     /// <summary>The windows' answers, the merge's and the code assemblies' — null when the families are read from a record's file instead.</summary>
     public IAnswers<string>? Windows { get; private init; }
@@ -266,8 +267,11 @@ public sealed class ColdChainAnswers
     public IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Counts() =>
         _askers.Select(p => (p.Key, p.Value.Asked, p.Value.Reused, _unanswered.GetValueOrDefault(p.Key))).ToList();
 
-    /// <summary>The questions of a step nobody could answer.</summary>
-    public int Unanswered(string step) => _unanswered.GetValueOrDefault(step);
+    /// <summary>The questions of a step the SERVER gave no answer to (<see cref="QuestionNotRecorded.Final"/> false): asked again when the pass goes on. A question the model could not answer is not one of them: it is in <see cref="Left"/>.</summary>
+    public int Unanswered(string step) => _left.Count(l => l.Step == step && !l.Final);
+
+    /// <summary>Every question this run left without an answer, in the order met: the model's (final) and the server's.</summary>
+    public IReadOnlyList<LeftQuestion> Left => _left;
 
     /// <summary>The chain as it has always run: every answer read from the record's files.</summary>
     public static ColdChainAnswers Recorded(PrototypeRecord record)
@@ -307,7 +311,7 @@ public sealed class ColdChainAnswers
         string? Word(string step, string question)
         {
             try { return Of(step).Ask(question); }
-            catch (QuestionNotRecorded) when (self.CountUnanswered(step)) { return null; }
+            catch (QuestionNotRecorded left) when (self.CountUnanswered(step, left)) { return null; }
         }
 
         MainPassSource? main = null;
@@ -322,7 +326,7 @@ public sealed class ColdChainAnswers
                 question =>
                 {
                     try { return new AskedLexicon(Of("lexicon")).Get(question); }
-                    catch (QuestionNotRecorded) when (self.CountUnanswered("lexicon")) { return null; }
+                    catch (QuestionNotRecorded left) when (self.CountUnanswered("lexicon", left)) { return null; }
                 },
                 // a glued name: the two messages of its question, kept in the ledger as one text
                 (system, user) => Word("wholes", WholeQuestion.Key(system, user)));
@@ -346,10 +350,11 @@ public sealed class ColdChainAnswers
         };
     }
 
-    /// <summary>Counts a question nobody could answer — the count IS how it is said (<see cref="Counts"/>), one per question — and says the case is recognised.</summary>
-    private bool CountUnanswered(string step)
+    /// <summary>Counts a question nobody could answer — the count IS how it is said (<see cref="Counts"/>), one per question — keeps what it was about and why, and says the case is recognised.</summary>
+    private bool CountUnanswered(string step, QuestionNotRecorded left)
     {
         _unanswered[step] = _unanswered.GetValueOrDefault(step) + 1;
+        _left.Add(LeftQuestion.Of(step, left));
         return true;
     }
 
@@ -360,5 +365,6 @@ public sealed class ColdChainAnswers
     {
         _askers = counters._askers;
         _unanswered = counters._unanswered;
+        _left = counters._left;
     }
 }

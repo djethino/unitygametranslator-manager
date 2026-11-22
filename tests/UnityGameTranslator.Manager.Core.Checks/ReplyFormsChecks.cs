@@ -155,8 +155,22 @@ internal static class ReplyFormsChecks
             // 🔴 the pass goes on over a phase with questions unanswered (the prototype did), and says so: the phase is not done and the end of the pass names it
             writer.Reached(new PhaseReport("filter", "g1", "g2", 5, "routing: 5", result, Unanswered: 2));
             var states = PhaseStates.Of(folder);
-            Program.Check(writer.Incomplete.SequenceEqual(new[] { ("filter", 2) }) && states[1].State == PhaseState.Failed && states[1].Record!.Failure == "2 questions have no answer yet." && states[0].State == PhaseState.Done,
-                "a phase reached with two questions unanswered does not stop the pass: it is not done, it says « 2 questions have no answer yet. », and the writer names it", states[1].Record?.Failure ?? "");
+            Program.Check(writer.Incomplete.SequenceEqual(new[] { ("filter", 2) }) && states[1].State == PhaseState.Failed && states[1].Record!.Failure == "The AI server did not answer 2 questions." && states[0].State == PhaseState.Done,
+                "a phase reached with two questions the server did not answer does not stop the pass: it is not done, it says so, and the writer names it", states[1].Record?.Failure ?? "");
+
+            // 🔴 a phase whose only gaps are the MODEL's is done, and keeps what it left for the person to read (user, 2026-11-22)
+            var modelLeft = new[] { new LeftQuestion("translation", "", true, "Unusable after 1 requests"), new LeftQuestion("translation", "ID: '", true, "Unusable after 1 requests") };
+            writer.Reached(new PhaseReport("formatting", "g2", "g3", 4, "shaping: 4", result));
+            writer.Reached(new PhaseReport("placeholders", "g3", "g4", 0, "holes", result));
+            writer.Reached(new PhaseReport("translation", "g4", "g5", 7, "file", null, Unanswered: 0, Left: modelLeft));
+            var after = PhaseStates.Of(folder);
+            Program.Check(after[4].State == PhaseState.Done && after[4].Record!.Left!.Count == 2 && after[4].Record!.Failure is null,
+                "a phase the model left two texts in is FINISHED, and its record keeps the two texts", $"{after[4].State} {after[4].Record?.Left?.Count}");
+            var card = SmartCard.Steps(after, new Dictionary<string, int> { ["translation"] = 9 }, RunScope.None, null, null);
+            Program.Check(card[4].State == "Finished · 2 texts not translated" && card[4].LeftEffect == "They stay untranslated in the game." && card[4].Gestures.Any(g => g.Verb == "Ask again (2)" && g.Scope == "Asks only these 2 questions again. Nothing else is redone."),
+                "its line says how many texts are not translated and what it changes, and offers to ask only those again", $"{card[4].State} | {string.Join(",", card[4].Gestures.Select(g => g.Verb))}");
+            Program.Check(card[1].Gestures.Any(g => g.Verb == "Ask again (2)") || card[1].Gestures.Any(g => g.Verb == "Continue"),
+                "a phase the server left questions in offers to ask them again", string.Join(",", card[1].Gestures.Select(g => g.Verb)));
             Program.Check(states[2].WhyNotNow == "Run Text filter first." && PhaseStore.ReadResult(folder, "filter") is null,
                 "a phase is not run ALONE on top of one that is not done, and no result is written for what is not finished", states[2].WhyNotNow ?? "");
 

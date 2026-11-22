@@ -280,15 +280,19 @@ public sealed class PassModel
                     var (system, user) = WholeQuestion.Split(question);
                     var job = LineHandler.JobOf(_context);
                     return guarded(new[] { new ChatMessage("system", system), new ChatMessage("user", user) }, job.Temperature, WholeQuestion.MaxTokens, job.Seed)
-                           ?? throw new QuestionNotRecorded(question, "the model gave no answer");
+                           ?? throw new QuestionNotRecorded(question, "the model gave no answer", ModelCouldNot(_probe.LastFailure));
                 }
 
                 // a line every attempt left without a usable translation is counted by the chain: which line, and how its attempts ended, is said here — the count alone names nothing
                 try { return LineHandler.Answer(question, step == "glossary", Tokens, LineHandler.JobOf(_context), guarded, earlier, SentenceGoesOn, TermSyntax); }
                 catch (QuestionNotRecorded left)
                 {
-                    PassJournal.LineLeft(step, choice.Model, choice.Effort, left);
-                    throw;
+                    // the socle's own outcome says who failed: « NoAnswer » is no reply that could be used from the server (the model's own runaway or empty answer counts as the model's), every other
+                    // outcome is the model's answer refused by the checks after all its attempts
+                    bool final = !left.Reason.StartsWith(nameof(LineOutcome.NoAnswer), StringComparison.Ordinal) || ModelCouldNot(_probe.LastFailure);
+                    var said = left.AsFinal(final);
+                    PassJournal.LineLeft(step, choice.Model, choice.Effort, said);
+                    throw said;
                 }
             }
 
@@ -305,15 +309,33 @@ public sealed class PassModel
                 Calibration.Observe((double)reply.PromptTokens.Value / bytes);
             }
 
+            // 🔴 An answer the model ran away with (cut at its length limit) or left empty is asked ONCE more, as another draw: at the socle's repair temperature and with a seed of its own, the
+            // convention a line already follows (LineTranslation). The same question at the same warmth gives the same runaway (a placeholders' answer written to 114 064 characters, 2026-11-21).
+            if (reply.Failure is { Kind: AiFailureKind.Truncated or AiFailureKind.Empty } ran)
+            {
+                var lines = _context.LineSettings;
+                PassJournal.Redrawn(step, choice.Model, choice.Effort, ran);
+                Heard?.Invoke("Asking again with another draw…");
+                reply = _probe.AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), sent, spec.Schema!, FieldOf(step, choice), _stop, server.Key, Heard,
+                        Math.Max(lines.RepairTemperature, AiServerProbe.StructuredTemperature), lines.RepairSeed)
+                    .GetAwaiter().GetResult();
+            }
+
             if (reply.Reply is { } given) { _wait?.Resume(step); return given; }
             var failure = reply.Failure ?? throw new InvalidOperationException("a question with no answer must say why");
             if (Waits(failure)) { Hold(step, choice, failure, server); continue; }
             if (failure.StopsAPass) throw Refusal(step, Said(failure, server), failure);
             // a question without an answer: written to the journal with what the server said, and the next one is asked — nothing of it enters the ledger
             PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure, server), failure);
-            throw new QuestionNotRecorded(question, Said(failure, server));
+            throw new QuestionNotRecorded(question, Said(failure, server), ModelCouldNot(failure));
         }
     }
+
+    /// <summary>
+    /// Whether a failure is the MODEL's answer that cannot be used (<see cref="QuestionNotRecorded.Final"/>): run away to its length limit, empty, or a request the server refuses for what it
+    /// is (too long for the model, a schema it cannot follow) — asked again as it is, the same comes back. A server that is not there, an answer cut on the way, an error of its own: not final.
+    /// </summary>
+    public static bool ModelCouldNot(AiFailure? failure) => failure is null || failure.Kind is AiFailureKind.Truncated or AiFailureKind.Empty or AiFailureKind.Refused;
 
     /// <summary>
     /// Whether this failure is waited out rather than ended: the server is not there, it did not accept the key, it answered with a status that is not about our question, or what came back is not a

@@ -183,9 +183,12 @@ public static class ColdChain
 
         // the end of a phase: what it took (what the one before gave), what it gives, what it found; and where a phase run alone stops
         string taken = Fingerprint.Of(units.Select(u => u.Id + "|" + u.Texts.Count));
-        void Reach(string id, string given, int count, string summary, Func<PhaseResult?> result, int unanswered = 0)
+        // the questions a phase left: how many the SERVER gave no answer to (the phase is not done), and every one, the model's included, for the person to read
+        static IReadOnlyList<LeftQuestion> Gaps(string step, IEnumerable<QuestionNotRecorded> missing) => missing.Select(m => LeftQuestion.Of(step, m)).ToList();
+        void Reach(string id, string given, int count, string summary, Func<PhaseResult?> result, IReadOnlyList<LeftQuestion>? left = null)
         {
-            input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result(), unanswered));
+            left ??= Array.Empty<LeftQuestion>();
+            input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result(), left.Count(l => !l.Final), left));
             taken = given;
             if (input.StopAfter == id && id != PassPhases.All[^1].Id) throw new PhaseReachedStop(id, steps.ToList());
         }
@@ -194,7 +197,7 @@ public static class ColdChain
         guard?.Check("the families");
         PromptPlan plan = input.Calibration is null ? PromptPlan.Prototype(input.ContextTokens) : PromptPlan.Measured(input.ContextTokens, input.Calibration);
         List<RecordedFamily> families;
-        int familiesMissing = 0;
+        IReadOnlyList<LeftQuestion> familiesLeft = Array.Empty<LeftQuestion>();
         input.Progress?.Begin("families", "question");
         if (answered.Windows is null)
         {
@@ -205,14 +208,14 @@ public static class ColdChain
         {
             var found = Families.Of(units, input.SourceLanguage, plan, world, answered.Windows, answered.WindowMerge!, answered.CodeHolds!, most => { guard?.Check($"the families, at most {most} questions"); input.Progress?.SetTotal(most); }, input.EarlierFamilies);
             families = found.Families.ToList();
-            familiesMissing = found.Missing.Count;
+            familiesLeft = Gaps("hypotheses", found.Missing);
             // a window nobody could read leaves its families out: only a whole reading is kept for the next pass
-            if (familiesMissing == 0) input.FamiliesFound?.Invoke(families);
+            if (familiesLeft.Count == 0) input.FamiliesFound?.Invoke(families);
             steps.Add($"families: {families.Count} ({found.Windows} windows, {found.CodeAsked} code assemblies asked alone), {found.Missing.Count} questions not answered");
             foreach (var note in found.Notes) steps.Add("families: " + note);
         }
         Reach("families", Fingerprint.Of(families.Select(f => f.Name + "|" + f.Holds + "|" + string.Join(",", f.Members))), families.Count,
-            steps.LastOrDefault(l => l.StartsWith("families:", StringComparison.Ordinal)) ?? "families: read from the record", () => FamiliesResult(families), familiesMissing);
+            steps.LastOrDefault(l => l.StartsWith("families:", StringComparison.Ordinal)) ?? "families: read from the record", () => FamiliesResult(families), familiesLeft);
         var toRoute = ExtractionReplay.ToRoute(units, families);
         var routeRecord = answered.Routing;
         var assets = new AssetFields(inv.Assets);
@@ -221,14 +224,14 @@ public static class ColdChain
         steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage, families),
-            kept.Unanswered.Count + kept.Selection.Missing.Count);
+            Gaps("routing", kept.Routed.Missing.Concat(kept.PartsRouted.Missing)).Concat(Gaps("selection", kept.Selection.Missing)).ToList());
         Took("families and routing");
         guard?.Check("the shown form");
         input.Progress?.Begin("formatting", "unit", kept.Kept.Count);
         var shaped = ExtractionReplay.Shape(kept.Kept, answered.Shaping, answered.ShapingTransforms);
         steps.Add($"shaping: {shaped.Asked} units asked, {shaped.Accepted} with a shown form, {shaped.Missing.Count} not recorded");
 
-        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units, shaped), shaped.Missing.Count);
+        Reach("formatting", Fingerprint.Of(shaped.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), shaped.Asked, steps[^1], () => FormattingResult(kept.Kept, shaped.Units, shaped), Gaps("shaping", shaped.Missing));
         Took("formatting");
         guard?.Check("the game's code");
         var facts = (CodeReaders.For(input.GameFolder, data) ?? throw new InvalidOperationException("no reader reads this game's code: the pass is refused before it starts")).Facts().Facts;
@@ -242,7 +245,7 @@ public static class ColdChain
         var holes = ExtractionReplay.Holes(shaped.Units, tokens.Tokens, answered.Holes);
         steps.Add($"holes: {holes.Asked} units asked, {holes.Found} numbers, {holes.Missing.Count} not recorded");
 
-        Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units), holes.Missing.Count);
+        Reach("placeholders", Fingerprint.Of(holes.Units.SelectMany(u => new[] { u.Id }.Concat(u.Texts))), holes.Found, steps[^1], () => PlaceholdersResult(shaped.Units, holes.Units), Gaps("holes", holes.Missing));
         Took("the code, tokens, variables and holes");
         guard?.Check("the keys");
         var extracted = GameExtraction.Build(holes.Units, kept.Kept, units, facts, GameKeys.Of(facts, tokens.Tokens, markup), inv.SerializedFields());
@@ -251,7 +254,7 @@ public static class ColdChain
         Took("the keys and the recipes");
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
         InducedTemplates? induced = null;
-        int translationMissing = 0;
+        IReadOnlyList<LeftQuestion> translationLeft = Array.Empty<LeftQuestion>();
         GlossaryReading glossary;
         // how THIS game writes its terms, measured on its own texts (never assumed): the pair of signs around texts it also writes alone, its tokens aside
         var delimiter = TermDelimiters.Find(extracted.Keys, tokens.Tokens);
@@ -275,7 +278,7 @@ public static class ColdChain
             steps.Add("translation timing: " + string.Join("; ", laps));
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the questions that got no reply read (a server that failed, a reply that could not be read): a line the model answered and the checks refused is an answer, said as « left out »
-            translationMissing = answered.Unanswered("translation") + answered.Unanswered("glossary") + answered.Unanswered("lexicon");
+            translationLeft = answered.Left.Where(l => l.Step is "translation" or "glossary" or "lexicon").ToList();
             // the templates' translation is DEDUCED from whole names the model writes from the translations of their pieces (a template of whole lines: its frame, asked once)
             if (main.AskWhole is { } askWhole && extracted.Recipes.Templates.Count > 0)
             {
@@ -285,7 +288,7 @@ public static class ColdChain
                     (cacheKey, system, user) => WholeQuestion.Name(askWhole(system, user), cacheKey),
                     (frame, note) => askLine(frame, note) is { } frameLine && frameLine != frame ? frameLine.TrimSpaces() : null, extracted.Recipes.Renamed);
                 steps.Add($"templates: {extracted.Recipes.Templates.Count} templates, {induced.Accepted} accepted, {induced.Refused} refused, {induced.Asked} whole names asked, {induced.Lines.Count} lines, {induced.Lists.By.Count} lists");
-                translationMissing += answered.Unanswered("wholes");
+                translationLeft = translationLeft.Concat(answered.Left.Where(l => l.Step == "wholes")).ToList();
             }
             steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names; sentences given back as written: {pass.GivenBackAsked} asked again, {pass.GivenBackChanged} changed; terms written bare: {pass.BareLines} lines lack a word, {pass.BareAsked} asked again, {pass.BareChanged} changed; names the lines do not follow: {pass.NamesOdd} asked again, {pass.NamesKept} kept; texts in capitals: {pass.CapsAsked} asked in small letters, {pass.CapsChanged} answers changed; words split two ways: {pass.LexiconSplits} found, {pass.LexiconOneThing} named one thing, {pass.LexiconUnanswered} unanswered, {pass.LexiconAsked} lines asked again, {pass.LexiconKept} kept; texts in another case: {pass.CaseAsked} asked again, {pass.CaseKept} kept; answers still in the game's language: {pass.SourceLeftAsked} asked again, {pass.SourceLeftWithoutLine} left without a line; words half in two scripts: {pass.MixedLines} lines, {pass.MixedAsked} asked again, {pass.MixedKept} kept, {pass.MixedHadNote} had a note; final marks: {pass.MarkAsked} asked again, {pass.MarkKept} kept");
             glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null, syntax);
@@ -317,7 +320,7 @@ public static class ColdChain
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
         // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
         string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);
-        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, translationMissing);
+        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, translationLeft);
         return new ColdChainResult(steps, extracted, glossary, file, nothing);
     }
 }

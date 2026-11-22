@@ -17,7 +17,10 @@ public sealed record CardHead(string State, IReadOnlyList<CardGesture> Gestures,
 
 /// <summary>One step's block: its number, its title, its state in words, whether it is open, its gestures and why one is not offered.</summary>
 /// <param name="CanReset">Whether the block offers `Reset`; when it cannot, <paramref name="WhyNotReset"/> says why.</param>
-public sealed record CardStep(PassPhase Phase, int Number, string Title, string State, CardTone Tone, bool Open, IReadOnlyList<CardGesture> Gestures, string? Why, bool CanReset, string? WhyNotReset);
+/// <param name="Left">What the step's last run left without an answer, to be listed on its line (empty when nothing).</param>
+/// <param name="LeftEffect">What that changes in the game, in one sentence; null when nothing is left.</param>
+public sealed record CardStep(PassPhase Phase, int Number, string Title, string State, CardTone Tone, bool Open, IReadOnlyList<CardGesture> Gestures, string? Why, bool CanReset, string? WhyNotReset,
+                              IReadOnlyList<LeftQuestion>? Left = null, string? LeftEffect = null);
 
 /// <summary>
 /// WHAT THE SMART CARD OFFERS, decided in one place and in plain words (the screen only draws it). Two SCOPES, said everywhere: the HEAD runs the chain (`Start all`, `Resume` do the step in hand and
@@ -76,6 +79,31 @@ public static class SmartCard
     public const string ReadingFiles = "Reading the game's files";
     public const string ContinueScope = "Reads the answers kept, asks only what is missing, then stops. It finishes at once when nothing is missing.";
 
+    /// <summary>« Ask again (2) »: the gesture that asks only what a step left without an answer.</summary>
+    public static string AskAgainVerb(int count) => $"Ask again ({count:N0})";
+
+    public static string AskAgainScope(int count) => $"Asks only {(count == 1 ? "this question" : $"these {count:N0} questions")} again. Nothing else is redone.";
+
+    /// <summary>What a step left that the model could not answer, said on its « Finished » line: « 2 texts not translated ».</summary>
+    public static string LeftWords(string phaseId, int count) => phaseId switch
+    {
+        "translation" => Composition.Amount(count, "text", "texts") + " not translated",
+        "placeholders" => Composition.Amount(count, "group", "groups") + " without placeholders",
+        "filter" => Composition.Amount(count, "place", "places") + " the model could not judge",
+        "formatting" => Composition.Amount(count, "place", "places") + " without a shown form",
+        _ => Composition.Amount(count, "question", "questions") + " the model could not answer",
+    };
+
+    /// <summary>What it changes in the game, in one sentence.</summary>
+    public static string LeftEffect(string phaseId) => phaseId switch
+    {
+        "translation" => "They stay untranslated in the game.",
+        "placeholders" => "Their numbers were translated as written.",
+        "filter" => "Those places were set aside: their texts are not translated.",
+        "formatting" => "Those places are translated as they are stored.",
+        _ => "Those files were counted as holding no text.",
+    };
+
     private static string PauseScope(RunScope scope) => scope == RunScope.Whole
         ? "Pauses the pass: the question in hand is cut and asked again when you go on."
         : "Pauses this step: the question in hand is cut and asked again when you go on.";
@@ -130,6 +158,10 @@ public static class SmartCard
             bool hereNow = running && phase.Id == runningPhase;
             int runningAt = runningPhase is null ? -1 : PassPhases.IndexOf(runningPhase);
 
+            // what the step's last run left: the model's (the step is finished with them said) and the server's (the step is not done)
+            var left = status.Record?.Left ?? Array.Empty<LeftQuestion>();
+            int modelLeft = left.Count(l => l.Final);
+
             string state;
             CardTone tone;
             if (hereNow) { state = scope == RunScope.Whole ? "Running (whole pass)" : "Running (this step only)"; tone = CardTone.Plain; }
@@ -137,6 +169,7 @@ public static class SmartCard
             else
                 switch (status.State)
                 {
+                    case PhaseState.Done when modelLeft > 0: state = "Finished · " + LeftWords(phase.Id, modelLeft); tone = CardTone.Warning; break;
                     case PhaseState.Done: state = "Finished"; tone = CardTone.Good; break;
                     case PhaseState.Failed: state = "Failed: " + status.Record?.Failure; tone = CardTone.Warning; break;
                     case PhaseState.OtherStart: state = hasAnswers ? $"Made for another start · {Composition.Amount(kept, "answer", "answers")} kept" : "Made for another start"; tone = CardTone.Warning; break;
@@ -158,16 +191,22 @@ public static class SmartCard
                 if (refusal is not null) { if (isNext) why = refusal; }
                 else
                 {
-                    gestures.Add(hasAnswers || status.State == PhaseState.Failed ? new CardGesture("Continue", ContinueScope, blocked) : new CardGesture("Start", StepScope, blocked));
+                    // 🔴 a step the server left questions in is asked again for those only: the gesture says it and counts them (user, 2026-11-22: « Continue » said nothing of what it would do)
+                    gestures.Add(status.State == PhaseState.Failed && left.Count > 0 ? new CardGesture(AskAgainVerb(left.Count), AskAgainScope(left.Count), blocked)
+                        : hasAnswers || status.State == PhaseState.Failed ? new CardGesture("Continue", ContinueScope, blocked) : new CardGesture("Start", StepScope, blocked));
                     if (isNext) why = blocked;
                 }
             }
+            // a finished step whose model left questions may try them again: offered, never needed
+            else if (!running && status.State == PhaseState.Done && modelLeft > 0 && refusal is null)
+                gestures.Add(new CardGesture(AskAgainVerb(modelLeft), AskAgainScope(modelLeft), blocked));
             if (offerable) nextFound = true;
 
             string? whyNotReset = running ? "Reset is off while a step runs. Pause it first." : null;
             bool canReset = !running && hasAnswers;
             bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate or PhaseState.OtherStart || (!running && isNext);
-            cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset));
+            cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset,
+                left, left.Count == 0 ? null : modelLeft == left.Count ? LeftEffect(phase.Id) : "The AI server gave no answer to some: Ask again asks them."));
         }
 
         return cards;

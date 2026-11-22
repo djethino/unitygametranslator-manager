@@ -46,6 +46,13 @@ public static class PassJournal
     /// A line of the translation that every attempt left without a usable answer (refused by the socle's checks, or never answered): the line and its note whole, and how its attempts
     /// ended. The chain only counts it; this is the one place a person can see WHICH line it was.
     /// </summary>
+    /// <summary>A question whose answer ran away or came back empty, asked once more as another draw.</summary>
+    public static void Redrawn(string step, string model, string? effort, AiFailure first)
+    {
+        string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;
+        Journal.Event("SmartPass.Redrawn", $"step={step} action=\"{kind}\" model={model} level={effort ?? "recommended"} | {first.Account} | asked again at the repair temperature");
+    }
+
     public static void LineLeft(string step, string model, string? effort, QuestionNotRecorded why)
     {
         string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;

@@ -207,7 +207,11 @@ public sealed class SmartGameState
         var state = Read(folder);
         var ledger = new QuestionLedger(folder);
         foreach (var step in AskedSteps)
+        {
             if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
+            // what the model could not answer goes with the answers: asked again from nothing
+            if (File.Exists(ledger.PathOf(QuestionLedger.LeftOf(step)))) File.Delete(ledger.PathOf(QuestionLedger.LeftOf(step)));
+        }
         string calibration = StoredCalibration.PathIn(folder);
         if (File.Exists(calibration)) File.Delete(calibration);
         KeptFamilies.Delete(folder);
@@ -231,11 +235,22 @@ public sealed class SmartGameState
             if (choiceOf(spec.Kind).Choice is not { } chosen) continue;
             string effort = chosen.Effort ?? "recommended", rule = PassSteps.RuleOf(spec, context);
             gone += ledger.Remove(step, e => e.Model == chosen.Model && e.Effort == effort && e.Rule == rule);
+            ledger.Remove(QuestionLedger.LeftOf(step), e => e.Model == chosen.Model && e.Effort == effort && e.Rule == rule);
         }
 
         // the families this step found go with its answers: a pass that follows must ask every container again
         if (phase.Id == "families") KeptFamilies.Delete(folder);
 
         return gone;
+    }
+
+    /// <summary>
+    /// « Ask again »: forgets, for ONE phase, the questions its models could not answer (<see cref="QuestionLedger.LeftOf"/>), so the next run of the phase asks them again — and only them: every
+    /// answer stays. Returns how many questions it forgot.
+    /// </summary>
+    public static int ForgetLeft(string folder, PassPhase phase)
+    {
+        var ledger = new QuestionLedger(folder);
+        return phase.Steps.Sum(step => ledger.Remove(QuestionLedger.LeftOf(step), _ => true));
     }
 }

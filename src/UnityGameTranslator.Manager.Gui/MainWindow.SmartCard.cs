@@ -180,7 +180,12 @@ public partial class MainWindow
             button.Click += async (_, _) =>
             {
                 if (gesture.Verb == "Pause") { button.IsEnabled = false; button.Content = "Pausing…"; run?.Stop.Cancel(); }
-                else await StartSmartAsync(report, phase.Id);
+                else
+                {
+                    // « Ask again (N) »: the questions the model could not answer are forgotten for this step, so its run asks them, and nothing else (every answer is kept)
+                    if (gesture.Verb.StartsWith("Ask again", StringComparison.Ordinal)) SmartGameState.ForgetLeft(folder, phase);
+                    await StartSmartAsync(report, phase.Id);
+                }
             };
             gestures.Children.Add(button);
         }
@@ -203,6 +208,20 @@ public partial class MainWindow
 
         // the body of the fold: what moves while the step runs, then what is only wanted when the step is open
         if (hereNow && run is not null) block.Children.Add(RunningDetails(report, run, phase));
+
+        // 🔴 WHAT the step left without an answer, by name, and what it changes in the game (user, 2026-11-22: « on ne sait pas de quoi tu parles ni si c'est grave »)
+        if (!hereNow && step.Left is { Count: > 0 } left && step.LeftEffect is { } effect)
+        {
+            var leftBox = new StackPanel { Spacing = 2 };
+            leftBox.Children.Add(new TextBlock { Text = effect, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+            foreach (var item in left)
+                leftBox.Children.Add(new TextBlock
+                {
+                    Text = $"• {(item.About.Length == 0 ? "(an empty text)" : UnityGameTranslator.Manager.Core.GameFiles.GameUnits.Clip(item.About.Replace("\r", "").Replace("\n", " ⏎ "), 140))}" + (item.Final ? "" : " — the AI server gave no answer"),
+                    FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted"),
+                });
+            block.Children.Add(leftBox);
+        }
 
         // what is shown only when the step is open: the model (and where to change it), what it needs of a model, what is kept, Reset
         var details = new StackPanel { Spacing = 4 };

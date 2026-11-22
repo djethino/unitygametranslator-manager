@@ -269,7 +269,7 @@ internal static class StreamedAnswerChecks
         try
         {
             var ledger = new QuestionLedger(folder);
-            // 0: loading the model; 1: the first question, answered; 2 and 3: the second question, cut off and cut off again (it is asked once more); 4: the third, empty
+            // 0: loading the model; 1: the first question, answered; 2 and 3: the second question, cut off and cut off again (it is asked once more); 4 and 5: the third, empty, and empty again at another draw
             var server = new Scripted
             {
                 Respond = n => n switch
@@ -287,8 +287,20 @@ internal static class StreamedAnswerChecks
             Program.Check(stopped is QuestionNotRecorded && stopped.Message.Contains("The answer stopped before the end.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1,
                 "a question cut off is a question without an answer: said, entered in no ledger (only the first answer is there), and the pass is not stopped", stopped?.Message ?? "no exception");
             var nothing = Capture(() => asker.Ask("third"));
-            Program.Check(nothing is QuestionNotRecorded && nothing.Message.Contains("The model returned an empty answer. Change the model or its level for this step in Smart defaults.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 5,
+            Program.Check(nothing is QuestionNotRecorded && nothing.Message.Contains("The model returned an empty answer. Change the model or its level for this step in Smart defaults.", StringComparison.Ordinal) && ledger.Read("routing", out _).Count == 1 && server.Bodies.Count == 6,
                 "an empty answer is a question without an answer too: entered in no ledger, and the model is not loaded again", nothing?.Message ?? "no exception");
+            Program.Check(server.Bodies[5].Contains("\"temperature\":0.3", StringComparison.Ordinal) && !server.Bodies[4].Contains("\"temperature\":0.3", StringComparison.Ordinal),
+                "an empty answer is asked once more as another draw, at the repair temperature", server.Bodies[5].Length > 200 ? server.Bodies[5][^200..] : server.Bodies[5]);
+            Program.Check(((QuestionNotRecorded)nothing!).Final && !((QuestionNotRecorded)stopped!).Final && ledger.Read(QuestionLedger.LeftOf("routing"), out _).Count == 1,
+                "an empty answer after its two draws is the model's (kept as left: a later pass does not ask it again); an answer cut on the way is the server's, asked again", "");
+            int before = server.Bodies.Count;
+            var keptLeft = Capture(() => model.Askers(ledger, 2, null)("routing").Ask("third"));
+            Program.Check(keptLeft is QuestionNotRecorded { Final: true } && server.Bodies.Count == before, "a later pass meets the question the model could not answer and does not ask it", $"{server.Bodies.Count - before} requests");
+            // the pass has ended (its files let go), as when the person presses Ask again
+            ledger.Settle();
+            SmartGameState.ForgetLeft(folder, PassPhases.OfStep("routing"));
+            Capture(() => model.Askers(ledger, 3, null)("routing").Ask("third"));
+            Program.Check(server.Bodies.Count > before, "Ask again forgets it: the next pass asks it", $"{server.Bodies.Count - before} requests");
             // 🔴 a request that DIES on the way is asked once more (the prototype did): cut once and answered the second time, it is answered; not there twice, it stops the pass
             var again = new Scripted { Respond = n => n == 1 ? Sse("drop", Words("{\"ans")) : Sse("end", Words("{\"answer\":\"all\"}"), Finished, Done) };
             var retried = new PassModel(ProbeOver(again), Server, Chosen, Context).Ask("routing", "q");

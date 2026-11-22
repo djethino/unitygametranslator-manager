@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
 
@@ -10,27 +11,45 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// </summary>
 public sealed class QuestionNotRecorded : Exception
 {
-    public QuestionNotRecorded(string asked, string source, string? nearest, int commonLength, string where)
+    /// <param name="final">The model answered and its answer cannot be used (see <see cref="Final"/>); a record that does not hold the question is never final.</param>
+    public QuestionNotRecorded(string asked, string source, string? nearest, int commonLength, string where, bool final = false)
         : base(Describe(asked, source, nearest, commonLength, where))
     {
         Asked = asked;
         Nearest = nearest;
         CommonLength = commonLength;
+        Final = final;
+        Reason = where;
     }
 
     /// <summary>A question a model was asked and nobody could answer: the reason (what the model said, or did not) is the message's first line.</summary>
-    public QuestionNotRecorded(string asked, string reason) : base($"The question was not answered: {reason}\n--- the question, whole ---\n{asked}\n")
+    public QuestionNotRecorded(string asked, string reason, bool final = false) : base($"The question was not answered: {reason}\n--- the question, whole ---\n{asked}\n")
     {
         Asked = asked;
         Nearest = null;
         CommonLength = 0;
+        Final = final;
+        Reason = reason;
     }
 
     public string Asked { get; }
+
+    /// <summary>
+    /// Whether the MODEL answered and nothing of it can be used, after every try it is given (the socle's checks refused it, it ran away to its length limit or came back empty after another
+    /// draw, it is not the shape asked for): asked again as it is, it fails the same way. Kept so a later pass does not ask it again, and the step it belongs to is finished with it said.
+    /// False when the SERVER gave no answer (not there, cut, an error of its own): that is asked again when the pass goes on.
+    /// </summary>
+    public bool Final { get; }
+
+    /// <summary>Why, in a few words: what the model or the server did.</summary>
+    public string Reason { get; }
     public string? Nearest { get; }
 
     /// <summary>How many characters the question and the nearest recorded one share from the start.</summary>
     public int CommonLength { get; }
+
+    /// <summary>The same question, said final (<see cref="Final"/>) or not.</summary>
+    public QuestionNotRecorded AsFinal(bool final) => final == Final ? this : new QuestionNotRecorded(Asked, Reason, final);
 
     private static string Describe(string asked, string source, string? nearest, int common, string where)
     {
@@ -68,6 +87,28 @@ public sealed class QuestionNotRecorded : Exception
     }
 
     private static string Printable(char c) => c switch { '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", ' ' => "a space", _ => c.ToString() };
+}
+
+/// <summary>
+/// A QUESTION A PASS LEFT WITHOUT AN ANSWER, as a person reads it: the step, what it was about (the text to translate, the place the question showed), whether it is final (the model
+/// could not: the step is finished with it said) or a failure of the server (asked again when the pass goes on), and why.
+/// </summary>
+public sealed record LeftQuestion(string Step, string About, bool Final, string Reason)
+{
+    public static LeftQuestion Of(string step, QuestionNotRecorded left) => new(step, AboutOf(step, left.Asked), left.Final, left.Reason.Split('\n')[0]);
+
+    /// <summary>What a question was about, in one line: a text of the translation is the text itself (its note and the draw's number left out), another question the place it showed.</summary>
+    public static string AboutOf(string step, string asked)
+    {
+        string question = AskedRoutes.Sent(asked);
+        if (step is "translation" or "glossary") return LineQuestion.IsRepass(question, out _, out var payload) ? LineQuestion.Split(payload).Line : LineQuestion.Split(question).Line;
+        foreach (var line in question.Split('\n'))
+        {
+            const string place = "Where the game keeps them: ";
+            if (line.StartsWith(place, StringComparison.Ordinal)) return line.Substring(place.Length).TrimSpaces();
+        }
+        return question.Split('\n')[0].TrimSpaces();
+    }
 }
 
 /// <summary>

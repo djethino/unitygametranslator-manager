@@ -59,8 +59,9 @@ public sealed record PhaseResult(IReadOnlyList<string> Columns, IReadOnlyList<IR
 /// <param name="Taken">What the phase was given (the fingerprint of the previous phase's result).</param>
 /// <param name="Given">What it gives the next one (the fingerprint of its own result).</param>
 /// <param name="Count">The figure the row of the phase shows: families, places kept, units, units with a number, lines.</param>
-/// <param name="Unanswered">The questions of the phase that have no answer read: a phase is done only when this is zero.</param>
-public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result, int Unanswered = 0);
+/// <param name="Unanswered">The questions of the phase the SERVER gave no answer to: a phase is done only when this is zero.</param>
+/// <param name="Left">Every question the phase left without an answer, the model's (final: the phase is done with them said) and the server's.</param>
+public sealed record PhaseReport(string Id, string Taken, string Given, int Count, string Summary, PhaseResult? Result, int Unanswered = 0, IReadOnlyList<LeftQuestion>? Left = null);
 
 /// <summary>Told when the chain reaches the end of a phase, and what the reading of the game's files was.</summary>
 public interface IPhaseSink
@@ -111,7 +112,9 @@ public static class Fingerprint
 /// <summary>What a phase left, kept beside the answers: when, with which models, what it took and gave, what it said, or how it failed.</summary>
 /// <param name="Models">The model and level asked for each of its kinds, as « kind=model/level ».</param>
 /// <param name="Failure">What stopped its last run, or null: a phase that failed keeps the result of the run before.</param>
-public sealed record PhaseRecord(string Id, DateTimeOffset At, string Taken, string Given, int Count, string Summary, IReadOnlyList<string> Models, string? Failure = null, DateTimeOffset? FailedAt = null);
+/// <param name="Left">What the phase left without an answer in its last run (<see cref="LeftQuestion"/>): said on its line; absent in a record written before it was kept.</param>
+public sealed record PhaseRecord(string Id, DateTimeOffset At, string Taken, string Given, int Count, string Summary, IReadOnlyList<string> Models, string? Failure = null, DateTimeOffset? FailedAt = null,
+                                 IReadOnlyList<LeftQuestion>? Left = null);
 
 /// <summary>The records of a game's phases (`phases.json`) and the results they gave (`&lt;phase&gt;.result.json`).</summary>
 public static class PhaseStore
@@ -238,10 +241,10 @@ public sealed class PhaseWriter : IPhaseSink
         // not read left its families out and the steps after it ran), and the end of the pass says what is missing
         if (report.Unanswered > 0)
         {
-            string fact = $"{Composition.Amount(report.Unanswered, "question has", "questions have")} no answer yet.";
+            string fact = $"The AI server did not answer {Composition.Amount(report.Unanswered, "question", "questions")}.";
             records[report.Id] = records.TryGetValue(report.Id, out var last)
-                ? last with { Failure = fact, FailedAt = DateTimeOffset.Now }
-                : new PhaseRecord(report.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now);
+                ? last with { Failure = fact, FailedAt = DateTimeOffset.Now, Left = report.Left }
+                : new PhaseRecord(report.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now, report.Left);
             PhaseStore.Write(_folder, records.Values);
             _reached++;
             _incomplete.Add((report.Id, report.Unanswered));
@@ -250,7 +253,7 @@ public sealed class PhaseWriter : IPhaseSink
 
         // the date is the date of what was given: a phase replayed from the answers, with the same models and the same result, is not made again
         var at = records.TryGetValue(report.Id, out var before) && before.Taken == report.Taken && before.Given == report.Given && before.Models.SequenceEqual(models) ? before.At : DateTimeOffset.Now;
-        records[report.Id] = new PhaseRecord(report.Id, at, report.Taken, report.Given, report.Count, report.Summary, models);
+        records[report.Id] = new PhaseRecord(report.Id, at, report.Taken, report.Given, report.Count, report.Summary, models, Left: report.Left is { Count: > 0 } left ? left : null);
         PhaseStore.Write(_folder, records.Values);
         if (report.Result is { } result) PhaseStore.WriteResult(_folder, report.Id, result);
         _reached++;

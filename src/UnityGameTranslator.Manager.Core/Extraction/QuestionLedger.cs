@@ -36,6 +36,12 @@ public sealed class QuestionLedger
     /// <summary>The file a step's answers are kept in.</summary>
     public string PathOf(string step) => FileOf(step);
 
+    /// <summary>
+    /// The register beside a step that keeps the questions its model could NOT answer, each with why (<see cref="QuestionNotRecorded.Final"/>): a line like an answer's, the reason in the
+    /// answer's place. A later pass meets them there and does not ask them again; the person's « Ask again » empties it for a step.
+    /// </summary>
+    public static string LeftOf(string step) => "left-" + step;
+
     /// <summary>Adds an answer to its step's file: one line, written whole.</summary>
     public void Append(LedgerEntry entry)
     {

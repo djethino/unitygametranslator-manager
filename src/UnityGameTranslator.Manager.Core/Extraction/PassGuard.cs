@@ -96,7 +96,15 @@ public sealed class PassAsker
         _ledger = ledger; _step = step; _model = model; _effort = effort; _rule = rule; _pass = pass; _guard = guard; _ask = ask;
         var store = ledger.Store(step, model, effort, rule);
         foreach (var q in store.Questions) _held[q] = store.Get(q);
+        var left = ledger.Store(QuestionLedger.LeftOf(step), model, effort, rule);
+        foreach (var q in left.Questions) _left[q] = left.Get(q);
     }
+
+    // the questions the model could not answer, kept as an answer is (QuestionLedger.LeftOf): not asked again until the person asks them again
+    private readonly Dictionary<string, string> _left = new(StringComparer.Ordinal);
+
+    /// <summary>Questions the model could not answer in an earlier run, met again and not asked (the person's « Ask again » clears them).</summary>
+    public int LeftBefore { get; private set; }
 
     /// <summary>The answer already held for a question, or null: nothing is asked, nothing is counted.</summary>
     public string? Peek(string question) => _held.TryGetValue(RecordedAnswers<string>.WithLfLineEnds(question), out var answer) ? answer : null;
@@ -120,20 +128,31 @@ public sealed class PassAsker
     {
         string q = RecordedAnswers<string>.WithLfLineEnds(question);
         if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
+        if (_left.TryGetValue(q, out var why)) { LeftBefore++; throw new QuestionNotRecorded(q, why, final: true); }
         _guard?.Check(_step);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // 🔴 The model reads the question AS IT WAS WRITTEN: the ledger alone keeps it with LF (one question, however a file was checked out). A list sent with other line ends than the ones
         // its answers were measured with is answered differently on the places a model hesitates over (QuestionLines).
-        answer = _ask(question);
+        try { answer = _ask(question); }
+        catch (QuestionNotRecorded failed) when (failed.Final) { Keep(q, failed.Reason); throw; }
         Progress?.Sent(clock.Elapsed);
         if (Reads?.Invoke(answer) is { } unreadable)
         {
             PassJournal.Unreadable(_step, _model, _effort, unreadable, answer);
-            throw new QuestionNotRecorded(q, "the model's reply", null, 0, unreadable);
+            Keep(q, unreadable);
+            throw new QuestionNotRecorded(q, "the model's reply", null, 0, unreadable, final: true);
         }
         _ledger.Append(new LedgerEntry(_step, _pass, _model, _effort, _rule, q, answer));
         _held[q] = answer;
         Asked++;
         return answer;
+    }
+
+    /// <summary>A question the model could not answer, kept with why: a later pass meets it and does not ask it again.</summary>
+    private void Keep(string question, string reason)
+    {
+        string why = reason.Split('\n')[0];
+        _ledger.Append(new LedgerEntry(QuestionLedger.LeftOf(_step), _pass, _model, _effort, _rule, question, why));
+        _left[question] = why;
     }
 }

@@ -44,7 +44,18 @@ public sealed class CodeLiteralsReading
     /// the code that wraps it.
     /// </summary>
     public IReadOnlyCollection<string> Secrets => _secrets ??= Literals
-        .Where(l => SecretUse.IsMatch(l.Consumer)).Select(l => l.Text).Distinct(StringComparer.Ordinal).ToList();
+        .Where(l => !IsPlatform(l.Dll) && SecretUse.IsMatch(l.Consumer)).Select(l => l.Text).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// The runtime's and the engine's own assemblies (the framework, Mono's security library, Unity's modules): their cryptographic code
+    /// is a library's, its literals error messages — 505 of them on one game, 255 000 pairs to derive keys from for nothing. A game's
+    /// secrets are in the game's assemblies.
+    /// </summary>
+    private static bool IsPlatform(string dll) =>
+        dll.StartsWith("System", StringComparison.OrdinalIgnoreCase) || dll.StartsWith("Mono.", StringComparison.OrdinalIgnoreCase)
+        || dll.StartsWith("mscorlib", StringComparison.OrdinalIgnoreCase) || dll.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase)
+        || dll.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) || dll.StartsWith("UnityEngine", StringComparison.OrdinalIgnoreCase)
+        || dll.StartsWith("Unity.", StringComparison.OrdinalIgnoreCase);
 
     private static readonly System.Text.RegularExpressions.Regex SecretUse = new(
         @"crypt|cipher|derivebytes|rijndael|\baes|aes\b|tripledes|\bdes\b|xor|xxtea|rc4|salt|passw|secret",
@@ -96,6 +107,11 @@ public static class MonoCodeLiterals
                 // DEFINES it, a game only references it)
                 if (md.MemberReferences.Any(h => md.GetString(md.GetMemberReference(h).Name) == "CreateDecryptor")) decrypts = true;
 
+                // an obfuscator's mark: the texts of such code may be ciphered in it (decrypted at run time), so the literals read
+                // here can miss most of them — said, so the person knows the capture in the game is what sees them (2026-11-22)
+                if (ObfuscatorOf(md) is { } obfuscator)
+                    notRead.Add($"{name}: obfuscated ({obfuscator}): its texts may be ciphered in the code and decrypted when the game runs; UGT Mod's capture in the game sees them");
+
                 int unreadable = 0;
                 string? unreadableWhy = null;
                 foreach (var (offset, consumer) in Uses(pe, md, why => { unreadable++; unreadableWhy ??= why; }, name).Distinct())
@@ -113,6 +129,33 @@ public static class MonoCodeLiterals
         }
 
         return new CodeLiteralsReading(literals, every, decrypts, notRead);
+    }
+
+    /// <summary>The marks obfuscators leave in an assembly they processed (an attribute or a type of their own), by the tool's name.</summary>
+    private static readonly (string Mark, string Tool)[] ObfuscatorMarks =
+    {
+        ("ConfusedByAttribute", "ConfuserEx"), ("BeebyteObfuscator", "Beebyte"), ("Beebyte.Obfuscator", "Beebyte"),
+        ("DotfuscatorAttribute", "Dotfuscator"), ("BabelObfuscatorAttribute", "Babel"), ("ObfuscatedByGoliath", "Goliath"),
+        ("SmartAssembly.Attributes", "SmartAssembly"), ("Xenocode", "Xenocode"),
+        ("ObfuscatedByAgileDotNetAttribute", "Agile.NET"), ("NETGuard", "NETGuard"), ("Eazfuscator", "Eazfuscator"),
+        ("CryptoObfuscator", "Crypto Obfuscator"), ("ZYXDNGuarder", "DNGuard"),
+    };
+
+    internal static string? ObfuscatorOf(MetadataReader md)
+    {
+        foreach (var h in md.TypeDefinitions)
+        {
+            var t = md.GetTypeDefinition(h);
+            string full = md.GetString(t.Namespace) + "." + md.GetString(t.Name);
+            foreach (var (mark, tool) in ObfuscatorMarks) if (full.Contains(mark, StringComparison.Ordinal)) return tool;
+        }
+        foreach (var h in md.TypeReferences)
+        {
+            var t = md.GetTypeReference(h);
+            string full = md.GetString(t.Namespace) + "." + md.GetString(t.Name);
+            foreach (var (mark, tool) in ObfuscatorMarks) if (full.Contains(mark, StringComparison.Ordinal)) return tool;
+        }
+        return null;
     }
 
     private static bool HasLetter(string s)

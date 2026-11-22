@@ -195,6 +195,26 @@ internal static class InventoryReadingChecks
         LayeredBlobs(key, literals);
     }
 
+    /// <summary>An assembly that carries an obfuscator's mark is said (its texts may be ciphered in the code), one without is not.</summary>
+    public static void Obfuscation()
+    {
+        Program.Section("Obfuscated code is said");
+        string root = Path.Combine(Path.GetTempPath(), "ugt-obf-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "marked"));
+            Directory.CreateDirectory(Path.Combine(root, "plain"));
+            // this assembly defines a ConfusedByAttribute (below): it carries ConfuserEx's mark; the Manager's own core carries none
+            File.Copy(typeof(ConfusedByAttribute).Assembly.Location, Path.Combine(root, "marked", "Game.dll"));
+            File.Copy(typeof(TextDeciphering).Assembly.Location, Path.Combine(root, "plain", "Game.dll"));
+            var marked = MonoCodeLiterals.Read(Path.Combine(root, "marked"));
+            var plain = MonoCodeLiterals.Read(Path.Combine(root, "plain"));
+            Program.Check(marked.NotRead.Any(n => n.Contains("obfuscated (ConfuserEx)", StringComparison.Ordinal)) && !plain.NotRead.Any(n => n.Contains("obfuscated", StringComparison.Ordinal)),
+                "an assembly with an obfuscator's mark is said obfuscated, with the tool; one without is not", string.Join(" | ", marked.NotRead.Concat(plain.NotRead)));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     /// <summary>Files of a known structure (gettext .mo, SQLite) and the compressions with no gzip header (LZ4 frame, LZMA, Brotli), 2026-11-22.</summary>
     private static void StructuredAndCompressed()
     {
@@ -248,6 +268,19 @@ internal static class InventoryReadingChecks
         }
         var lz4 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Lz4", Lz4FrameOf(Encoding.UTF8.GetBytes(sheet)), false) }, empty, false);
         Program.Check(lz4.Texts.SingleOrDefault()?.Text == sheet, "an LZ4 frame is opened, block by block", lz4.Describe());
+
+        // bytes that only LOOK compressed (a zlib header whose check holds, a gzip magic, then garbage) — seen 2026-11-22 in what a wrong
+        // key opens: the native inflater refuses them with its own exception, which must be an answer, never a crash
+        var garbage = new byte[4096]; new Random(3).NextBytes(garbage);
+        var fakeZlib = new byte[] { 0x78, 0x9C }.Concat(garbage).ToArray();
+        var fakeGzip = new byte[] { 0x1F, 0x8B, 0x08, 0x00 }.Concat(garbage).ToArray();
+        var fakes = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Z", fakeZlib, false), new UnreadAsset("textasset:a/G", fakeGzip, false) }, empty, false);
+        Program.Check(fakes.Unread.Count == 2, "bytes that only look like zlib or gzip are unread, never a crash", fakes.Describe());
+
+        // tiny byte arrays (a script's booleans) are below what chance can be told from: unread, never « a » after a XOR (seen 2026-11-22)
+        var tiny = Enumerable.Range(0, 300).Select(i => new UnreadAsset($"field-bytes:F.b{i}", new[] { (byte)(i % 2), (byte)1 }, false)).ToList();
+        var tinies = TextDeciphering.Run(tiny, empty, false);
+        Program.Check(tinies.Texts.Count == 0 && tinies.Unread.Count == 300, "byte arrays too short to tell from chance give no text: unread", tinies.Describe());
 
         byte[] Brotli(byte[] plain) { using var ms = new MemoryStream(); using (var br = new BrotliStream(ms, CompressionLevel.Optimal, true)) br.Write(plain); return ms.ToArray(); }
         var brotli = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Br", Brotli(Encoding.UTF8.GetBytes(sheet)), false) }, empty, false);
@@ -556,3 +589,7 @@ internal static class InventoryReadingChecks
             "a container after random bytes is still read, in its own shape", drowned.Describe());
     }
 }
+
+/// <summary>The mark ConfuserEx leaves in what it processed — defined here so that this assembly carries it (InventoryReadingChecks.Obfuscation).</summary>
+[AttributeUsage(AttributeTargets.Assembly)]
+internal sealed class ConfusedByAttribute : Attribute { }

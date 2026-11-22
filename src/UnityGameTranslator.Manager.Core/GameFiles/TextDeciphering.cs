@@ -113,13 +113,14 @@ public static partial class TextDeciphering
 
         foreach (var u in unread)
         {
-            if (u.Bytes is null) { left.Add(u); continue; }
+            // too short to tell anything from chance (a text needs Evidence bytes, a container six strings): unread at once
+            if (u.Bytes is null || u.Bytes.Length < Evidence) { left.Add(u); continue; }
             // a base64 asset reads as its own (base64) text first: that is not a reading, the peeling must go under it
             var peeled = u.Base64 ? PeelUnderBase64(u.Bytes) : Peel(u.Bytes, base64Done: false, inflateDone: false);
             // XOR with one byte keeps a UTF-16 text valid UTF-16 (other letters): such a blob can read "as is" as garbage. Its most
             // frequent byte, when it is not zero, is tried as the key first, and the reading that holds the more wins
             if (!u.Base64 && peeled?.Text is null && MostFrequentByte(u.Bytes) is var top && top != 0
-                && Peel(XorRepeating(u.Bytes, new[] { top }), base64Done: false, inflateDone: false) is { } unxored
+                && Evident(Peel(XorRepeating(u.Bytes, new[] { top }), base64Done: false, inflateDone: false)) is { } unxored
                 && Weight(unxored) > Weight(peeled))
             {
                 Take(u.Id, unxored with { Path = Join("XOR with one byte", unxored.Path) }, texts, strings);
@@ -201,6 +202,16 @@ public static partial class TextDeciphering
         return new DecipherResult(texts, strings, unreadIds, lengths, unread.Count, encoded, deciphered, how, stayed, decrypts);
     }
 
+    /// <summary>
+    /// The fewest bytes a text found through a GUESS (a key tried, a byte XORed, UTF-16 with no mark) must hold to be taken for one:
+    /// random bytes come out as clean printable text with a letter about once in 2.7 per byte, so 14 bytes do by chance about once in a
+    /// million — the bound below which a « text » is only chance (2026-11-22: 21 468 one-byte arrays of a game's scripts XORed into
+    /// « a »). A container answers to its own test (BlobStrings).
+    /// </summary>
+    private const int Evidence = 14;
+
+    private static Peeled? Evident(Peeled? p) => p is { Text: { } text } && System.Text.Encoding.UTF8.GetByteCount(text) < Evidence ? null : p;
+
     private static byte MostFrequentByte(byte[] b)
     {
         var counts = new int[256];
@@ -240,7 +251,7 @@ public static partial class TextDeciphering
                 return underBase64Text with { Path = Join("base64", underBase64Text.Path) };
             return new Peeled(utf8, null, null, "");
         }
-        if (Utf16Text(data) is string utf16) return new Peeled(utf16, null, null, "UTF-16");
+        if (Utf16Text(data) is string utf16 && (HasUtf16Mark(data) || utf16.Length >= Evidence * 3)) return new Peeled(utf16, null, null, "UTF-16");
 
         if (!inflateDone && Inflate(data) is { } inflated
             && Peel(inflated.Bytes, base64Done, inflateDone: true) is { } underInflate)
@@ -254,6 +265,8 @@ public static partial class TextDeciphering
             ? new Peeled(null, found, BlobStrings.Columns(data, found.Strings, Extraction.Questions.RoutingQuestion.Shown), "")
             : null;
     }
+
+    private static bool HasUtf16Mark(byte[] b) => b.Length >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF);
 
     /// <summary>UTF-16 text: with its byte order mark, or little endian without one (an even length, decoding strictly, clean, a letter).</summary>
     private static string? Utf16Text(byte[] b)
@@ -438,6 +451,7 @@ public static partial class TextDeciphering
             return new Gunzipped(ms.ToArray());
         }
         catch (InvalidDataException) { return Gunzipped.Corrupt; }
+        catch (IOException) { return Gunzipped.Corrupt; }   // the native inflater's own refusal (its ZLibException, not public) of bytes that only looked compressed
     }
 
     /// <summary>What a zlib stream opens to; <see cref="Gunzipped.Corrupt"/> when it does not open (a header can pass its check by chance).</summary>
@@ -451,6 +465,7 @@ public static partial class TextDeciphering
             return new Gunzipped(ms.ToArray());
         }
         catch (InvalidDataException) { return Gunzipped.Corrupt; }
+        catch (IOException) { return Gunzipped.Corrupt; }   // the native inflater's own refusal (its ZLibException, not public) of bytes that only looked compressed
     }
 
     private static byte[]? FromBase64(string text)

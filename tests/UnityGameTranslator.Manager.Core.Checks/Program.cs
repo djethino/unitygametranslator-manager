@@ -123,6 +123,7 @@ internal static class Program
         Run("InventoryReadingChecks.CodeLiterals", InventoryReadingChecks.CodeLiterals);
         Run("InventoryReadingChecks.LooseFilesAndZips", InventoryReadingChecks.LooseFilesAndZips);
         Run("InventoryReadingChecks.Deciphering", InventoryReadingChecks.Deciphering);
+        Run("InventoryReadingChecks.Obfuscation", InventoryReadingChecks.Obfuscation);
         Run("UnitsChecks.FileOrder", UnitsChecks.FileOrder);
         Run("UnitsChecks.Documents", UnitsChecks.Documents);
         Run("UnitsChecks.Tables", UnitsChecks.Tables);

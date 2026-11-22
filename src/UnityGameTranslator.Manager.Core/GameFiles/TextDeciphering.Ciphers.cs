@@ -124,7 +124,7 @@ public static partial class TextDeciphering
             _ => data.Length >= 3 * block ? alg.DecryptCbc(data.AsSpan(block), data.AsSpan(0, block), PaddingMode.None) : null,
         };
         if (raw is null || Unpadded(raw, block) is not { } plain) return null;
-        return Peel(plain, base64Done: false, inflateDone: false);
+        return Evident(Peel(plain, base64Done: false, inflateDone: false));
     }
 
     /// <summary>The stream ciphers, each judged on the head of the blob before it is opened whole; the first that reads, with its name.</summary>
@@ -133,7 +133,7 @@ public static partial class TextDeciphering
         foreach (var (name, open) in StreamCandidates(data, secrets))
         {
             if (data.Length > Head && Peel(open(data.AsSpan(0, Head).ToArray()), base64Done: false, inflateDone: false) is null) continue;
-            if (Peel(open(data), base64Done: false, inflateDone: false) is { } peeled) return (peeled, name);
+            if (Evident(Peel(open(data), base64Done: false, inflateDone: false)) is { } peeled) return (peeled, name);
         }
         return null;
     }

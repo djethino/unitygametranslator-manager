@@ -5,20 +5,26 @@ namespace UnityGameTranslator.Manager.Core.GameFiles;
 
 /// <summary>A TextAsset that was not text as stored, handed to the deciphering.</summary>
 /// <param name="Id">The inventory id (<see cref="TextAssetRead.SourceId"/>).</param>
-/// <param name="Bytes">Its bytes: null for a binary asset a block cipher cannot have written (counted, never held).</param>
+/// <param name="Bytes">Its bytes (null only from a caller that did not hold them: counted unread).</param>
 public sealed record UnreadAsset(string Id, byte[]? Bytes, bool Base64);
 
 /// <summary>A text the deciphering opened, or a base64 text that stayed as written.</summary>
 public sealed record DecipheredText(string Id, string Text);
 
+/// <summary>The strings a binary container held (<see cref="BlobStrings"/>), with the way to them: "AES ECB → gzip → UTF-16, length in bytes (32-bit)".</summary>
+public sealed record DecipheredStrings(string Id, string How, IReadOnlyList<BlobString> Strings, IReadOnlyList<BlobColumn> Columns);
+
 /// <summary>What the deciphering did, in numbers that name what stayed unread.</summary>
 public sealed class DecipherResult
 {
-    internal DecipherResult(IReadOnlyList<DecipheredText> texts, IReadOnlyList<string> unread, int total, int encoded, int deciphered,
-                            string? how, int base64Stayed, bool callsDecryptor)
+    internal DecipherResult(IReadOnlyList<DecipheredText> texts, IReadOnlyList<DecipheredStrings> strings, IReadOnlyList<string> unread,
+                            IReadOnlyDictionary<string, int> unreadLengths, int total, int encoded, int deciphered, string? how,
+                            int base64Stayed, bool callsDecryptor)
     {
         Texts = texts;
+        Strings = strings;
         Unread = unread;
+        UnreadLengths = unreadLengths;
         Total = total;
         Encoded = encoded;
         Deciphered = deciphered;
@@ -30,8 +36,14 @@ public sealed class DecipherResult
     /// <summary>The texts made readable, and the base64 ones nothing could open (kept as written).</summary>
     public IReadOnlyList<DecipheredText> Texts { get; }
 
-    /// <summary>The ids that stay binary and unread: a key computed at launch, another cipher — said, never lost in silence.</summary>
+    /// <summary>The binary containers read string by string, whatever layers were opened first.</summary>
+    public IReadOnlyList<DecipheredStrings> Strings { get; }
+
+    /// <summary>The ids that stay unread: a key computed at launch, another cipher, a shape no reader knows — said, never lost in silence.</summary>
     public IReadOnlyList<string> Unread { get; }
+
+    /// <summary>The length in bytes of each unread one, so that what is said says how much was left.</summary>
+    public IReadOnlyDictionary<string, int> UnreadLengths { get; }
 
     /// <summary>TextAssets handed over.</summary>
     public int Total { get; }
@@ -51,35 +63,47 @@ public sealed class DecipherResult
 
     public string Describe() =>
         $"{Total} TextAsset(s) not text as stored: {Encoded} base64 only, {Deciphered} deciphered" + (How is null ? "" : $" ({How})")
-        + $", {Base64Stayed} base64 read by nothing (kept as written), {Unread.Count} binary unread"
+        + $", {Strings.Count} read as containers of strings ({Strings.Sum(s => s.Strings.Count)} strings)"
+        + $", {Base64Stayed} base64 read by nothing (kept as written), {Unread.Count} unread"
         + (CallsDecryptor ? "" : "; the code calls no decryptor");
 }
 
 /// <summary>
-/// Reads the TextAssets that are not text as stored, when the game's own files allow it: a game may store its sheets of
-/// text ciphered, its code holding the key and the decryptor. In order:
-/// ① base64 that is only an encoding: its bytes are text — taken;
-/// ② a block cipher (AES), tried only when the code calls a decryptor: the keys are the code's literals — their bytes as
-///    written (UTF-8, UTF-16), as base64, as hexadecimal — of 16, 24 or 32 bytes; ECB, and CBC whose IV is zero, a literal
-///    of 16 bytes, or the message's first block. A key is searched on the LONGEST message, judged on blocks no IV touches,
-///    and kept only when the whole message reads as clean text with a valid padding — and, when there are several
-///    messages, when it reads another one too. A gzip inside is opened.
-/// What stays unread is counted and said: a key computed at launch (derived, assembled, hidden) or another cipher cannot
-/// be read without running the game.
+/// Reads the TextAssets that are not text as stored, when the game's own files allow it. A game may store its sheets of text
+/// encoded, compressed, ciphered with a key its code holds, or written by its own serializer as a binary container — and any of
+/// these on top of another (a container gzipped then ciphered then written in base64). So each one is PEELED, layer by layer,
+/// until something reads:
+/// ① text as it is: UTF-8, or UTF-16 (with its mark, or little endian without one);
+/// ② base64 that is only an encoding: its bytes are peeled again;
+/// ③ gzip or zlib: what it opens to is peeled again;
+/// ④ a binary container of strings, each preceded by its length (<see cref="BlobStrings"/>);
+/// ⑤ a block cipher (AES), tried only when the code calls a decryptor: the keys are the code's literals — their bytes as written
+///    (UTF-8, UTF-16), as base64, as hexadecimal — of 16, 24 or 32 bytes; ECB, and CBC whose IV is zero, a literal of 16 bytes, or
+///    the message's first block. A key is searched on the LONGEST message: first its last block must close on a valid padding (a
+///    test no IV touches, and that a wrong key fails about 255 times in 256), then the whole message, opened, must PEEL to
+///    something — text, or a container of strings — and, when there are several messages, the key must open another one too.
+/// Each layer is used once on a path, so the peeling always ends.
+/// What stays unread is counted, named, and its size said: a key computed at launch (derived, assembled, hidden), another cipher,
+/// a container of a shape no reader knows cannot be read without running the game.
 ///
 /// 🔴 This reads the data of a game the person owns, on their machine, with a key the game's own code holds. Nothing it
 /// finds — a key, a text — is written anywhere but into the result handed to the caller: never a journal, never a file.
 ///
-/// Port of the prototype's `Inventory.Decipher`.
+/// Port of the prototype's `Inventory.Decipher`, widened on 2026-11-22: the prototype read a ciphered TEXT only, and took any
+/// binary that was not a whole number of cipher blocks for unreadable — a game's whole dialogue in a binary container among them.
 /// </summary>
 public static class TextDeciphering
 {
+    /// <summary>What a blob peeled to: a text, or the strings of a container, and the layers opened on the way.</summary>
+    private sealed record Peeled(string? Text, BlobStringsFound? Strings, IReadOnlyList<BlobColumn>? Columns, string Path);
+
     /// <param name="literals">Every literal of the game's code (<see cref="CodeLiteralsReading.Every"/>): the candidates for a key.</param>
     /// <param name="callsDecryptor">The code calls a symmetric decryptor (<see cref="CodeLiteralsReading.CallsDecryptor"/>): without it no key is tried.</param>
     public static DecipherResult Run(IReadOnlyList<UnreadAsset> unread, IReadOnlyCollection<string> literals, bool callsDecryptor)
     {
         bool decrypts = callsDecryptor;
         var texts = new List<DecipheredText>();
+        var strings = new List<DecipheredStrings>();
         int encoded = 0, deciphered = 0;
         var left = new List<UnreadAsset>();
         var cipher = new List<(string Id, byte[] Data, byte[] Stored, bool Base64)>();
@@ -87,13 +111,16 @@ public static class TextDeciphering
         foreach (var u in unread)
         {
             if (u.Bytes is null) { left.Add(u); continue; }
-            byte[] data = u.Bytes;
-            if (u.Base64)
+            // a base64 asset reads as its own (base64) text first: that is not a reading, the peeling must go under it
+            var peeled = u.Base64 ? PeelUnderBase64(u.Bytes) : Peel(u.Bytes, base64Done: false, inflateDone: false);
+            if (peeled is not null)
             {
-                if (FromBase64(Encoding.ASCII.GetString(u.Bytes).Replace("\r", "").Replace("\n", "").Trim()) is not { } decoded) { left.Add(u); continue; }
-                data = decoded;
-                if (CleanText(data) is string plain) { texts.Add(new DecipheredText(u.Id, plain)); encoded++; continue; }
+                Take(u.Id, peeled, texts, strings);
+                if (u.Base64 && peeled.Text is not null && peeled.Path == "base64") encoded++;
+                continue;
             }
+            // a cipher: the stored bytes, or what the base64 they are written in stands for
+            byte[] data = u.Base64 && Base64Text(u.Bytes) is { } decoded ? decoded : u.Bytes;
             if (data.Length % 16 == 0 && data.Length >= 32) cipher.Add((u.Id, data, u.Bytes, u.Base64));
             else left.Add(u);
         }
@@ -116,7 +143,11 @@ public static class TextDeciphering
                 if (ordered.Count > 1 && !ordered.Skip(1).Any(c => Open(key, mode, iv, c.Data) is not null)) continue;
                 foreach (var c in ordered)
                 {
-                    if (Open(key, mode, iv, c.Data) is string text) { texts.Add(new DecipheredText(c.Id, text)); deciphered++; }
+                    if (Open(key, mode, iv, c.Data) is { } peeled)
+                    {
+                        Take(c.Id, peeled with { Path = Join(c.Base64 ? "base64 → AES " + mode : "AES " + mode, peeled.Path) }, texts, strings);
+                        deciphered++;
+                    }
                     else left.Add(new UnreadAsset(c.Id, c.Stored, c.Base64));
                 }
                 how = $"AES {mode}, key of {key.Length * 8} bits from the code";
@@ -129,6 +160,7 @@ public static class TextDeciphering
         // a base64 text nothing read: the text it was
         int stayed = 0;
         var unreadIds = new List<string>();
+        var lengths = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var u in left)
         {
             if (u.Base64)
@@ -136,9 +168,104 @@ public static class TextDeciphering
                 if (u.Bytes is not null && GameTextAssets.DecodeAsText(u.Bytes) is { Length: > 0 } text) texts.Add(new DecipheredText(u.Id, text));
                 stayed++;
             }
-            else unreadIds.Add(u.Id);
+            else
+            {
+                unreadIds.Add(u.Id);
+                lengths[u.Id] = u.Bytes?.Length ?? 0;
+            }
         }
-        return new DecipherResult(texts, unreadIds, unread.Count, encoded, deciphered, how, stayed, decrypts);
+        return new DecipherResult(texts, strings, unreadIds, lengths, unread.Count, encoded, deciphered, how, stayed, decrypts);
+    }
+
+    private static void Take(string id, Peeled peeled, List<DecipheredText> texts, List<DecipheredStrings> strings)
+    {
+        if (peeled.Text is not null) texts.Add(new DecipheredText(id, peeled.Text));
+        else strings.Add(new DecipheredStrings(id, Join(peeled.Path, peeled.Strings!.How), peeled.Strings.Strings, peeled.Columns!));
+    }
+
+    private static string Join(string a, string b) => a.Length == 0 ? b : b.Length == 0 ? a : a + " → " + b;
+
+    /// <summary>A base64 asset peeled from what its base64 stands for (never read as its own letters); null when that reads as nothing.</summary>
+    private static Peeled? PeelUnderBase64(byte[] stored) =>
+        Base64Text(stored) is { } decoded && Peel(decoded, base64Done: true, inflateDone: false) is { } under
+            ? under with { Path = Join("base64", under.Path) }
+            : null;
+
+    /// <summary>
+    /// The blob as text, or as a container of strings, opening base64 and gzip / zlib on the way (each once); null when nothing reads.
+    /// A text found as stored has an empty path; the path names every layer opened, in order.
+    /// </summary>
+    private static Peeled? Peel(byte[] data, bool base64Done, bool inflateDone)
+    {
+        if (CleanText(data) is string utf8)
+        {
+            // base64 text is letters too: what it stands for is looked at first, the letters themselves are not the reading
+            if (!base64Done && Base64Text(data) is { } under64 && Peel(under64, base64Done: true, inflateDone) is { } underBase64Text)
+                return underBase64Text with { Path = Join("base64", underBase64Text.Path) };
+            return new Peeled(utf8, null, null, "");
+        }
+        if (Utf16Text(data) is string utf16) return new Peeled(utf16, null, null, "UTF-16");
+
+        if (!inflateDone && Inflate(data) is { } inflated
+            && Peel(inflated.Bytes, base64Done, inflateDone: true) is { } underInflate)
+            return underInflate with { Path = Join(inflated.How, underInflate.Path) };
+
+        return BlobStrings.Find(data) is { } found
+            ? new Peeled(null, found, BlobStrings.Columns(data, found.Strings, Extraction.Questions.RoutingQuestion.Shown), "")
+            : null;
+    }
+
+    /// <summary>UTF-16 text: with its byte order mark, or little endian without one (an even length, decoding strictly, clean, a letter).</summary>
+    private static string? Utf16Text(byte[] b)
+    {
+        if (b.Length < 2 || b.Length % 2 != 0) return null;
+        bool le = b[0] == 0xFF && b[1] == 0xFE, be = b[0] == 0xFE && b[1] == 0xFF;
+        int from = le || be ? 2 : 0;
+        // a surrogate must come in a pair: checked here, before decoding, never caught after
+        for (int k = from; k + 1 < b.Length; k += 2)
+        {
+            char u = (char)(be ? b[k] << 8 | b[k + 1] : b[k] | b[k + 1] << 8);
+            if (char.IsLowSurrogate(u)) return null;
+            if (!char.IsHighSurrogate(u)) continue;
+            if (k + 3 >= b.Length) return null;
+            char low = (char)(be ? b[k + 2] << 8 | b[k + 3] : b[k + 2] | b[k + 3] << 8);
+            if (!char.IsLowSurrogate(low)) return null;
+            k += 2;
+        }
+        string t = new UnicodeEncoding(be, false, false).GetString(b, from, b.Length - from);
+        foreach (char c in t)
+        {
+            if (char.IsControl(c) && c is not ('\n' or '\r' or '\t')) return null;
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)
+                is System.Globalization.UnicodeCategory.OtherNotAssigned or System.Globalization.UnicodeCategory.PrivateUse) return null;
+        }
+        return GameTextAssets.IsText(t) ? t : null;
+    }
+
+    /// <summary>The bytes are base64 text whole (its alphabet, line breaks allowed, a length the encoding allows): what they stand for.</summary>
+    private static byte[]? Base64Text(byte[] b)
+    {
+        if (b.Length < 24) return null;
+        var sb = new StringBuilder(b.Length);
+        foreach (byte x in b)
+        {
+            if (x is (byte)'\r' or (byte)'\n') continue;
+            if (!(x is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9' or (byte)'+' or (byte)'/' or (byte)'=')) return null;
+            sb.Append((char)x);
+        }
+        return sb.Length % 4 == 0 ? FromBase64(sb.ToString()) : null;
+    }
+
+    /// <summary>What a gzip (1F 8B) or a zlib stream (a header whose check holds) opens to; null when it is neither or does not open.</summary>
+    private static (byte[] Bytes, string How)? Inflate(byte[] b)
+    {
+        if (b.Length > 2 && b[0] == 0x1F && b[1] == 0x8B)
+            return Gunzip(b).Bytes is { } g ? (g, "gzip") : null;
+        if (b.Length > 2 && (b[0] & 0x0F) == 8 && (b[0] << 8 | b[1]) % 31 == 0)
+        {
+            return Unzlib(b).Bytes is { } z ? (z, "zlib") : null;
+        }
+        return null;
     }
 
     /// <summary>Every 16-, 24- or 32-byte reading of a literal of the code: as written (UTF-8, UTF-16), base64, hexadecimal.</summary>
@@ -155,13 +282,17 @@ public static class TextDeciphering
         }
     }
 
-    /// <summary>Whether <paramref name="key"/> opens <paramref name="data"/>: judged first on what no IV touches, then the whole message with each IV.</summary>
+    /// <summary>
+    /// Whether <paramref name="key"/> opens <paramref name="data"/>. First the padding of the last block, which no IV touches: in
+    /// ECB the block alone, in CBC the block XOR the one before it. A wrong key passes it about once in 256; only then is the whole
+    /// message opened, with each IV, and peeled.
+    /// </summary>
     private static (string Mode, byte[]? Iv)? TryKey(Aes aes, byte[] key, byte[] data, List<byte[]> ivs)
     {
         aes.Key = key;
-        var two = aes.DecryptEcb(data.AsSpan(0, 32), PaddingMode.None);
-        bool ecb = Printable(two, 0, 32);
-        bool cbc = Printable(Xor(two.AsSpan(16, 16), data.AsSpan(0, 16)), 0, 16);
+        var last = aes.DecryptEcb(data.AsSpan(data.Length - 16, 16), PaddingMode.None);
+        bool ecb = Unpadded(last) is not null;
+        bool cbc = Unpadded(Xor(last, data.AsSpan(data.Length - 32, 16))) is not null;
         if (ecb && Open(key, "ECB", null, data) is not null) return ("ECB", null);
         if (!cbc) return null;
         foreach (var iv in ivs) if (Open(key, "CBC", iv, data) is not null) return ("CBC", iv);
@@ -170,8 +301,8 @@ public static class TextDeciphering
         return null;
     }
 
-    /// <summary>The message opened as clean text (valid padding; a gzip inside opened), or null.</summary>
-    private static string? Open(byte[] key, string mode, byte[]? iv, byte[] data)
+    /// <summary>The message opened (valid padding) and peeled — text or a container of strings, through base64 and gzip / zlib — or null.</summary>
+    private static Peeled? Open(byte[] key, string mode, byte[]? iv, byte[] data)
     {
         using var aes = Aes.Create();
         aes.Key = key;
@@ -185,13 +316,7 @@ public static class TextDeciphering
             _ => data.Length >= 48 ? aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), PaddingMode.None) : null,
         };
         if (raw is null || Unpadded(raw) is not { } plain) return null;
-        if (plain.Length > 2 && plain[0] == 0x1F && plain[1] == 0x8B)
-        {
-            var opened = Gunzip(plain);
-            if (opened.Bytes is null) return null;
-            plain = opened.Bytes;
-        }
-        return CleanText(plain);
+        return Peel(plain, base64Done: false, inflateDone: false);
     }
 
     /// <summary>PKCS7: the last byte says how many bytes of that value close the message; null when it does not hold.</summary>
@@ -222,6 +347,19 @@ public static class TextDeciphering
         catch (InvalidDataException) { return Gunzipped.Corrupt; }
     }
 
+    /// <summary>What a zlib stream opens to; <see cref="Gunzipped.Corrupt"/> when it does not open (a header can pass its check by chance).</summary>
+    private static Gunzipped Unzlib(byte[] zlib)
+    {
+        try
+        {
+            using var z = new System.IO.Compression.ZLibStream(new MemoryStream(zlib), System.IO.Compression.CompressionMode.Decompress);
+            using var ms = new MemoryStream();
+            z.CopyTo(ms);
+            return new Gunzipped(ms.ToArray());
+        }
+        catch (InvalidDataException) { return Gunzipped.Corrupt; }
+    }
+
     private static byte[]? FromBase64(string text)
     {
         var buffer = new byte[text.Length / 4 * 3 + 3];
@@ -233,14 +371,6 @@ public static class TextDeciphering
         var r = new byte[a.Length];
         for (int i = 0; i < a.Length; i++) r[i] = (byte)(a[i] ^ b[i]);
         return r;
-    }
-
-    /// <summary>Bytes that may be the start of UTF-8 text: no control byte but line breaks and tabs.</summary>
-    private static bool Printable(byte[] b, int start, int count)
-    {
-        for (int i = start; i < start + count; i++)
-            if (b[i] < 0x20 && b[i] is not (0x09 or 0x0A or 0x0D) || b[i] == 0x7F) return false;
-        return true;
     }
 
     /// <summary>Strict UTF-8 that is text: no control character but line breaks and tabs, holds a letter.</summary>

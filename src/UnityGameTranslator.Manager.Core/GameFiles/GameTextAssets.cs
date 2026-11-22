@@ -26,7 +26,7 @@ public enum TextAssetKind
 /// <param name="Text">The decoded text for <see cref="TextAssetKind.Text"/>, <see cref="TextAssetKind.Base64"/> and <see cref="TextAssetKind.NoText"/>; null otherwise.</param>
 /// <param name="Length">The length of its bytes.</param>
 /// <param name="Instance">Which serialized file of the walk it was in (<see cref="WalkedObject.Instance"/>).</param>
-/// <param name="Bytes">Only what the deciphering may need: the bytes of a base64 text, and of a binary one whose length a block cipher could have written (a multiple of 16, at least 32). Null otherwise — a binary asset is never held in memory for nothing.</param>
+/// <param name="Bytes">What the deciphering peels (<see cref="TextDeciphering"/>): the bytes of every TextAsset that is not text as stored — base64, binary, or decoding to no text. A binary one can be a container of strings whatever its length, so all are held (2026-11-22: a game's whole dialogue was a binary TextAsset of a length no cipher writes). Null for a text.</param>
 public sealed record TextAssetRead(string File, string? Inner, long PathId, string Name, TextAssetKind Kind,
                                    string? Text, int Length, byte[]? Bytes = null, int Instance = 0)
 {
@@ -150,7 +150,7 @@ public static class GameTextAssets
             throw new UnityFileFormatException($"TextAsset {o.Info.PathId} has {objectEnd - end} byte(s) after m_Script: not the layout this reader knows");
 
         var kind = Decide(script, out var text);
-        byte[]? held = kind == TextAssetKind.Base64 || kind == TextAssetKind.Binary && script.Length % 16 == 0 && script.Length >= 32 ? script : null;
+        byte[]? held = kind is TextAssetKind.Base64 or TextAssetKind.Binary or TextAssetKind.NoText ? script : null;
         return new TextAssetRead(o.File, o.Inner, o.Info.PathId, Encoding.UTF8.GetString(name), kind, text, script.Length, held, o.Instance);
     }
 

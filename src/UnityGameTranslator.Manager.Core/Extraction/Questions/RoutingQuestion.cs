@@ -40,7 +40,8 @@ public static class RoutingQuestion
     public static string Of(string sourceLanguage, Place place) =>
         $"How many of these texts are written in {sourceLanguage}?\n\n" + Body(place);
 
-    private const int Shown = 8;   // the sample size measured on the labels
+    /// <summary>The texts one question shows of a unit (the sample size measured on the labels). Also what makes a run of strings of a binary container worth a unit of its own (<see cref="GameFiles.BlobStrings.Columns"/>).</summary>
+    internal const int Shown = 8;
 
     /// <summary>The indices of the texts a sample shows: distinct, spread over the unit, a column's header cell left out.</summary>
     private static List<int> Picked(Place p)

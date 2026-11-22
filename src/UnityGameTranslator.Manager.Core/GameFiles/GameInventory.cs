@@ -211,17 +211,33 @@ public sealed class GameInventory
 
         var tree = SceneTree.Read(dataFolder, engineVersion);
 
-        var unread = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary)
+        var unread = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary or TextAssetKind.NoText)
             .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).ToList();
         var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor);
+        // 🔴 What stays unread is SAID (2026-11-22: a game's whole dialogue sat in one such asset and the pass ended "Finished"):
+        // its name and its size, so the person knows where the texts the pass did not find may be
+        foreach (var id in deciphered.Unread)
+            notRead.Add($"TextAsset: {id} ({deciphered.UnreadLengths.GetValueOrDefault(id):N0} bytes): not text, no key of the code opens it, no strings found in it");
+        if (loose.NotText > 0)
+            notRead.Add($"file: {loose.NotText:N0} file(s) beside the data are not text (pictures, sounds, binary data): not read");
 
         TextAssetsUpTo(int.MaxValue);   // those of the files whose MonoBehaviours hold no text
 
         foreach (var t in loose.Texts) composer.Blob(t.Id, t.Text);
         foreach (var t in deciphered.Texts) composer.Blob(t.Id, t.Text);
+        // A container's strings, one source per column (BlobStrings.Columns): flat, a sheet of every language with its keys and
+        // file names would be ONE unit the routing keeps whole ("mixed") — every language of it translated. Cut, each column is
+        // judged on its own. The place is the asset, the field the column.
+        foreach (var s in deciphered.Strings)
+            foreach (var column in s.Columns)
+                foreach (var one in column.Strings)
+                    composer.Value("strings:" + s.Id + "|" + column.Name, PlaceOf(s.Id), column.Name, one.Text, -1, null);
 
         return new GameInventory(composer.Sources, primitives, tree, notRead, engineVersion);
     }
+
+    /// <summary>The place of a TextAsset's strings: its file and name, without the `textasset:` prefix (a place is cut at its first colon).</summary>
+    private static string PlaceOf(string id) => id.StartsWith("textasset:", StringComparison.Ordinal) ? id.Substring("textasset:".Length) : id;
 
     /// <summary>Builds the list of sources: a source is created by its first value, a blob gets a number when its name is taken.</summary>
     private sealed class Composer

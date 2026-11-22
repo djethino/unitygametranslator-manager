@@ -190,6 +190,141 @@ internal static class InventoryReadingChecks
         Program.Check(stays.Base64Stayed == 1 && stays.Texts.Single().Text == blob && stays.Unread.Count == 0, "base64 nothing reads stays the text it was", stays.Describe());
 
         var held = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Big", null, false) }, literals, true);
-        Program.Check(held.Unread.Count == 1 && held.Total == 1, "a binary asset no block cipher could have written is counted unread, never held", held.Describe());
+        Program.Check(held.Unread.Count == 1 && held.Total == 1, "an asset whose bytes were not held is counted unread", held.Describe());
+
+        LayeredBlobs(key, literals);
+    }
+
+    /// <summary>
+    /// The layers a game may put on its sheet of texts, alone and stacked (2026-11-22: a whole dialogue sat in a binary container
+    /// of UTF-16 strings, each preceded by its length in bytes, which every reader took for binary). Invented lines, invented key.
+    /// </summary>
+    private static void LayeredBlobs(string key, List<string> literals)
+    {
+        Program.Section("Binary containers of strings, and every layer on top of one");
+
+        string[] lines = { "Are you listening to the invented captain?", "The invented door is locked.", "Une ligne inventée, en français.", "발명된 문장입니다." };
+
+        // the shape seen in the game: a count, then [int32 bytes][UTF-16] strings between integers
+        byte[] Utf16Container()
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            w.Write(lines.Length);
+            int n = 0;
+            foreach (var line in lines)
+            {
+                w.Write(n++); w.Write(1234567); w.Write(0.5f);
+                var bytes = Encoding.Unicode.GetBytes(line);
+                w.Write(bytes.Length); w.Write(bytes);
+            }
+            return ms.ToArray();
+        }
+        // .NET's BinaryWriter: a 7-bit encoded length, then UTF-8
+        byte[] WriterContainer(int times = 1)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms, Encoding.UTF8);
+            int n = 0;
+            for (int k = 0; k < times; k++)
+                foreach (var line in lines) { w.Write(n++); w.Write(line); w.Write(3.25); }
+            return ms.ToArray();
+        }
+        byte[] Gzip(byte[] b) { using var ms = new MemoryStream(); using (var g = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) g.Write(b); return ms.ToArray(); }
+        byte[] Zlib(byte[] b) { using var ms = new MemoryStream(); using (var z = new System.IO.Compression.ZLibStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(b); return ms.ToArray(); }
+        byte[] AesEcb(byte[] b) { using var a = Aes.Create(); a.Key = Encoding.UTF8.GetBytes(key); return a.EncryptEcb(b, PaddingMode.PKCS7); }
+        byte[] AesCbc(byte[] b) { using var a = Aes.Create(); a.Key = Encoding.UTF8.GetBytes(key); return a.EncryptCbc(b, new byte[16], PaddingMode.PKCS7); }
+        bool AllLines(DecipherResult r) => r.Strings.Count == 1 && lines.All(l => r.Strings[0].Strings.Any(s => s.Text == l));
+
+        var plain16 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Xls", Utf16Container(), false) }, literals, false);
+        Program.Check(AllLines(plain16) && plain16.Strings[0].How == "UTF-16, length in bytes (32-bit)" && plain16.Unread.Count == 0,
+            "a container of UTF-16 strings, each after its length in bytes, is read string by string", plain16.Describe());
+
+        var writer = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Data", WriterContainer(300), false) }, literals, false);
+        Program.Check(AllLines(writer) && writer.Strings[0].How == "UTF-8, 7-bit encoded length" && writer.Strings[0].Strings.Count == 300 * lines.Length,
+            "a BinaryWriter container (7-bit length, UTF-8) is read in its own shape", writer.Describe() + " | " + string.Join(" / ", writer.Strings.Select(s => s.How)));
+
+        // four strings only: the zero byte before each one-byte length also reads as a big-endian 16-bit length — the same strings
+        var small = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Small", WriterContainer(), false) }, literals, false);
+        Program.Check(AllLines(small), "a small BinaryWriter container still gives every line, whichever shape reads them",
+            small.Describe() + " | " + string.Join(" / ", small.Strings.Select(s => s.How)));
+
+        var ecbContainer = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", AesEcb(Utf16Container()), false) }, literals, true);
+        Program.Check(AllLines(ecbContainer) && ecbContainer.Deciphered == 1 && ecbContainer.Strings[0].How.StartsWith("AES ECB → UTF-16", StringComparison.Ordinal),
+            "a container CIPHERED with a key of the code opens and is read (the plaintext is binary, not text)", ecbContainer.Describe());
+
+        var cbcGzip = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", AesCbc(Gzip(WriterContainer())), false) }, literals, true);
+        Program.Check(AllLines(cbcGzip) && cbcGzip.Strings[0].How.StartsWith("AES CBC → gzip → UTF-8", StringComparison.Ordinal),
+            "a container gzipped then ciphered (CBC, zero IV) opens through both layers", cbcGzip.Describe());
+
+        var b64Ecb = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", Encoding.ASCII.GetBytes(Convert.ToBase64String(AesEcb(Utf16Container()))), true) }, literals, true);
+        Program.Check(AllLines(b64Ecb) && b64Ecb.Strings[0].How.StartsWith("base64 → AES ECB → UTF-16", StringComparison.Ordinal),
+            "base64 of a ciphered container: three layers peeled", b64Ecb.Describe());
+
+        string sheet = string.Join("\n", lines);
+        var gz = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Gz", Gzip(Encoding.UTF8.GetBytes(sheet)), false) }, literals, false);
+        Program.Check(gz.Texts.SingleOrDefault()?.Text == sheet, "a gzipped text with no cipher is opened", gz.Describe());
+
+        var zl = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Zl", Zlib(Encoding.UTF8.GetBytes(sheet)), false) }, literals, false);
+        Program.Check(zl.Texts.SingleOrDefault()?.Text == sheet, "a zlib text is opened", zl.Describe());
+
+        var u16 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/U16", Encoding.Unicode.GetBytes(sheet), false) }, literals, false);
+        Program.Check(u16.Texts.SingleOrDefault()?.Text == sheet, "UTF-16 text with no byte order mark is read as text", u16.Describe());
+
+        var b64Gzip = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/B", Encoding.ASCII.GetBytes(Convert.ToBase64String(Gzip(Encoding.UTF8.GetBytes(sheet)))), true) }, literals, false);
+        Program.Check(b64Gzip.Texts.SingleOrDefault()?.Text == sheet, "base64 of a gzipped text: both layers peeled", b64Gzip.Describe());
+
+        var random = new byte[1 << 20];
+        new Random(7).NextBytes(random);
+        var noise = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Noise", random, false) }, literals, true);
+        Program.Check(noise.Strings.Count == 0 && noise.Texts.Count == 0 && noise.Unread.SequenceEqual(new[] { "textasset:a/Noise" })
+                      && noise.UnreadLengths["textasset:a/Noise"] == random.Length,
+            "a megabyte of random bytes gives no container (chance alone holds ~1 900 one-byte-length \"strings\"): unread, its size said", noise.Describe());
+
+        // a real container drowned in random bytes still stands out: the strings are far more than chance gives
+        var mixed = new byte[random.Length + Utf16Container().Length * 200];
+        Buffer.BlockCopy(random, 0, mixed, 0, random.Length);
+        for (int k = 0; k < 200; k++) Buffer.BlockCopy(Utf16Container(), 0, mixed, random.Length + k * Utf16Container().Length, Utf16Container().Length);
+        // a sheet written COLUMN by column: its keys, then its first language, then its second — empty cells are a length of 0
+        byte[] ColumnSheet(int rows)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            void Str(string v) { var bytes = Encoding.Unicode.GetBytes(v); w.Write(bytes.Length); w.Write(bytes); }
+            w.Write(3); w.Write(rows);   // the sheet's own header: columns, rows
+            for (int r = 0; r < rows; r++) Str($"talk_{r:D5}");
+            w.Write(77);                 // between two columns, whatever the serializer writes
+            for (int r = 0; r < rows; r++) Str($"발명된 대사 {r}번");
+            w.Write(78);
+            for (int r = 0; r < rows; r++) { if (r % 7 == 3) w.Write(0); else Str($"Invented line number {r}, spoken aloud."); }
+            return ms.ToArray();
+        }
+        var sheet3 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet3", ColumnSheet(40), false) }, literals, false).Strings.Single();
+        var english = sheet3.Columns.Where(c => c.Strings.Any(s => s.Text.StartsWith("Invented line", StringComparison.Ordinal))).ToList();
+        Program.Check(sheet3.Columns.Count == 3 && english.Count == 1 && english[0].Strings.All(s => s.Text.StartsWith("Invented line", StringComparison.Ordinal))
+                      && english[0].Strings.Count == 40 - Enumerable.Range(0, 40).Count(r => r % 7 == 3)
+                      && sheet3.Columns.All(c => c.Name.StartsWith("column ", StringComparison.Ordinal)),
+            "a sheet written column by column is cut into its columns, an empty cell keeping its column whole: keys, one language, the other",
+            string.Join(" / ", sheet3.Columns.Select(c => $"{c.Name}: {c.Strings.Count}")));
+
+        // a stream of records: [id][key][a float, a count][text] — each field known by what comes before it
+        byte[] Records(int count)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            void Str(string v) { var bytes = Encoding.Unicode.GetBytes(v); w.Write(bytes.Length); w.Write(bytes); }
+            for (int r = 0; r < count; r++) { w.Write(r); Str($"Cmd_Say{r % 5}"); w.Write(0.5f); w.Write(r * 3); Str($"Invented record {r} has its own words."); }
+            return ms.ToArray();
+        }
+        var stream = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Records", Records(60), false) }, literals, false).Strings.Single();
+        var spoken = stream.Columns.Where(c => c.Strings.Any(s => s.Text.StartsWith("Invented record", StringComparison.Ordinal))).ToList();
+        Program.Check(spoken.Count == 1 && spoken[0].Strings.Count == 60 && spoken[0].Strings.All(s => s.Text.StartsWith("Invented record", StringComparison.Ordinal))
+                      && stream.Columns.Count == 2,
+            "a stream of records is cut by what comes before each string: the commands apart from the words",
+            string.Join(" / ", stream.Columns.Select(c => $"{c.Name}: {c.Strings.Count}")));
+
+        var drowned = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mixed", mixed, false) }, literals, false);
+        Program.Check(drowned.Strings.Count == 1 && drowned.Strings[0].How == "UTF-16, length in bytes (32-bit)" && drowned.Strings[0].Strings.Count >= 200 * lines.Length,
+            "a container after random bytes is still read, in its own shape", drowned.Describe());
     }
 }

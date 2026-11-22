@@ -246,6 +246,10 @@ public static partial class TextDeciphering
             && Peel(inflated.Bytes, base64Done, inflateDone: true) is { } underInflate)
             return underInflate with { Path = Join(inflated.How, underInflate.Path) };
 
+        // a file of a known structure (a gettext catalogue, an SQLite database) is read by that structure, already in columns
+        if (StructuredFiles.Read(data) is { } structured)
+            return new Peeled(null, new BlobStringsFound(structured.How, structured.Columns.SelectMany(c => c.Strings).ToList()), structured.Columns, "");
+
         return BlobStrings.Find(data) is { } found
             ? new Peeled(null, found, BlobStrings.Columns(data, found.Strings, Extraction.Questions.RoutingQuestion.Shown), "")
             : null;
@@ -292,17 +296,107 @@ public static partial class TextDeciphering
         return sb.Length % 4 == 0 ? FromBase64(sb.ToString()) : null;
     }
 
-    /// <summary>What a gzip (1F 8B) or a zlib stream (a header whose check holds) opens to; null when it is neither or does not open.</summary>
+    /// <summary>
+    /// What a compressed blob opens to: gzip (1F 8B), zlib (a header whose check holds), an LZ4 frame (its magic), an LZMA "alone"
+    /// stream (properties, dictionary and size that hold), Brotli (no signature at all: tried last, accepted only when it opens whole);
+    /// null when it is none or does not open.
+    /// </summary>
     private static (byte[] Bytes, string How)? Inflate(byte[] b)
     {
+        if (Lz4Frame(b) is { } lz4) return (lz4, "LZ4 frame");
+        if (LzmaAlone(b) is { } lzma) return (lzma, "LZMA");
         if (b.Length > 2 && b[0] == 0x1F && b[1] == 0x8B)
             return Gunzip(b).Bytes is { } g ? (g, "gzip") : null;
         if (b.Length > 2 && (b[0] & 0x0F) == 8 && (b[0] << 8 | b[1]) % 31 == 0)
         {
             return Unzlib(b).Bytes is { } z ? (z, "zlib") : null;
         }
+        return Unbrotli(b).Bytes is { Length: > 0 } br ? (br, "Brotli") : null;
+    }
+
+    /// <summary>An LZ4 frame (magic 04 22 4D 18): its blocks decoded one by one; null when it is none or a block does not decode.</summary>
+    private static byte[]? Lz4Frame(byte[] b)
+    {
+        if (b.Length < 7 || b[0] != 0x04 || b[1] != 0x22 || b[2] != 0x4D || b[3] != 0x18) return null;
+        byte flags = b[4], bd = b[5];
+        if ((flags >> 6) != 1) return null;
+        int maxBlock = ((bd >> 4) & 7) switch { 4 => 64 << 10, 5 => 256 << 10, 6 => 1 << 20, 7 => 4 << 20, _ => 0 };
+        if (maxBlock == 0) return null;
+        bool blockChecksum = (flags & 0x10) != 0, contentSize = (flags & 0x08) != 0, dictionary = (flags & 0x01) != 0;
+        int at = 6 + (contentSize ? 8 : 0) + (dictionary ? 4 : 0) + 1;
+        using var output = new MemoryStream();
+        while (at + 4 <= b.Length)
+        {
+            uint word = BitConverter.ToUInt32(b, at);
+            at += 4;
+            if (word == 0) return output.ToArray();
+            int size = (int)(word & 0x7FFFFFFF);
+            if (size > maxBlock || at + size > b.Length) return null;
+            var block = b.AsSpan(at, size).ToArray();
+            at += size + (blockChecksum ? 4 : 0);
+            if ((word & 0x80000000) != 0) { output.Write(block); continue; }
+            if (Lz4Try(block, maxBlock).Bytes is not { } decoded) return null;
+            output.Write(decoded);
+        }
         return null;
     }
+
+    /// <summary>One LZ4 block of a frame; <see cref="Gunzipped.Corrupt"/> when it does not decode.</summary>
+    private static Gunzipped Lz4Try(byte[] block, int maxBlock)
+    {
+        try
+        {
+            var buffer = UnityGameTranslator.Common.UnityFiles.Lz4Block.DecodeUpTo(block, maxBlock, out int written);
+            return new Gunzipped(buffer.AsSpan(0, written).ToArray());
+        }
+        catch (UnityGameTranslator.Common.UnityFiles.UnityFileFormatException) { return Gunzipped.Corrupt; }
+    }
+
+    /// <summary>An LZMA "alone" stream: properties (a byte below 225), a dictionary of a power of two, a known size; null otherwise.</summary>
+    private static byte[]? LzmaAlone(byte[] b)
+    {
+        if (b.Length < 14 || b[0] >= 9 * 5 * 5) return null;
+        uint dict = BitConverter.ToUInt32(b, 1);
+        if (dict < 4096 || (dict & (dict - 1)) != 0) return null;
+        long size = BitConverter.ToInt64(b, 5);
+        // a size of -1 is unknown (most tools write it so): decoded until the end marker. Any other must fit what a blob can expand to
+        if (size != -1 && (size <= 0 || size > int.MaxValue)) return null;
+        var input = new byte[b.Length - 8];
+        Buffer.BlockCopy(b, 0, input, 0, 5);
+        Buffer.BlockCopy(b, 13, input, 5, b.Length - 13);
+        return LzmaTry(input, (int)size).Bytes;
+    }
+
+    private static Gunzipped LzmaTry(byte[] input, int size)
+    {
+        try
+        {
+            return new Gunzipped(size < 0 ? UnityGameTranslator.Common.UnityFiles.LzmaDecoder.DecodeUntilEnd(input)
+                                          : UnityGameTranslator.Common.UnityFiles.LzmaDecoder.Decode(input, size));
+        }
+        catch (UnityGameTranslator.Common.UnityFiles.UnityFileFormatException) { return Gunzipped.Corrupt; }
+    }
+
+    /// <summary>
+    /// What a Brotli stream opens to; <see cref="Gunzipped.Corrupt"/> when it does not (Brotli has no signature: most blobs are not).
+    /// Through the decoder's own status, never an exception: invalid data is its usual answer here.
+    /// </summary>
+    private static Gunzipped Unbrotli(byte[] b)
+    {
+        using var decoder = new System.IO.Compression.BrotliDecoder();
+        using var output = new MemoryStream();
+        var buffer = new byte[1 << 16];
+        int at = 0;
+        while (true)
+        {
+            var status = decoder.Decompress(b.AsSpan(at), buffer, out int consumed, out int written);
+            at += consumed;
+            output.Write(buffer, 0, written);
+            if (status == System.Buffers.OperationStatus.Done) return at == b.Length ? new Gunzipped(output.ToArray()) : Gunzipped.Corrupt;
+            if (status != System.Buffers.OperationStatus.DestinationTooSmall) return Gunzipped.Corrupt;
+        }
+    }
+
 
     /// <summary>Every 8-, 16-, 24- or 32-byte reading of a literal of the code: as written (UTF-8, UTF-16), base64, hexadecimal.</summary>
     private static IEnumerable<byte[]> KeyCandidates(IEnumerable<string> literals)

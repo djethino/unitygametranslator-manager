@@ -195,6 +195,65 @@ internal static class InventoryReadingChecks
         LayeredBlobs(key, literals);
     }
 
+    /// <summary>Files of a known structure (gettext .mo, SQLite) and the compressions with no gzip header (LZ4 frame, LZMA, Brotli), 2026-11-22.</summary>
+    private static void StructuredAndCompressed()
+    {
+        Program.Section("Gettext catalogues, SQLite databases, LZ4, LZMA and Brotli");
+        var empty = new List<string>();
+
+        // a .mo: header, two tables of (length, offset), then the strings
+        byte[] Mo((string Id, string Str)[] pairs)
+        {
+            var strings = new MemoryStream();
+            var ids = new List<(int, int)>(); var strs = new List<(int, int)>();
+            int baseAt = 28 + pairs.Length * 16;
+            foreach (var (id, str) in pairs) { var b = Encoding.UTF8.GetBytes(id); ids.Add((b.Length, baseAt + (int)strings.Length)); strings.Write(b); strings.WriteByte(0); }
+            foreach (var (id, str) in pairs) { var b = Encoding.UTF8.GetBytes(str); strs.Add((b.Length, baseAt + (int)strings.Length)); strings.Write(b); strings.WriteByte(0); }
+            using var ms = new MemoryStream(); using var w = new BinaryWriter(ms);
+            w.Write(0x950412de); w.Write(0); w.Write(pairs.Length); w.Write(28); w.Write(28 + pairs.Length * 8); w.Write(0); w.Write(0);
+            foreach (var (l, o) in ids) { w.Write(l); w.Write(o); }
+            foreach (var (l, o) in strs) { w.Write(l); w.Write(o); }
+            w.Write(strings.ToArray());
+            return ms.ToArray();
+        }
+        var mo = TextDeciphering.Run(new[] { new UnreadAsset("file:fr.mo", Mo(new[] { ("Open the invented door", "Ouvrez la porte inventée"), ("Quit the invented game", "Quittez le jeu inventé") }), false) }, empty, false);
+        var moColumns = mo.Strings.SingleOrDefault()?.Columns;
+        Program.Check(moColumns is { Count: 2 } && moColumns[0].Strings.Select(s => s.Text).SequenceEqual(new[] { "Open the invented door", "Quit the invented game" })
+                      && moColumns[1].Strings.Any(s => s.Text == "Ouvrez la porte inventée"),
+            "a gettext catalogue gives its originals and its translations as two columns", mo.Describe());
+
+        var db = TextDeciphering.Run(new[] { new UnreadAsset("file:texts.db", Convert.FromBase64String(BlobFixtures.SqliteDatabase), false) }, empty, false);
+        var dbColumns = db.Strings.SingleOrDefault()?.Columns ?? new List<BlobColumn>();
+        var en = dbColumns.FirstOrDefault(c => c.Strings.Any(s => s.Text.StartsWith("Invented database line", StringComparison.Ordinal)));
+        Program.Check(en is not null && en.Strings.Count == 40 && en.Strings.Any(s => s.Text.Contains("overflow page", StringComparison.Ordinal))
+                      && dbColumns.Any(c => c.Strings.Any(s => s.Text == "line_007")) && en.Name.StartsWith("table lines", StringComparison.Ordinal),
+            "an SQLite database gives each text column of each table, a row on an overflow page included", string.Join(" / ", dbColumns.Select(c => $"{c.Name}: {c.Strings.Count}")));
+
+        string sheet = string.Join("\n", Enumerable.Range(0, 30).Select(i => $"Invented compressed line {i}."));
+        var lzma = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Lzma", Convert.FromBase64String(BlobFixtures.LzmaAlone), false) }, empty, false);
+        Program.Check(lzma.Texts.SingleOrDefault()?.Text == sheet, "an LZMA \"alone\" stream is opened", lzma.Describe());
+
+        byte[] Lz4FrameOf(byte[] plain)
+        {
+            using var ms = new MemoryStream();
+            ms.Write(new byte[] { 0x04, 0x22, 0x4D, 0x18, 0x40, 0x40, 0x00 });   // magic, version 1, blocks of 64 KiB, header checksum (not checked)
+            // a block of literals only: token, the length past 15 in bytes of 255 and the rest, then the literals
+            var block = new MemoryStream();
+            int n = plain.Length;
+            block.WriteByte(0xF0); int rest = n - 15; while (rest >= 255) { block.WriteByte(255); rest -= 255; } block.WriteByte((byte)rest);
+            block.Write(plain);
+            ms.Write(BitConverter.GetBytes((int)block.Length)); ms.Write(block.ToArray());
+            ms.Write(BitConverter.GetBytes(0));
+            return ms.ToArray();
+        }
+        var lz4 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Lz4", Lz4FrameOf(Encoding.UTF8.GetBytes(sheet)), false) }, empty, false);
+        Program.Check(lz4.Texts.SingleOrDefault()?.Text == sheet, "an LZ4 frame is opened, block by block", lz4.Describe());
+
+        byte[] Brotli(byte[] plain) { using var ms = new MemoryStream(); using (var br = new BrotliStream(ms, CompressionLevel.Optimal, true)) br.Write(plain); return ms.ToArray(); }
+        var brotli = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Br", Brotli(Encoding.UTF8.GetBytes(sheet)), false) }, empty, false);
+        Program.Check(brotli.Texts.SingleOrDefault()?.Text == sheet, "a Brotli stream (no signature at all) is opened", brotli.Describe());
+    }
+
     /// <summary>Masked bundles found by their signature, and the binary files beside the data handed to the peeling (2026-11-22).</summary>
     private static void MaskedAndLoose(Func<byte[]> container)
     {
@@ -490,6 +549,7 @@ internal static class InventoryReadingChecks
 
         Ciphers(lines, Utf16Container, WriterContainer);
         MaskedAndLoose(Utf16Container);
+        StructuredAndCompressed();
 
         var drowned = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mixed", mixed, false) }, literals, false);
         Program.Check(drowned.Strings.Count == 1 && drowned.Strings[0].How == "UTF-16, length in bytes (32-bit)" && drowned.Strings[0].Strings.Count >= 200 * lines.Length,

@@ -50,8 +50,7 @@ public sealed record WalkResult(int FilesSeen, int NotUnityData, int SerializedF
 /// them to the same files, order and versions. The debt, in analyse/smart-suivi-manager.md.
 ///
 /// ⚠ Where it differs from GameFonts, on purpose: it NAMES what it cannot read, down to the object
-/// (a failing object does not abandon the rest of its file), and a UnityWeb / UnityRaw bundle is
-/// named as refused where GameFonts says nothing.
+/// (a failing object does not abandon the rest of its file).
 /// </summary>
 public static class DataFolderWalk
 {
@@ -139,14 +138,6 @@ public static class DataFolderWalk
                 return new FileCounts(false, 0, 0);
             }
 
-            // The older web bundles are Unity data this reader does not open: said, where a file of
-            // another kind is only counted.
-            if (StartsWith(stream, "UnityWeb") || StartsWith(stream, "UnityRaw"))
-            {
-                Refuse(refused, new WalkRefusal(file, null, null, "an older web bundle (UnityWeb / UnityRaw), not one this reader opens"));
-                return new FileCounts(false, 0, 0);
-            }
-
             return new FileCounts(true, 0, 0);
         }
         catch (UnityFileFormatException ex) { Refuse(refused, new WalkRefusal(file, null, null, ex.Message)); }
@@ -208,18 +199,6 @@ public static class DataFolderWalk
         if (!refused.Contains(refusal)) refused.Add(refusal);
     }
 
-    private static bool StartsWith(Stream stream, string text)
-    {
-        long at = stream.Position;
-        try
-        {
-            var head = new byte[text.Length];
-            stream.Position = 0;
-            int n = stream.Read(head, 0, head.Length);
-            return n == head.Length && System.Text.Encoding.ASCII.GetString(head) == text;
-        }
-        finally { stream.Position = at; }
-    }
 
     private static string Relative(string root, string path)
     {

@@ -221,7 +221,7 @@ public static class ColdChain
         var assets = new AssetFields(inv.Assets);
         input.Progress?.Begin("filter", "place", toRoute.Count);
         var kept = ExtractionReplay.Kept(units, families, assets, world, input.SourceLanguage, plan.Later, routeRecord, answered.Selection);
-        steps.Add($"routing: {toRoute.Count} units asked, {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
+        steps.Add($"routing: {toRoute.Count - kept.Routed.Identifiers} units asked, {kept.Routed.Identifiers + kept.PartsRouted.Identifiers} set aside unasked (every text an identifier), {kept.Unanswered.Count} without an answer in the record; selection: {kept.Selection.Containers} containers asked, {kept.Selection.Missing.Count} not recorded; kept {kept.Kept.Count} units, {kept.Kept.Sum(u => u.Texts.Count)} texts");
 
         Reach("filter", Fingerprint.Of(kept.Kept.Select(u => u.Id + "|" + u.Texts.Count)), kept.Kept.Count, steps[^1], () => FilterResult(kept, input.SourceLanguage, families),
             Gaps("routing", kept.Routed.Missing.Concat(kept.PartsRouted.Missing)).Concat(Gaps("selection", kept.Selection.Missing)).ToList());

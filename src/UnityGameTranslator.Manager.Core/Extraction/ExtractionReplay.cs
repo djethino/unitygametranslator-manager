@@ -40,7 +40,7 @@ public sealed record CodeReplay(int Assemblies, IReadOnlyDictionary<string, bool
 /// <param name="Missing">Questions the record does not hold (or holds with too few answers), each with its diagnostic.</param>
 /// <param name="Draws">By unit id: the answer of EACH draw, before the majority (what a person reads to see how sure the model was); null when not kept.</param>
 public sealed record RoutingReplay(int Units, int DistinctQuestions, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<QuestionNotRecorded> Missing, int TooFewAnswers,
-                                   IReadOnlyDictionary<string, IReadOnlyList<string>>? Draws = null)
+                                   IReadOnlyDictionary<string, IReadOnlyList<string>>? Draws = null, int Identifiers = 0)
 {
     /// <summary>The answer of each draw for a unit, as one line (« all, all »), or « none recorded ».</summary>
     public string DrawsOf(string unitId) => Draws is not null && Draws.TryGetValue(unitId, out var words) && words.Count > 0 ? string.Join(", ", words) : "none recorded";
@@ -101,9 +101,17 @@ public static partial class ExtractionReplay
         var missing = new List<QuestionNotRecorded>();
         var asked = new HashSet<string>(StringComparer.Ordinal);
         var draws = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        int tooFew = 0;
+        int tooFew = 0, identifiers = 0;
         foreach (var u in toRoute)
         {
+            // every text an identifier (a key, a file name, a path): set aside with no question (IdentifierUnits)
+            if (IdentifierUnits.IdentifiersOnly(u))
+            {
+                answers[u.Id] = "none";
+                draws[u.Id] = new[] { "identifiers" };
+                identifiers++;
+                continue;
+            }
             string question = RoutingQuestion.Of(sourceLanguage, RoutingQuestion.PlaceOf(u, world, byVersion));
             asked.Add(question);
             try
@@ -127,6 +135,6 @@ public static partial class ExtractionReplay
                 && same.Any(o => o.Id != u.Id && answers.GetValueOrDefault(o.Id) == "all"))
                 asCopy.Add(u.Id);
         foreach (var id in asCopy) answers[id] = "copy";
-        return new RoutingReplay(toRoute.Count, asked.Count, answers, missing, tooFew, draws);
+        return new RoutingReplay(toRoute.Count, asked.Count, answers, missing, tooFew, draws, identifiers);
     }
 }

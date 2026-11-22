@@ -177,6 +177,7 @@ public sealed class GameInventory
 
         // the texts of the object being walked: its primitives follow, once its fields are all given, when it holds a text
         var walking = new List<StringField>();
+        var fieldBlobs = new List<UnreadAsset>();
         // an IL2CPP game's types come from its metadata: of a version never measured, or one that is not plain, the library is not asked (it refuses, and the walk would stop the whole reading)
         string? fieldsWhy = null;
         if (File.Exists(Path.Combine(game, "GameAssembly.dll")))
@@ -197,7 +198,8 @@ public sealed class GameInventory
                 foreach (var f in walking)
                     composer.Value("field:" + f.Class + ":" + Generalize(f.Path), $"{f.File}/{f.ObjectName}/{f.PathId}", f.Path, f.Value, asset, f.Owner + "." + f.Field);
                 walking.Clear();
-            });
+            },
+            bytes: b => fieldBlobs.Add(new UnreadAsset($"field-bytes:{b.Class}.{b.Path}@{b.File}/{b.ObjectName}/{b.PathId}", b.Bytes, false)));
         if (fieldsWhy is not null) notRead.Add("MonoBehaviour: the fields of the game's scripts are not read: " + fieldsWhy);
         if (fields is not null)
         {
@@ -211,15 +213,24 @@ public sealed class GameInventory
 
         var tree = SceneTree.Read(dataFolder, engineVersion);
 
+        // the TextAssets that are not text as stored, and the bytes of the scripts' fields (a serializer's data): peeled alike
         var unread = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary or TextAssetKind.NoText)
-            .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).ToList();
+            .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).Concat(fieldBlobs).Concat(loose.Binaries).ToList();
         var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor, code.Secrets);
         // 🔴 What stays unread is SAID (2026-11-22: a game's whole dialogue sat in one such asset and the pass ended "Finished"):
         // its name and its size, so the person knows where the texts the pass did not find may be
-        foreach (var id in deciphered.Unread)
+        foreach (var id in deciphered.Unread.Where(id => id.StartsWith("textasset:", StringComparison.Ordinal)))
             notRead.Add($"TextAsset: {id} ({deciphered.UnreadLengths.GetValueOrDefault(id):N0} bytes): not text, no key of the code opens it, no strings found in it");
+        // the byte arrays of scripts' fields that read as nothing are counted, not named: a game holds many (masks, hashes, packed numbers)
+        var fieldUnread = deciphered.Unread.Where(id => id.StartsWith("field-bytes:", StringComparison.Ordinal)).ToList();
+        if (fieldUnread.Count > 0)
+            notRead.Add($"MonoBehaviour: {fieldUnread.Count:N0} array(s) of bytes in scripts' fields ({fieldUnread.Sum(id => (long)deciphered.UnreadLengths.GetValueOrDefault(id)):N0} bytes) read as no text");
+        var looseUnread = deciphered.Unread.Where(id => id.StartsWith("file:", StringComparison.Ordinal)).ToList();
+        if (looseUnread.Count > 0)
+            notRead.Add($"file: {looseUnread.Count:N0} data file(s) beside the data read as no text ({looseUnread.Sum(id => (long)deciphered.UnreadLengths.GetValueOrDefault(id)):N0} bytes): "
+                        + "in " + string.Join(", ", looseUnread.Select(id => id.Substring("file:".Length)).Select(f => f.LastIndexOf('/') is var s and > 0 ? f.Substring(0, s) : "StreamingAssets").Distinct()));
         if (loose.NotText > 0)
-            notRead.Add($"file: {loose.NotText:N0} file(s) beside the data are not text (pictures, sounds, binary data): not read");
+            notRead.Add($"file: {loose.NotText:N0} file(s) beside the data are pictures, sounds, videos, fonts or programs, or too large to hold: not read");
 
         TextAssetsUpTo(int.MaxValue);   // those of the files whose MonoBehaviours hold no text
 
@@ -236,8 +247,8 @@ public sealed class GameInventory
         return new GameInventory(composer.Sources, primitives, tree, notRead, engineVersion);
     }
 
-    /// <summary>The place of a TextAsset's strings: its file and name, without the `textasset:` prefix (a place is cut at its first colon).</summary>
-    private static string PlaceOf(string id) => id.StartsWith("textasset:", StringComparison.Ordinal) ? id.Substring("textasset:".Length) : id;
+    /// <summary>The place of a blob's strings: its id without its kind (`textasset:`, `field-bytes:`, `file:` — a place is cut at its first colon).</summary>
+    private static string PlaceOf(string id) => id.IndexOf(':') is var colon and >= 0 ? id.Substring(colon + 1) : id;
 
     /// <summary>Builds the list of sources: a source is created by its first value, a blob gets a number when its name is taken.</summary>
     private sealed class Composer

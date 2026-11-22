@@ -11,6 +11,9 @@ namespace UnityGameTranslator.Manager.Core.GameFiles;
 public readonly record struct StringField(string File, string? Inner, long PathId, string ObjectName, string Class,
                                           string Path, string Owner, string Field, string Value, int Instance = 0);
 
+/// <summary>An array of bytes in a field of a MonoBehaviour — a serializer's data, perhaps a sheet of texts — handed to the peeling (<see cref="TextDeciphering"/>). A picture, a sound or a font is never handed over (<see cref="FileSignatures"/>).</summary>
+public sealed record FieldBytes(string File, string? Inner, long PathId, string ObjectName, string Class, string Path, byte[] Bytes);
+
 /// <summary>
 /// Every primitive of one MonoBehaviour that holds text — what a recipe's `where` reads, what the units' neighbours
 /// are made of: concrete path to value, as text, in the order of the object's fields. A path met twice keeps its
@@ -76,7 +79,7 @@ public static class MonoBehaviourFields
     /// <param name="numbers">How floating-point values are written into <see cref="AssetPrimitives"/>; invariant when null (never the machine's culture).</param>
     public static FieldsReading Read(string dataFolder, Action<StringField> visit, string? engineVersion = null,
                                      Action<int, int>? progress = null, Action<AssetPrimitives>? primitives = null,
-                                     IFormatProvider? numbers = null)
+                                     IFormatProvider? numbers = null, Action<FieldBytes>? bytes = null)
     {
         numbers ??= System.Globalization.CultureInfo.InvariantCulture;
         // the types of the game's code: its assemblies when it is Mono, its metadata (through LibCpp2IL, held while the objects are read) when it is IL2CPP
@@ -98,7 +101,7 @@ public static class MonoBehaviourFields
 
         try
         {
-            return ReadObjects(dataFolder, visit, engineVersion, progress, primitives, numbers, sharedTypes);
+            return ReadObjects(dataFolder, visit, engineVersion, progress, primitives, numbers, sharedTypes, bytes);
         }
         finally
         {
@@ -107,7 +110,8 @@ public static class MonoBehaviourFields
     }
 
     private static FieldsReading ReadObjects(string dataFolder, Action<StringField> visit, string? engineVersion, Action<int, int>? progress,
-                                             Action<AssetPrimitives>? primitives, IFormatProvider numbers, ITypeSource sharedTypes)
+                                             Action<AssetPrimitives>? primitives, IFormatProvider numbers, ITypeSource sharedTypes,
+                                             Action<FieldBytes>? bytes)
     {
         var scripts = ScriptIndex.Build(dataFolder, engineVersion);
 
@@ -143,7 +147,7 @@ public static class MonoBehaviourFields
 
             // Which class this is: the header's m_Script. With a type tree the file kept, the header is part
             // of the one walk; otherwise it is read first, and the fields are walked once the class is known.
-            var visitor = new FieldVisitor(o, primitives is not null, numbers);
+            var visitor = new FieldVisitor(o, primitives is not null, numbers, wantsBytes: bytes is not null);
             ScriptName? script = null;
             string? why = null;
             ObjectWalk done;
@@ -204,7 +208,7 @@ public static class MonoBehaviourFields
             }
 
             read++;
-            strings += visitor.Flush(script.FullName, visit, primitives);
+            strings += visitor.Flush(script.FullName, visit, primitives, bytes);
             if (done.RegistryNotRead is { } unread)
             {
                 registriesUnread++;
@@ -247,8 +251,10 @@ public static class MonoBehaviourFields
     }
 
     /// <summary>Collects an object's strings and its script reference; handed over only when the object is known to be whole.</summary>
-    private sealed class FieldVisitor : IObjectVisitor
+    private sealed class FieldVisitor : IObjectVisitor, IObjectBytesVisitor
     {
+        private readonly bool _wantsBytes;
+        private readonly List<(string Path, byte[] Bytes)> _bytes = new();
         private readonly WalkedObject _o;
         private readonly List<(string Path, string Owner, string Field, string Value)> _pending = new();
         private readonly List<KeyValuePair<string, string>>? _prims;
@@ -257,9 +263,10 @@ public static class MonoBehaviourFields
 
         public (int FileId, long PathId)? Script;
 
-        public FieldVisitor(WalkedObject o, bool keepPrimitives, IFormatProvider numbers)
+        public FieldVisitor(WalkedObject o, bool keepPrimitives, IFormatProvider numbers, bool wantsBytes = false)
         {
             _o = o;
+            _wantsBytes = wantsBytes;
             _numbers = numbers;
             if (keepPrimitives) _prims = new List<KeyValuePair<string, string>>();
         }
@@ -290,8 +297,18 @@ public static class MonoBehaviourFields
 
         public void Skipped(in FieldSite site, long length) { }
 
-        public int Flush(string cls, Action<StringField> visit, Action<AssetPrimitives>? primitives)
+        // the bytes of an array of a field: a serializer's data is peeled for texts, a picture or a sound never held
+        public bool Wants(in FieldSite site, int length) => _wantsBytes && length > 0;
+
+        public void Bytes(in FieldSite site, byte[] bytes)
         {
+            if (FileSignatures.KnownMedia(bytes) is null) _bytes.Add((site.Path, bytes));
+        }
+
+        public int Flush(string cls, Action<StringField> visit, Action<AssetPrimitives>? primitives, Action<FieldBytes>? bytes = null)
+        {
+            if (bytes is not null)
+                foreach (var (path, data) in _bytes) bytes(new FieldBytes(_o.File, _o.Inner, _o.Info.PathId, _name, cls, path, data));
             // an object whose type tree the file kept was walked before its class was known: its own fields were owned by "MonoBehaviour"
             string own = ShortName(cls);
             foreach (var (path, owner, field, value) in _pending)

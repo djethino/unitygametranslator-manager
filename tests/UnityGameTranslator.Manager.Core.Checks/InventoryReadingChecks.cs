@@ -195,6 +195,50 @@ internal static class InventoryReadingChecks
         LayeredBlobs(key, literals);
     }
 
+    /// <summary>Masked bundles found by their signature, and the binary files beside the data handed to the peeling (2026-11-22).</summary>
+    private static void MaskedAndLoose(Func<byte[]> container)
+    {
+        Program.Section("Masked bundles, and binary files beside the data");
+        var bundle = Encoding.ASCII.GetBytes("UnityFS\0").Concat(Enumerable.Range(0, 200).Select(i => (byte)i)).ToArray();
+
+        var prefixed = new byte[] { 1, 2, 3, 4, 5, 6, 7 }.Concat(bundle).ToArray();
+        using (var s = new MemoryStream(prefixed))
+        {
+            var mask = MaskedBundles.Find(s);
+            using var view = new MaskedBundles.View(s, mask?.Offset ?? 0, mask?.Key ?? 0);
+            var seen = new byte[bundle.Length]; view.ReadExactly(seen);
+            Program.Check(mask == (7, 0) && seen.SequenceEqual(bundle), "a bundle with bytes added before its signature is found, and read from it", $"{mask}");
+        }
+        var xored = bundle.Select(b => (byte)(b ^ 0x33)).ToArray();
+        using (var s = new MemoryStream(xored))
+        {
+            var mask = MaskedBundles.Find(s);
+            using var view = new MaskedBundles.View(s, mask?.Offset ?? 0, mask?.Key ?? 0);
+            var seen = new byte[bundle.Length]; view.ReadExactly(seen);
+            Program.Check(mask == (0, 0x33) && seen.SequenceEqual(bundle), "a bundle XORed with one byte is found, and read unmasked", $"{mask}");
+        }
+        using (var s = new MemoryStream(Enumerable.Range(0, 5000).Select(i => (byte)(i * 7)).ToArray()))
+            Program.Check(MaskedBundles.Find(s) is null, "a file that holds no bundle's signature is not one", "");
+
+        string root = Path.Combine(Path.GetTempPath(), "ugt-loose-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllBytes(Path.Combine(root, "dialogue.bytes"), container());
+            File.WriteAllBytes(Path.Combine(root, "cover.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13 });
+            var loose = GameLooseFiles.Read(root, 1L << 30);
+            Program.Check(loose.Binaries.Select(b => b.Id).SequenceEqual(new[] { "file:dialogue.bytes" }) && loose.NotText == 1,
+                "a binary data file beside the data is handed to the peeling; a picture is only counted", $"binaries {string.Join(",", loose.Binaries.Select(b => b.Id))}, not text {loose.NotText}");
+            var peeled = TextDeciphering.Run(loose.Binaries, new List<string>(), false);
+            Program.Check(peeled.Strings.Count == 1, "and its strings are read like a TextAsset's", peeled.Describe());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+
+        Program.Check(FileSignatures.KnownMedia(new byte[] { 0, 0, 0, 0x20, (byte)'f', (byte)'t', (byte)'y', (byte)'p' }) == "MP4 or QuickTime video"
+                      && FileSignatures.KnownMedia(Encoding.ASCII.GetBytes("Hello, invented world")) is null,
+            "a video is known by its signature, a text is not a known media", "");
+    }
+
     /// <summary>
     /// The ciphers and shapes written ahead of the games that need them (2026-11-22): a key derived from a password, DES and TripleDES,
     /// XOR, RC4, XXTEA, BSON, MessagePack, compiled Lua. Invented passwords, invented lines.
@@ -445,6 +489,7 @@ internal static class InventoryReadingChecks
             string.Join(" / ", stream.Columns.Select(c => $"{c.Name}: {c.Strings.Count}")));
 
         Ciphers(lines, Utf16Container, WriterContainer);
+        MaskedAndLoose(Utf16Container);
 
         var drowned = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mixed", mixed, false) }, literals, false);
         Program.Check(drowned.Strings.Count == 1 && drowned.Strings[0].How == "UTF-16, length in bytes (32-bit)" && drowned.Strings[0].Strings.Count >= 200 * lines.Length,

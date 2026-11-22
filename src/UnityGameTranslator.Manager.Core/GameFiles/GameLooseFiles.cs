@@ -10,15 +10,23 @@ public sealed record LooseText(string Id, string Text);
 public sealed class LooseFilesReading
 {
     internal LooseFilesReading(IReadOnlyList<LooseText> texts, int filesSeen, int unityFiles, int notText, int zipEntriesNotText,
-                               IReadOnlyList<string> notRead)
+                               IReadOnlyList<string> notRead, IReadOnlyList<UnreadAsset>? binaries = null)
     {
         Texts = texts;
+        Binaries = binaries ?? Array.Empty<UnreadAsset>();
         FilesSeen = filesSeen;
         UnityFiles = unityFiles;
         NotText = notText;
         ZipEntriesNotText = zipEntriesNotText;
         NotRead = notRead;
     }
+
+    /// <summary>
+    /// The files that are not text and not a known picture, sound, video, font or program (<see cref="FileSignatures"/>): a game's
+    /// own data — a sheet of texts in binary, ciphered, compressed — handed to the peeling (<see cref="TextDeciphering"/>), as the
+    /// TextAssets are (2026-11-22).
+    /// </summary>
+    public IReadOnlyList<UnreadAsset> Binaries { get; }
 
     /// <summary>Every text read, in the order of the files (a folder's files by name without case, then its subfolders: <see cref="GameFileOrder"/>), a zip's entries in the archive's order.</summary>
     public IReadOnlyList<LooseText> Texts { get; }
@@ -28,7 +36,7 @@ public sealed class LooseFilesReading
     /// <summary>Files that start with "Unity": a bundle or a serialized file, read by the walk of the data folder.</summary>
     public int UnityFiles { get; }
 
-    /// <summary>Files read that are not text (a zero byte, no UTF-16 mark; or no letter): counted, not named — a game holds thousands.</summary>
+    /// <summary>Files that are not text and are a known picture, sound, video, font or program, or too large to hold: counted, not named — a game holds thousands.</summary>
     public int NotText { get; }
 
     /// <summary>The same for the entries of zips.</summary>
@@ -73,6 +81,8 @@ public static class GameLooseFiles
     {
         var texts = new List<LooseText>();
         var notRead = new List<string>();
+        var binaries = new List<UnreadAsset>();
+        long heldLeft = availableBytes / 2;   // the binaries held together for the peeling: half the memory left, for all of them
         if (!Directory.Exists(folder)) return new LooseFilesReading(texts, 0, 0, 0, 0, notRead);
 
         var files = GameFileOrder.Files(folder).ToArray();
@@ -91,8 +101,8 @@ public static class GameLooseFiles
                 {
                     var bytes = ReadText(stream, MostBytes(availableBytes), out string? why);
                     if (why is not null) notRead.Add($"file:{rel}: {why}");
-                    else if (bytes is null) notText++;
-                    else if (GameTextAssets.DecodeAsText(bytes) is { Length: > 0 } text) texts.Add(new LooseText("file:" + rel, text));
+                    else if (bytes is not null && GameTextAssets.DecodeAsText(bytes) is { Length: > 0 } text) texts.Add(new LooseText("file:" + rel, text));
+                    else if (Data(stream, heldLeft) is { } data) { binaries.Add(new UnreadAsset("file:" + rel, data, false)); heldLeft -= data.Length; }
                     else notText++;
                 }
             }
@@ -100,7 +110,25 @@ public static class GameLooseFiles
             catch (UnauthorizedAccessException ex) { notRead.Add($"file:{rel}: {ex.Message}"); }
         }
 
-        return new LooseFilesReading(texts, files.Length, unity, notText, zipNotText, notRead);
+        return new LooseFilesReading(texts, files.Length, unity, notText, zipNotText, notRead, binaries);
+    }
+
+    /// <summary>
+    /// The bytes of a file that is not text, to be peeled — or null for a known picture, sound, video, font or program, and for a file
+    /// larger than the memory left can hold (counted with the files not read).
+    /// </summary>
+    private static byte[]? Data(Stream stream, long heldLeft)
+    {
+        if (stream.Length == 0 || stream.Length > heldLeft) return null;
+        var head = new byte[Math.Min(16, (int)stream.Length)];
+        stream.Position = 0;
+        int n = stream.Read(head, 0, head.Length);
+        if (FileSignatures.KnownMedia(head.AsSpan(0, n)) is not null) return null;
+        var all = new byte[stream.Length];
+        stream.Position = 0;
+        int at = 0, read;
+        while (at < all.Length && (read = stream.Read(all, at, all.Length - at)) > 0) at += read;
+        return at == all.Length ? all : null;
     }
 
     private static string Head(Stream stream)

@@ -32,8 +32,10 @@ internal static class GameLooseFilesChecks
                 "a file is a text when its content is one, whatever its name or extension; the id is its path under the folder, with `/`", string.Join(", ", byId.Keys));
             Program.Check(byId.GetValueOrDefault("zip:pack.zip/dialogue/en.txt") == "Hello from a zip" && !byId.Keys.Any(k => k.EndsWith("empty/", StringComparison.Ordinal)),
                 "each entry of a zip is a text of its own (`zip:<path>/<entry>`); a folder entry is none", string.Join(", ", byId.Keys));
-            Program.Check(!byId.ContainsKey("file:blob.bin") && !byId.ContainsKey("file:bundle.assets") && read.UnityFiles == 1 && read.NotText >= 1,
-                "a binary file is no text and is counted; a file that begins with `Unity` is left to the walk of the data folder, never read as text", $"unity {read.UnityFiles}, not text {read.NotText}");
+            Program.Check(!byId.ContainsKey("file:blob.bin") && !byId.ContainsKey("file:bundle.assets") && read.UnityFiles == 1
+                          && read.Binaries.Any(b => b.Id == "file:blob.bin"),
+                "a binary file is no text: it is handed to the peeling (TextDeciphering); a file that begins with `Unity` is left to the walk of the data folder, never read as text",
+                $"unity {read.UnityFiles}, binaries {string.Join(",", read.Binaries.Select(b => b.Id))}");
             // a zip too big for the memory left is said, never read half silently
             var starved = GameLooseFiles.Read(folder, 3);
             Program.Check(starved.NotRead.Count > 0 && !starved.Texts.Any(t => t.Id.StartsWith("zip:", StringComparison.Ordinal)), "what the memory left cannot hold is said, not read", string.Join(" | ", starved.NotRead.Take(2)));

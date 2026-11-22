@@ -102,9 +102,35 @@ public static class DataFolderWalk
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
-            if (UnityBundle.LooksLikeOne(stream))
+            if (UnityBundle.LooksLikeOne(stream)) return ReadBundle(stream);
+
+            var probe = SerializedFile.Probe(stream, out var disagreement);
+            if (probe == SerializedProbe.Serialized)
             {
-                var bundle = UnityBundle.Open(stream);
+                objects += ReadSerialized(stream, fallback, classIds, file, null, visit, refused, instances);
+                return new FileCounts(false, 1, objects);
+            }
+
+            // The header of a serialized file in a file of another size: cut short, or not what it was.
+            // Said, where a file of another kind is only counted.
+            if (probe == SerializedProbe.SizeDisagrees)
+            {
+                Refuse(refused, new WalkRefusal(file, null, null, disagreement!));
+                return new FileCounts(false, 0, 0);
+            }
+
+            // A bundle the game masked (bytes before its signature, or XORed with one byte): read through a view that removes the mask
+            if (MaskedBundles.Find(stream) is { } mask)
+            {
+                using var view = new MaskedBundles.View(stream, mask.Offset, mask.Key);
+                if (UnityBundle.LooksLikeOne(view)) return ReadBundle(view);
+            }
+
+            return new FileCounts(true, 0, 0);
+
+            FileCounts ReadBundle(Stream source)
+            {
+                var bundle = UnityBundle.Open(source);
                 ulong key = UnityVersions.Key(bundle.EngineVersion);
                 foreach (var entry in bundle.Entries)
                 {
@@ -122,23 +148,6 @@ public static class DataFolderWalk
                 }
                 return new FileCounts(false, serialized, objects);
             }
-
-            var probe = SerializedFile.Probe(stream, out var disagreement);
-            if (probe == SerializedProbe.Serialized)
-            {
-                objects += ReadSerialized(stream, fallback, classIds, file, null, visit, refused, instances);
-                return new FileCounts(false, 1, objects);
-            }
-
-            // The header of a serialized file in a file of another size: cut short, or not what it was.
-            // Said, where a file of another kind is only counted.
-            if (probe == SerializedProbe.SizeDisagrees)
-            {
-                Refuse(refused, new WalkRefusal(file, null, null, disagreement!));
-                return new FileCounts(false, 0, 0);
-            }
-
-            return new FileCounts(true, 0, 0);
         }
         catch (UnityFileFormatException ex) { Refuse(refused, new WalkRefusal(file, null, null, ex.Message)); }
         catch (IOException ex) { Refuse(refused, new WalkRefusal(file, null, null, ex.Message)); }

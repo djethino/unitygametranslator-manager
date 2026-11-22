@@ -45,7 +45,7 @@ internal static class GameExtractionChecks
         facts.Calls.Add(new CodeCall("System.String::Format", "G::Show", new List<string> { "literal " + JsonText.Quote("Hits {0}"), "int 3" }, new List<int> { -1, -1 }));
         facts.Calls.Add(new CodeCall("System.String::Format", "G::Hide", new List<string> { "literal " + JsonText.Quote("Never shown {0}"), "int 3" }, new List<int> { -1, -1 }));
         var keys = GameKeys.Of(facts, Array.Empty<string>(), Array.Empty<(string, string)>());
-        var shown = new[] { Unit("field:A:name", "Hits {0}", "Cycle {5}", "Hits {0}"), Unit("field:B:name", "Lv 2") };
+        var shown = new[] { Unit("field:A:name", "Hits {0}", "Cycle {5}", "Hits {0}"), Unit("field:B:name", "Lv 2", "   ") };
         var read = GameExtraction.Build(shown, shown, shown, facts, keys, new Dictionary<string, List<string>>());
 
         Program.Check(read.Keys.SequenceEqual(new[] { "Cycle [!v*0]", "Cycle {[!v*0]}", "Hits [!v*0]", "Hits {[!v*0]}", "Lv [!v*0]" }.OrderBy(k => k, StringComparer.Ordinal)),

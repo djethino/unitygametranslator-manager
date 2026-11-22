@@ -140,6 +140,9 @@ public static class GameExtraction
         foreach (var f in keys.Formats)
             if (shownKeys.Contains(keys.Key(f)) && keys.KeyAsWritten(f) is string wk && shownKeys.Add(wk)) written++;
 
+        // 🔴 a text that is nothing once keyed (spaces, or a value its shown form emptied) is no text a player reads, and no model can translate it: it was asked at every pass and left the
+        // translation unfinished for ever (2026-11-22). The prototype kept it too (one key on two of its games), with no line for it.
+        shownKeys.RemoveWhere(UnityGameTranslator.Common.Spaces.IsBlank);
         var ordered = shownKeys.OrderBy(k => k, StringComparer.Ordinal).ToList();
 
         // where each came from: the unit and the other keys it holds

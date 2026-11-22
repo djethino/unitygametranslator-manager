@@ -31,6 +31,16 @@ public sealed record MainPassResult(IReadOnlyDictionary<string, string> Lines, I
 /// </summary>
 public static class MainPass
 {
+    /// <summary>The lap that ends the translation of the texts: what follows checks them.</summary>
+    public const string TextsAsked = "each text asked";
+
+    /// <summary>The checks run on the texts once translated, in their order, by the names their laps carry: the screen's step 6, said one by one as each begins.</summary>
+    public static readonly string[] CheckStages =
+    {
+        "names and sentences given back", "names asked again", "words of names", "terms written bare", "texts in capitals", "answers left in the source language",
+        "words split two ways", "the same text in another case", "final marks", "words half in two scripts",
+    };
+
     private static string? TermNote(string key, string target, IReadOnlyDictionary<string, string> terms, TermSyntax syntax)
     {
         var pairs = syntax.TermsOf(key).Distinct().Where(t => terms.ContainsKey(Casing.Lower(t)!)).Select(t => $"{syntax.Wrap(t)} is {syntax.Wrap(terms[Casing.Lower(t)!])}").ToList();
@@ -48,10 +58,18 @@ public static class MainPass
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
                                      Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null,
-                                     Action<string, TimeSpan>? lap = null)
+                                     Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        void Lap(string what) { lap?.Invoke(what, clock.Elapsed); clock.Restart(); }
+        var lines = new Dictionary<string, string>(StringComparer.Ordinal);
+        // each stage ends with its lap; when the texts are done, every stage that follows is a CHECK of what they were given (the screen's step 6): told by name as it begins, with the lines so far
+        void Lap(string what)
+        {
+            lap?.Invoke(what, clock.Elapsed);
+            clock.Restart();
+            int at = what == TextsAsked ? 0 : Array.IndexOf(CheckStages, what) + 1;
+            if ((what == TextsAsked || at > 0) && at < CheckStages.Length) checking?.Invoke(CheckStages[at], lines);
+        }
         var derived = DerivedLines.Of(keys);
         var syntax = termSyntax ?? TermSyntax.None;
 
@@ -76,7 +94,6 @@ public static class MainPass
         }
 
         Lap("the terms between delimiters");
-        var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         var unanswered = new List<string>();
         int asked = 0, termAlone = 0;
         var withNote = new HashSet<string>(StringComparer.Ordinal);
@@ -103,7 +120,7 @@ public static class MainPass
             else unanswered.Add(key);
         }
 
-        Lap("each text asked");
+        Lap(TextsAsked);
         // THE GAME'S NAMES (a text of two words or more, its last word in a capital, that the glossary does not hold as a term): whole, with the answers the main pass gave
         var wholeNames = keys.Where(k => !derived.Decorated.ContainsKey(k) && GameGlossary.IsNameText(k) && !terms.ContainsKey(Casing.Lower(k)!)).ToList();
 

@@ -27,7 +27,10 @@ public static class PassPhases
         new PassPhase("formatting", "Text formatting", new[] { "shaping", "shaping-transforms" }, new[] { "shaping" }),
         new PassPhase("placeholders", "Placeholders", new[] { "holes" }, new[] { "holes" }),
         // the line breaks are asked in the translation's pass, with the model of the shaping kind
-        new PassPhase("translation", "Translation", new[] { "translation", "glossary", "lexicon", "wrap", "wholes" }, new[] { "translation", "glossary", "shaping" }),
+        new PassPhase("translation", "Translation", new[] { "translation", "glossary", "wrap" }, new[] { "translation", "glossary", "shaping" }),
+        // 🔴 what checks the texts once translated (capitals, the words of the game, names, final marks…), a step of its own (user, 2026-11-22: the translation went on long after its 100 %).
+        // Its questions of a text asked again are kept in the translation's register (`LineQuestion.RepassKey`); the lexicon and the glued names in their own
+        new PassPhase("check", "Translation check", new[] { "lexicon", "wholes" }, new[] { "translation", "glossary" }),
     };
 
     public static PassPhase? Of(string id) => All.FirstOrDefault(p => p.Id == id);
@@ -300,7 +303,8 @@ public static class PhaseStates
                 : before is { Record: { } previous } && previous.Given != record.Taken ? PhaseState.OutOfDate
                 : before is not null && before.Record is null ? PhaseState.OutOfDate
                 : PhaseState.Done;
-            if (state == PhaseState.Done && chosen is { } start && phase.Id == "translation" && Install.SmartStarts.Recorded(folder) != start) state = PhaseState.OtherStart;
+            // the translation and what checks it are made from the start chosen: both are made again for another
+            if (state == PhaseState.Done && chosen is { } start && PassPhases.IndexOf(phase.Id) >= PassPhases.IndexOf("translation") && Install.SmartStarts.Recorded(folder) != start) state = PhaseState.OtherStart;
             string? why = before is null ? null
                 : before.State == PhaseState.Done ? null
                 : before.State == PhaseState.OutOfDate ? $"{before.Phase.Label} is out of date. Run it again first."

@@ -254,7 +254,11 @@ public static class ColdChain
         Took("the keys and the recipes");
         var answers = new Dictionary<string, string>(StringComparer.Ordinal);
         InducedTemplates? induced = null;
-        IReadOnlyList<LeftQuestion> translationLeft = Array.Empty<LeftQuestion>();
+        IReadOnlyList<LeftQuestion> translationLeft = Array.Empty<LeftQuestion>(), checkLeft = Array.Empty<LeftQuestion>();
+        // the end of the texts' translation is step 5's end; what follows (the checks) is step 6, reached when the file is written
+        bool textsReached = false;
+        int leftBeforeChecks = 0;
+        static bool OfTranslation(LeftQuestion l) => l.Step is "translation" or "glossary" or "lexicon" or "wrap" or "wholes";
         GlossaryReading glossary;
         // how THIS game writes its terms, measured on its own texts (never assumed): the pair of signs around texts it also writes alone, its tokens aside
         var delimiter = TermDelimiters.Find(extracted.Keys, tokens.Tokens);
@@ -274,11 +278,24 @@ public static class ColdChain
             var laps = new List<string>();
             var pass = MainPass.Run(extracted.Keys, input.TargetLanguage, LineQuestion.Ordered(tokens.Tokens), main.Earlier, askLine, main.AskTerm, askAgain, input.SourceLanguage, main.OneThing, input.GameName, syntax,
                 evidenceOf, ListEntryNotes.Of(extracted.Recipes.Templates, extracted.Recipes.LiteralLists),
-                lap: (what, took) => laps.Add($"{what}: {took.TotalSeconds:F1} s"));
+                lap: (what, took) => laps.Add($"{what}: {took.TotalSeconds:F1} s"),
+                checking: (stage, soFar) =>
+                {
+                    if (!textsReached)
+                    {
+                        textsReached = true;
+                        leftBeforeChecks = answered.Left.Count;
+                        Reach("translation", Fingerprint.Of(soFar.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "\u001F" + p.Value)), soFar.Count,
+                            $"translation: {soFar.Count} texts translated", () => null, answered.Left.Where(OfTranslation).ToList());
+                        input.Progress?.Begin("check", "question");
+                    }
+                    input.Progress?.Part(stage);
+                });
             steps.Add("translation timing: " + string.Join("; ", laps));
             foreach (var (k, v) in pass.Lines) answers[k] = v;
             // the questions that got no reply read (a server that failed, a reply that could not be read): a line the model answered and the checks refused is an answer, said as « left out »
-            translationLeft = answered.Left.Where(l => l.Step is "translation" or "glossary" or "lexicon").ToList();
+            translationLeft = answered.Left.Where(OfTranslation).ToList();
+            checkLeft = answered.Left.Skip(leftBeforeChecks).Where(OfTranslation).ToList();
             // the templates' translation is DEDUCED from whole names the model writes from the translations of their pieces (a template of whole lines: its frame, asked once)
             if (main.AskWhole is { } askWhole && extracted.Recipes.Templates.Count > 0)
             {
@@ -288,7 +305,7 @@ public static class ColdChain
                     (cacheKey, system, user) => WholeQuestion.Name(askWhole(system, user), cacheKey),
                     (frame, note) => askLine(frame, note) is { } frameLine && frameLine != frame ? frameLine.TrimSpaces() : null, extracted.Recipes.Renamed);
                 steps.Add($"templates: {extracted.Recipes.Templates.Count} templates, {induced.Accepted} accepted, {induced.Refused} refused, {induced.Asked} whole names asked, {induced.Lines.Count} lines, {induced.Lists.By.Count} lists");
-                translationLeft = translationLeft.Concat(answered.Left.Where(l => l.Step == "wholes")).ToList();
+                checkLeft = answered.Left.Skip(leftBeforeChecks).Where(OfTranslation).ToList();
             }
             steps.Add($"translation: {pass.Asked} texts asked, {pass.TermAlone} terms alone, {pass.Derived} derived from another, {pass.Unanswered.Count} nobody could translate; terms: {pass.TermsAsked} asked, {pass.Glossary.Count} kept, {pass.NameWordsDropped} words of names not yet held by most of their names; sentences given back as written: {pass.GivenBackAsked} asked again, {pass.GivenBackChanged} changed; terms written bare: {pass.BareLines} lines lack a word, {pass.BareAsked} asked again, {pass.BareChanged} changed; names the lines do not follow: {pass.NamesOdd} asked again, {pass.NamesKept} kept; texts in capitals: {pass.CapsAsked} asked in small letters, {pass.CapsChanged} answers changed; words split two ways: {pass.LexiconSplits} found, {pass.LexiconOneThing} named one thing, {pass.LexiconUnanswered} unanswered, {pass.LexiconAsked} lines asked again, {pass.LexiconKept} kept; texts in another case: {pass.CaseAsked} asked again, {pass.CaseKept} kept; answers still in the game's language: {pass.SourceLeftAsked} asked again, {pass.SourceLeftWithoutLine} left without a line; words half in two scripts: {pass.MixedLines} lines, {pass.MixedAsked} asked again, {pass.MixedKept} kept, {pass.MixedHadNote} had a note; final marks: {pass.MarkAsked} asked again, {pass.MarkKept} kept");
             glossary = GameGlossary.Of(extracted.Keys, id => pass.Glossary.TryGetValue(id, out var w) ? w : null, syntax);
@@ -320,7 +337,9 @@ public static class ColdChain
         steps.Add($"file: format {file.Format}, {file.Lines.Count} lines, {file.Skipped.Count} left out, {file.Notes.Count} notes");
         // 🔴 A file with no line is no result: where the chain ended up with nothing is said, in the order it works, with what changes it
         string? nothing = file.Lines.Count > 0 ? null : WhyNothing(input.SourceLanguage, families, toRoute.Count, kept.Kept.Count, extracted.Keys.Count);
-        Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, translationLeft);
+        // a chain that did not ask the texts as a pass (a record read) reaches step 5 here, with the file
+        if (!textsReached) Reach("translation", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, translationLeft);
+        Reach("check", Fingerprint.Of(new[] { file.Json }), file.Lines.Count, steps[^1], () => null, checkLeft);
         return new ColdChainResult(steps, extracted, glossary, file, nothing);
     }
 }

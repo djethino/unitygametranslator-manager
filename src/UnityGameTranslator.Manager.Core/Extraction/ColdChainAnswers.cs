@@ -321,12 +321,14 @@ public sealed class ColdChainAnswers
                 (line, note) => { try { return Word("translation", LineQuestion.Key(line, note)); } finally { progress?.Tick(); } },
                 // a term kept from an earlier pass is not asked again, whatever its note said then: the note carries the names' earlier translations, which change
                 (term, note) => Of("glossary").PeekWhere(k => LineQuestion.Split(k).Line == term) ?? Word("glossary", LineQuestion.Key(term, note)),
-                (name, line) => Word("translation", LineQuestion.RepassKey(name, line)),
+                // a text asked again by a check: counted on step 6's line
+                (name, line) => { try { return Word("translation", LineQuestion.RepassKey(name, line)); } finally { progress?.Tick(); } },
                 // the lexicon: whether a pair of translations names one thing, null when nobody could say
                 question =>
                 {
                     try { return new AskedLexicon(Of("lexicon")).Get(question); }
                     catch (QuestionNotRecorded left) when (self.CountUnanswered("lexicon", left)) { return null; }
+                    finally { progress?.Tick(); }
                 },
                 // a glued name: the two messages of its question, kept in the ledger as one text
                 (system, user) => Word("wholes", WholeQuestion.Key(system, user)));

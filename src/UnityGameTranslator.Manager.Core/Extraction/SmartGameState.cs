@@ -251,6 +251,9 @@ public sealed class SmartGameState
     public static int ForgetLeft(string folder, PassPhase phase)
     {
         var ledger = new QuestionLedger(folder);
-        return phase.Steps.Sum(step => ledger.Remove(QuestionLedger.LeftOf(step), _ => true));
+        // a text asked again by a check is kept in the translation's register: it belongs to the check, the texts of the translation do not
+        bool Mine(LedgerEntry e) => e.Step != QuestionLedger.LeftOf("translation") || LineQuestion.IsRepass(e.Question, out _, out _) == (phase.Id == "check");
+        var steps = phase.Id == "check" ? phase.Steps.Append("translation") : phase.Steps;
+        return steps.Sum(step => ledger.Remove(QuestionLedger.LeftOf(step), Mine));
     }
 }

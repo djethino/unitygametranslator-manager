@@ -34,7 +34,7 @@ internal static class PhaseChecks
             writer.Reached(Report("filter", "g1", "g2"));
             writer.Reached(Report("formatting", "g2", "g3"));
             var states = PhaseStates.Of(folder).Select(s => s.State).ToList();
-            Program.Check(states.SequenceEqual(new[] { PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.NotRun, PhaseState.NotRun }), "phases the chain reached are done, the others not run", string.Join(",", states));
+            Program.Check(states.SequenceEqual(new[] { PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.NotRun, PhaseState.NotRun, PhaseState.NotRun }), "phases the chain reached are done, the others not run", string.Join(",", states));
             Program.Check(PhaseStates.Of(folder)[3].WhyNotNow is null && PhaseStates.Of(folder)[4].WhyNotNow == "Run Placeholders first." && PhaseStates.Of(folder)[1].WhyNotNow is null,
                 "a phase may be run when the one before it is done; otherwise it says which to run first", PhaseStates.Of(folder)[4].WhyNotNow ?? "");
 

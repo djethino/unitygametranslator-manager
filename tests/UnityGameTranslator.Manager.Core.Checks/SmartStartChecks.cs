@@ -95,8 +95,8 @@ internal static class SmartStartChecks
                           && UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done,
                 "the same start as the pass's, or none chosen (a game with no translation): the last step is finished", "");
             var changed = UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased, SmartStart.ZeroEverything);
-            Program.Check(changed[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed.Take(changed.Count - 1).All(p => p.State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done),
-                "another start chosen: only the translation step is no longer finished", changed[^1].State.ToString());
+            Program.Check(changed[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed[^2].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed.Take(changed.Count - 2).All(p => p.State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done),
+                "another start chosen: only the translation and its check are no longer finished", changed[^1].State.ToString());
         }
         finally { if (Directory.Exists(phased)) Directory.Delete(phased, true); }
 

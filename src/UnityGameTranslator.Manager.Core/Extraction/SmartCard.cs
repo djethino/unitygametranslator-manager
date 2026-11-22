@@ -37,12 +37,14 @@ public static class SmartCard
         "formatting" => "Find what the player really sees",
         "placeholders" => "Find the numbers and names inside texts",
         "translation" => "Translate the texts",
+        "check" => "Check the translation",
         _ => phaseId,
     };
 
     /// <summary>How far the step in hand is: « 22 of 104 (21 %) » when the step knows its total, « 12 questions so far » when it cannot say.</summary>
     public static string CountLine(ProgressSnapshot snap) =>
-        snap.Total is { } total && total > 0 ? $"{snap.Done:N0} of {total:N0} ({Math.Min(100, snap.Done * 100 / total)} %)" : $"{snap.Done:N0} {snap.Unit}s so far";
+        snap.Part is { } part ? $"Checking {part}: {Composition.Amount(snap.Done, snap.Unit, snap.Unit + "s")} so far"
+        : snap.Total is { } total && total > 0 ? $"{snap.Done:N0} of {total:N0} ({Math.Min(100, snap.Done * 100 / total)} %)" : $"{snap.Done:N0} {snap.Unit}s so far";
 
     /// <summary>« Nothing received for 12 s » once the question in hand has said nothing for a second; empty otherwise. The fact, never a verdict.</summary>
     public static string SilentLine(ProgressSnapshot snap) =>
@@ -88,6 +90,7 @@ public static class SmartCard
     public static string LeftWords(string phaseId, int count) => phaseId switch
     {
         "translation" => Composition.Amount(count, "text", "texts") + " not translated",
+        "check" => Composition.Amount(count, "check", "checks") + " the model could not answer",
         "placeholders" => Composition.Amount(count, "group", "groups") + " without placeholders",
         "filter" => Composition.Amount(count, "place", "places") + " the model could not judge",
         "formatting" => Composition.Amount(count, "place", "places") + " without a shown form",
@@ -98,6 +101,7 @@ public static class SmartCard
     public static string LeftEffect(string phaseId) => phaseId switch
     {
         "translation" => "They stay untranslated in the game.",
+        "check" => "Those texts keep the translation of step 5.",
         "placeholders" => "Their numbers were translated as written.",
         "filter" => "Those places were set aside: their texts are not translated.",
         "formatting" => "Those places are translated as they are stored.",

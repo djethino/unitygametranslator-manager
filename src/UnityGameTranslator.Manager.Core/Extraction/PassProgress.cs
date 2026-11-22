@@ -9,8 +9,9 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Stage">The step of the ledger being asked now (`routing`, `shaping-transforms`…), or null between questions.</param>
 /// <param name="Task">What the model is doing for it, as the person reads it: « Waiting for the model m… », « 1,204 characters received », « Asking again (2 of 2)… »; null when nothing is asked.</param>
 /// <param name="Unanswered">How many questions have no answer so far in this run.</param>
+/// <param name="Part">The part of the step in hand, when the step is made of several (the checks of step 6: « texts in capitals »); null otherwise.</param>
 /// <param name="SilentFor">How long since the model last said anything for the task in hand (a fragment, or the question sent); null when nothing is asked. No fragment arriving IS the sign of a question that is not being answered: it is said as the fact it is, and the screen reads it again every second.</param>
-public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left, string? Stage = null, string? Task = null, int Unanswered = 0, TimeSpan? SilentFor = null)
+public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left, string? Stage = null, string? Task = null, int Unanswered = 0, TimeSpan? SilentFor = null, string? Part = null)
 {
     /// <summary>« question 12 of 80 », « text 1,204 of 8,376 », « place 40 »: what is done so far, as the person reads it.</summary>
     public string Words => Total is { } total ? $"{Unit} {Math.Min(Done + 1, total):N0} of {total:N0}" : $"{Unit} {Done + 1:N0}";
@@ -32,7 +33,7 @@ public sealed class PassProgress
     private int _done, _sentQuestions;
     private int? _total;
     private TimeSpan _sentTime, _pending;
-    private string? _stage, _task;
+    private string? _stage, _task, _part;
     private int _unanswered;
     private DateTime _taskAt;
     private readonly Func<DateTime> _now;
@@ -60,7 +61,14 @@ public sealed class PassProgress
     /// <summary>A phase begins: its unit, and its total when it is known.</summary>
     public void Begin(string phase, string unit, int? total = null)
     {
-        lock (_lock) { _phase = phase; _unit = unit; _total = total; _done = 0; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; }
+        lock (_lock) { _phase = phase; _unit = unit; _total = total; _done = 0; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; _part = null; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>A part of the step in hand begins (a check of step 6): its name, and its count from zero.</summary>
+    public void Part(string part)
+    {
+        lock (_lock) { _part = part; _done = 0; _total = null; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; }
         Changed?.Invoke(Snapshot());
     }
 
@@ -105,7 +113,7 @@ public sealed class PassProgress
             TimeSpan? silent = _task is not null ? _now() - _taskAt : null;
             // 🔴 the pace measured is the pace of questions that were ANSWERED: a question in hand that has been silent for longer than a whole question took at that pace is not at that pace, and the time left cannot be said
             if (left is not null && silent is { } quiet && quiet > TimeSpan.FromTicks(_sentTime.Ticks / _sentQuestions)) left = null;
-            return new ProgressSnapshot(_phase, _unit, _done, _total, left, _stage, _task, _unanswered, silent);
+            return new ProgressSnapshot(_phase, _unit, _done, _total, left, _stage, _task, _unanswered, silent, _part);
         }
     }
 

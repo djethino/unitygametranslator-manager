@@ -19,7 +19,7 @@ internal static class SmartCardChecks
         var two = Phases(PhaseState.Done, PhaseState.Done);
         var steps = SmartCard.Steps(two, new Dictionary<string, int> { ["families"] = 85, ["filter"] = 104, ["formatting"] = 30 }, RunScope.Whole, "formatting", null);
         var head = SmartCard.Head(two, 219, RunScope.Whole, "formatting", null);
-        Program.Check(steps[0].State == "Finished" && steps[1].State == "Finished" && steps[2].State == "Running (whole pass)" && steps[3].State == "Waits for step 3" && head.State == "Running the whole pass: step 3 of 5 — Find what the player really sees",
+        Program.Check(steps[0].State == "Finished" && steps[1].State == "Finished" && steps[2].State == "Running (whole pass)" && steps[3].State == "Waits for step 3" && head.State == "Running the whole pass: step 3 of 6 — Find what the player really sees",
             "two steps already in the register and the third in hand: two finished, the third running, the others waiting for it, the head at step 3", string.Join(" | ", steps.Select(s => s.State)) + " / " + head.State);
 
         // the page is drawn again when the step in hand is no longer the one it was drawn for, and only then (no drawing at every fragment)
@@ -138,12 +138,12 @@ internal static class SmartCardChecks
             "nothing done: the head offers Start all alone (nothing to reset)", Verbs(SmartCard.Head(none, 0, RunScope.None, null, null).Gestures));
         Program.Check(Verbs(SmartCard.Head(none, 514, RunScope.None, null, null).Gestures) == "Resume+Reset" && Verbs(SmartCard.Head(Phases(PhaseState.Done), 5, RunScope.None, null, null).Gestures) == "Resume+Reset",
             "answers kept, or a step finished: Resume and Reset", "");
-        var all = Phases(PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done);
+        var all = Phases(PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done);
         Program.Check(Verbs(SmartCard.Head(all, 9, RunScope.None, null, null).Gestures) == "Reset" && SmartCard.Head(all, 9, RunScope.None, null, null).State == "All steps are finished", "everything finished: Reset only", "");
 
         var whole = SmartCard.Head(Phases(PhaseState.Done), 30, RunScope.Whole, "filter", null);
         var single = SmartCard.Head(Phases(PhaseState.Done), 30, RunScope.Step, "filter", null);
-        Program.Check(Verbs(whole.Gestures) == "Pause" && whole.State == "Running the whole pass: step 2 of 5 — Keep the texts in the game's language" && whole.Why == "Reset is off while a step runs. Pause it first."
+        Program.Check(Verbs(whole.Gestures) == "Pause" && whole.State == "Running the whole pass: step 2 of 6 — Keep the texts in the game's language" && whole.Why == "Reset is off while a step runs. Pause it first."
                       && Verbs(single.Gestures) == "Pause" && single.State == "Running step 2 only — Keep the texts in the game's language",
             "while something runs the head offers Pause alone, says which scope runs, and says in words why Reset is off", whole.State + " / " + single.State);
 
@@ -173,10 +173,10 @@ internal static class SmartCardChecks
         Program.Check(reading.State == "Reading the game's files" && readingSteps.All(s => s.State == "Waits for the game's files to be read") && !SmartCard.Head(none, 0, RunScope.Step, null, null).State.Contains("step 0", StringComparison.Ordinal),
             "before any step answers, the pass says it reads the game's files, and the steps wait for that, not for a step 0", reading.State + " / " + readingSteps[0].State);
         // 🔴 a pass whose translation step was made for another start than the one chosen now is not finished: the head resumes it, the step says why and offers its verb (an impasse seen on the screen, 2026-11-15)
-        var other = Phases(PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.OtherStart);
+        var other = Phases(PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.Done, PhaseState.OtherStart, PhaseState.OtherStart);
         var otherHead = SmartCard.Head(other, 800, RunScope.None, null, null);
         var otherSteps = SmartCard.Steps(other, new Dictionary<string, int> { ["translation"] = 800 }, RunScope.None, null, null);
-        Program.Check(otherHead.State == "4 of 5 steps are finished" && Verbs(otherHead.Gestures).Contains("Resume", StringComparison.Ordinal)
+        Program.Check(otherHead.State == "4 of 6 steps are finished" && Verbs(otherHead.Gestures).Contains("Resume", StringComparison.Ordinal)
                       && otherSteps[4].State.StartsWith("Made for another start", StringComparison.Ordinal) && Verbs(otherSteps[4].Gestures) == "Continue" && otherSteps[4].Open,
             "a step made for another start is not finished: the head resumes, the step names why and offers Continue", otherHead.State + " / " + otherSteps[4].State + " / " + Verbs(otherSteps[4].Gestures));
         // the reason of a refusal is written once, on the step that would have been offered
@@ -196,7 +196,7 @@ internal static class SmartCardChecks
         // out of date is open and says which step changed; Reset warns about the steps after it
         var stale = SmartCard.Steps(Phases(PhaseState.Done, PhaseState.OutOfDate), new Dictionary<string, int> { ["filter"] = 5 }, RunScope.None, null, null);
         Program.Check(stale[1].State.StartsWith("Out of date: step 1 (Find the files that hold text)", StringComparison.Ordinal) && stale[1].Open && Verbs(stale[1].Gestures) == "Continue", "an out-of-date step is open and says which step it follows", stale[1].State);
-        Program.Check(SmartCard.ResetWarning(Phases(), "families") == "Steps 2 to 5 stay but become out of date: they ask again only the questions that changed." && SmartCard.ResetWarning(Phases(), "translation") == "",
+        Program.Check(SmartCard.ResetWarning(Phases(), "families") == "Steps 2 to 6 stay but become out of date: they ask again only the questions that changed." && SmartCard.ResetWarning(Phases(), "check") == "",
             "the confirmation of a Reset says the steps after it stay, out of date", SmartCard.ResetWarning(Phases(), "families"));
     }
 }

@@ -213,7 +213,7 @@ public sealed class GameInventory
 
         var unread = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary or TextAssetKind.NoText)
             .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).ToList();
-        var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor);
+        var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor, code.Secrets);
         // 🔴 What stays unread is SAID (2026-11-22: a game's whole dialogue sat in one such asset and the pass ended "Finished"):
         // its name and its size, so the person knows where the texts the pass did not find may be
         foreach (var id in deciphered.Unread)

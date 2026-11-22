@@ -34,6 +34,22 @@ public sealed class CodeLiteralsReading
     /// <summary>The game's code calls a symmetric decryptor (a reference to `CreateDecryptor`).</summary>
     public bool CallsDecryptor { get; }
 
+    private IReadOnlyCollection<string>? _secrets;
+
+    /// <summary>
+    /// The literals the code hands to something with a cryptographic name — a call, a field or a method whose name says crypt,
+    /// cipher, a key derivation, a salt, a password, a secret, XOR, XXTEA, RC4, AES, DES: the passwords and salts a key is derived
+    /// from, the keys of a stream cipher (<see cref="TextDeciphering"/>). A few dozen in a game, where every literal is tens of
+    /// thousands: the only set small enough to try in pairs. A name, never a game: these are the words of the .NET API and of
+    /// the code that wraps it.
+    /// </summary>
+    public IReadOnlyCollection<string> Secrets => _secrets ??= Literals
+        .Where(l => SecretUse.IsMatch(l.Consumer)).Select(l => l.Text).Distinct(StringComparer.Ordinal).ToList();
+
+    private static readonly System.Text.RegularExpressions.Regex SecretUse = new(
+        @"crypt|cipher|derivebytes|rijndael|\baes|aes\b|tripledes|\bdes\b|xor|xxtea|rc4|salt|passw|secret",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>What this reader did not read: an assembly it could not open, and method bodies it could not decode — each said once.</summary>
     public IReadOnlyList<string> NotRead { get; }
 

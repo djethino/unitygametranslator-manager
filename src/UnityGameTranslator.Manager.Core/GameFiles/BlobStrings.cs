@@ -20,15 +20,17 @@ public sealed record BlobStringsFound(string How, IReadOnlyList<BlobString> Stri
 /// in silence.
 ///
 /// Shapes read, each tried on the whole blob: UTF-16 with a 32-bit length in bytes · UTF-16 with a 32-bit length in characters ·
-/// UTF-8 with a 32-bit length in bytes · UTF-8 with a 7-bit encoded length (<c>BinaryWriter</c>, protobuf) · UTF-8 and UTF-16 with a
-/// 16-bit length (little and big endian). A string is taken only when its bytes decode strictly, hold no control character but line
+/// UTF-8 with a 32-bit length in bytes · UTF-8 with a 7-bit encoded length (<c>BinaryWriter</c>, protobuf, Yarn Spinner) · UTF-8 and
+/// UTF-16 with a 16-bit length (little and big endian) · a length counting the terminating zero, 32 or 64 bits (BSON, compiled Lua
+/// 5.1/5.2) · a one-byte length plus one (compiled Lua 5.3) · MessagePack's four string forms. A string is taken only when its bytes decode strictly, hold no control character but line
 /// breaks and tabs, and hold a letter; the scan then jumps over it.
 ///
 /// 🔴 **Chance decides nothing.** Random bytes also hold short "strings" — mostly for the shapes with a one-byte length (measured:
 /// about 1 900 per megabyte of random bytes with the 7-bit length, none with the 32-bit UTF-16 one). So each shape is also run on the
 /// same bytes SHUFFLED (same byte values, structure gone, a fixed seed so the answer never changes): that count is what chance gives
 /// here. A shape is kept only when it finds far more than chance: more than chance plus four times its spread (a Poisson count's
-/// spread is its square root) — a decision of 2026-11-22, recorded. Among the shapes kept, the one whose strings hold the most bytes
+/// spread is its square root), chance never counted below one string — a decision of 2026-11-22, recorded: a blob holding five strings or
+/// fewer is not read as a container (it stays unread, and is said). Among the shapes kept, the one whose strings hold the most bytes
 /// is the blob's; on a tie the first in the list (two shapes can read the same strings: the zero byte before a one-byte length is
 /// also a big-endian 16-bit one). No size, no language, no game is named anywhere in this rule.
 /// </summary>
@@ -36,7 +38,8 @@ public static class BlobStrings
 {
     private delegate bool Length(byte[] b, int at, out int length, out int head);
 
-    private sealed record Shape(string How, Length ReadLength, Encoding Encoding, int Unit);
+    /// <param name="Tail">Bytes after the string that must be zero: a length that counts its terminating zero (BSON, Lua's strings).</param>
+    private sealed record Shape(string How, Length ReadLength, Encoding Encoding, int Unit, int Tail = 0);
 
     // Not the throwing decoders: validity is CHECKED before decoding (Decode), never caught after
     private static readonly Encoding Utf8 = new UTF8Encoding(false, false);
@@ -53,6 +56,10 @@ public static class BlobStrings
         new("UTF-8, length in bytes (16-bit, big endian)", UInt16BeLength, Utf8, 1),
         new("UTF-16, length in bytes (16-bit)", UInt16Length, Utf16, 2),
         new("UTF-16 big endian, length in bytes (16-bit, big endian)", UInt16BeLength, Utf16Be, 2),
+        new("UTF-8, length in bytes counting its zero (32-bit: BSON, Lua 5.1)", Int32CountingZero, Utf8, 1, Tail: 1),
+        new("UTF-8, length in bytes counting its zero (64-bit: Lua 5.1 and 5.2 on 64 bits)", Int64CountingZero, Utf8, 1, Tail: 1),
+        new("UTF-8, one-byte length plus one (Lua 5.3)", BytePlusOne, Utf8, 1),
+        new("UTF-8, MessagePack strings", MessagePackLength, Utf8, 1),
     };
 
     /// <summary>The strings of <paramref name="blob"/>, or null when no shape finds more than chance would.</summary>
@@ -67,7 +74,9 @@ public static class BlobStrings
             var found = Scan(blob, shape, out long covered);
             if (found.Count == 0) continue;
             shuffled ??= Shuffled(blob);
-            int chance = Scan(shuffled, shape, out _).Count;
+            // chance is never taken below one string: a single string in a blob is no evidence of a container (bytes opened with a
+            // wrong key hold one now and then), so a container shows at least six
+            int chance = Math.Max(1, Scan(shuffled, shape, out _).Count);
             if (found.Count <= chance + 4 * Math.Sqrt(chance)) continue;
             if (covered > bestCovered) { bestCovered = covered; best = new BlobStringsFound(shape.How, found); }
         }
@@ -126,12 +135,14 @@ public static class BlobStrings
         int i = 0;
         while (i < b.Length)
         {
-            if (shape.ReadLength(b, i, out int bytes, out int head) && bytes > 0 && bytes % shape.Unit == 0
-                && (long)i + head + bytes <= b.Length && Decode(shape.Encoding, b, i + head, bytes) is { } text)
+            if (At(b, i, shape) is { } here)
             {
-                found.Add(new BlobString(i, (long)i + head + bytes, text));
-                covered += bytes;   // the strings' own bytes: a shape that reads the same strings with a longer head is not "more"
-                i += head + bytes;
+                // a byte before a string can itself read as a short length (a type tag before a Lua string): the string the next byte
+                // starts, when it reaches further, is the one taken
+                if (At(b, i + 1, shape) is { } next && next.End > here.End) { i++; continue; }
+                found.Add(here);
+                covered += shape.Encoding.GetByteCount(here.Text);   // the strings' own bytes: a shape that reads the same strings with a longer head is not "more"
+                i = (int)here.End;
                 continue;
             }
             i++;
@@ -196,6 +207,65 @@ public static class BlobStrings
         if (at + 4 > b.Length) return false;
         length = BitConverter.ToInt32(b, at);
         return length > 0;
+    }
+
+    /// <summary>The string that starts at <paramref name="i"/> in this shape, or null.</summary>
+    private static BlobString? At(byte[] b, int i, Shape shape)
+    {
+        if (i >= b.Length) return null;
+        if (!shape.ReadLength(b, i, out int bytes, out int head) || bytes <= 0 || bytes % shape.Unit != 0) return null;
+        if ((long)i + head + bytes + shape.Tail > b.Length || !ZeroTail(b, i + head + bytes, shape.Tail)) return null;
+        return Decode(shape.Encoding, b, i + head, bytes) is { } text ? new BlobString(i, (long)i + head + bytes + shape.Tail, text) : null;
+    }
+
+    private static bool ZeroTail(byte[] b, int at, int count)
+    {
+        for (int k = 0; k < count; k++) if (b[at + k] != 0) return false;
+        return true;
+    }
+
+    private static bool Int32CountingZero(byte[] b, int at, out int length, out int head)
+    {
+        bool ok = Int32Length(b, at, out int counted, out head);
+        length = ok ? counted - 1 : 0;
+        return length > 0;
+    }
+
+    private static bool Int64CountingZero(byte[] b, int at, out int length, out int head)
+    {
+        head = 8; length = 0;
+        if (at + 8 > b.Length) return false;
+        long counted = BitConverter.ToInt64(b, at);
+        if (counted < 2 || counted > int.MaxValue) return false;
+        length = (int)counted - 1;
+        return true;
+    }
+
+    private static bool BytePlusOne(byte[] b, int at, out int length, out int head)
+    {
+        head = 1; length = 0;
+        if (at >= b.Length || b[at] < 2 || b[at] == 0xFF) return false;
+        length = b[at] - 1;
+        return true;
+    }
+
+    /// <summary>MessagePack's four string forms: fixstr (length in the type byte), str8, str16, str32 (big endian).</summary>
+    private static bool MessagePackLength(byte[] b, int at, out int length, out int head)
+    {
+        length = 0; head = 0;
+        if (at >= b.Length) return false;
+        byte t = b[at];
+        if (t is >= 0xA0 and <= 0xBF) { head = 1; length = t & 0x1F; return length > 0; }
+        if (t == 0xD9 && at + 2 <= b.Length) { head = 2; length = b[at + 1]; return length > 0; }
+        if (t == 0xDA && at + 3 <= b.Length) { head = 3; length = b[at + 1] << 8 | b[at + 2]; return length > 0; }
+        if (t == 0xDB && at + 5 <= b.Length)
+        {
+            head = 5;
+            long l = (long)b[at + 1] << 24 | (long)b[at + 2] << 16 | (long)b[at + 3] << 8 | b[at + 4];
+            length = l > int.MaxValue ? 0 : (int)l;
+            return length > 0;
+        }
+        return false;
     }
 
     private static bool Int32Chars(byte[] b, int at, out int length, out int head)

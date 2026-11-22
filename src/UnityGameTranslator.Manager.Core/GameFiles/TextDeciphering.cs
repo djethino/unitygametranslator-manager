@@ -92,15 +92,18 @@ public sealed class DecipherResult
 /// Port of the prototype's `Inventory.Decipher`, widened on 2026-11-22: the prototype read a ciphered TEXT only, and took any
 /// binary that was not a whole number of cipher blocks for unreadable — a game's whole dialogue in a binary container among them.
 /// </summary>
-public static class TextDeciphering
+public static partial class TextDeciphering
 {
     /// <summary>What a blob peeled to: a text, or the strings of a container, and the layers opened on the way.</summary>
     private sealed record Peeled(string? Text, BlobStringsFound? Strings, IReadOnlyList<BlobColumn>? Columns, string Path);
 
     /// <param name="literals">Every literal of the game's code (<see cref="CodeLiteralsReading.Every"/>): the candidates for a key.</param>
-    /// <param name="callsDecryptor">The code calls a symmetric decryptor (<see cref="CodeLiteralsReading.CallsDecryptor"/>): without it no key is tried.</param>
-    public static DecipherResult Run(IReadOnlyList<UnreadAsset> unread, IReadOnlyCollection<string> literals, bool callsDecryptor)
+    /// <param name="callsDecryptor">The code calls a symmetric decryptor (<see cref="CodeLiteralsReading.CallsDecryptor"/>): without it no literal is tried as a key as written.</param>
+    /// <param name="secrets">The literals the code hands to something with a cryptographic name (<see cref="CodeLiteralsReading.Secrets"/>): passwords and salts to derive a key from, keys of a stream cipher.</param>
+    public static DecipherResult Run(IReadOnlyList<UnreadAsset> unread, IReadOnlyCollection<string> literals, bool callsDecryptor,
+                                     IReadOnlyCollection<string>? secrets = null)
     {
+        secrets ??= Array.Empty<string>();
         bool decrypts = callsDecryptor;
         var texts = new List<DecipheredText>();
         var strings = new List<DecipheredStrings>();
@@ -113,6 +116,16 @@ public static class TextDeciphering
             if (u.Bytes is null) { left.Add(u); continue; }
             // a base64 asset reads as its own (base64) text first: that is not a reading, the peeling must go under it
             var peeled = u.Base64 ? PeelUnderBase64(u.Bytes) : Peel(u.Bytes, base64Done: false, inflateDone: false);
+            // XOR with one byte keeps a UTF-16 text valid UTF-16 (other letters): such a blob can read "as is" as garbage. Its most
+            // frequent byte, when it is not zero, is tried as the key first, and the reading that holds the more wins
+            if (!u.Base64 && peeled?.Text is null && MostFrequentByte(u.Bytes) is var top && top != 0
+                && Peel(XorRepeating(u.Bytes, new[] { top }), base64Done: false, inflateDone: false) is { } unxored
+                && Weight(unxored) > Weight(peeled))
+            {
+                Take(u.Id, unxored with { Path = Join("XOR with one byte", unxored.Path) }, texts, strings);
+                deciphered++;
+                continue;
+            }
             if (peeled is not null)
             {
                 Take(u.Id, peeled, texts, strings);
@@ -121,39 +134,50 @@ public static class TextDeciphering
             }
             // a cipher: the stored bytes, or what the base64 they are written in stands for
             byte[] data = u.Base64 && Base64Text(u.Bytes) is { } decoded ? decoded : u.Bytes;
-            if (data.Length % 16 == 0 && data.Length >= 32) cipher.Add((u.Id, data, u.Bytes, u.Base64));
-            else left.Add(u);
+            cipher.Add((u.Id, data, u.Bytes, u.Base64));
         }
 
         string? how = null;
-        if (cipher.Count > 0 && decrypts)
+        var blockable = cipher.Where(c => c.Data.Length % 8 == 0 && c.Data.Length >= 16).OrderByDescending(c => c.Data.Length).ToList();
+        if (blockable.Count > 0 && (decrypts || secrets.Count > 0))
         {
-            var keys = KeyCandidates(literals).ToList();
-            var ivs = new List<byte[]> { new byte[16] };
-            ivs.AddRange(literals.Select(s => Encoding.UTF8.GetBytes(s)).Where(b => b.Length == 16));
-            var ordered = cipher.OrderByDescending(c => c.Data.Length).ToList();
-            // one cipher object for the whole search: a game's code holds tens of thousands of literals, and making one
+            // one cipher object per kind for the whole search: a game's code holds tens of thousands of literals, and making one
             // per candidate key was most of the time spent (70 s on a game that holds no ciphered text at all)
-            using var probe = Aes.Create();
-            foreach (var key in keys)
+            var probes = new Dictionary<(string, int), SymmetricAlgorithm>();   // one per cipher AND key length: a reused object refuses a key of another size
+            try
             {
-                var found = TryKey(probe, key, ordered[0].Data, ivs);
-                if (found is null) continue;
-                var (mode, iv) = found.Value;
-                if (ordered.Count > 1 && !ordered.Skip(1).Any(c => Open(key, mode, iv, c.Data) is not null)) continue;
-                foreach (var c in ordered)
+                foreach (var key in BlockKeys(literals, secrets, decrypts))
                 {
-                    if (Open(key, mode, iv, c.Data) is { } peeled)
+                    int block = BlockOf(key.Cipher);
+                    var mine = blockable.Where(c => c.Data.Length % block == 0 && c.Data.Length >= 2 * block).ToList();
+                    if (mine.Count == 0) continue;
+                    if (!probes.TryGetValue((key.Cipher, key.Key.Length), out var probe)) probes[(key.Cipher, key.Key.Length)] = probe = Make(key.Cipher);
+                    var found = TryBlock(probe, key, mine[0].Data);
+                    if (found is null) continue;
+                    var (mode, iv) = found.Value;
+                    if (mine.Count > 1 && !mine.Skip(1).Any(c => OpenBlock(key, mode, iv, c.Data) is not null)) continue;
+                    foreach (var c in mine)
                     {
-                        Take(c.Id, peeled with { Path = Join(c.Base64 ? "base64 → AES " + mode : "AES " + mode, peeled.Path) }, texts, strings);
+                        if (OpenBlock(key, mode, iv, c.Data) is not { } peeled) continue;
+                        Take(c.Id, peeled with { Path = Join((c.Base64 ? "base64 → " : "") + key.Cipher + " " + mode, peeled.Path) }, texts, strings);
                         deciphered++;
+                        cipher.RemoveAll(x => x.Id == c.Id);
                     }
-                    else left.Add(new UnreadAsset(c.Id, c.Stored, c.Base64));
+                    how = $"{key.Cipher} {mode}, key of {key.Key.Length * 8} bits {key.Origin}";
+                    break;
                 }
-                how = $"AES {mode}, key of {key.Length * 8} bits from the code";
-                cipher.Clear();
-                break;
             }
+            finally { foreach (var probe in probes.Values) probe.Dispose(); }
+        }
+
+        // what no block cipher opened: the stream ciphers, with the code's secrets only
+        foreach (var c in cipher.ToList())
+        {
+            if (TryStream(c.Data, secrets) is not { } opened) continue;
+            Take(c.Id, opened.Peeled with { Path = Join((c.Base64 ? "base64 → " : "") + opened.Layer, opened.Peeled.Path) }, texts, strings);
+            deciphered++;
+            how ??= opened.Layer;
+            cipher.Remove(c);
         }
         foreach (var c in cipher) left.Add(new UnreadAsset(c.Id, c.Stored, c.Base64));
 
@@ -176,6 +200,18 @@ public static class TextDeciphering
         }
         return new DecipherResult(texts, strings, unreadIds, lengths, unread.Count, encoded, deciphered, how, stayed, decrypts);
     }
+
+    private static byte MostFrequentByte(byte[] b)
+    {
+        var counts = new int[256];
+        foreach (byte x in b) counts[x]++;
+        int best = 0;
+        for (int v = 1; v < 256; v++) if (counts[v] > counts[best]) best = v;
+        return (byte)best;
+    }
+
+    /// <summary>How much a reading holds: a text above any container, a container by the bytes of its strings.</summary>
+    private static long Weight(Peeled? p) => p is null ? -1 : p.Text is not null ? long.MaxValue : p.Strings!.Strings.Sum(s => (long)s.Text.Length);
 
     private static void Take(string id, Peeled peeled, List<DecipheredText> texts, List<DecipheredStrings> strings)
     {
@@ -268,7 +304,7 @@ public static class TextDeciphering
         return null;
     }
 
-    /// <summary>Every 16-, 24- or 32-byte reading of a literal of the code: as written (UTF-8, UTF-16), base64, hexadecimal.</summary>
+    /// <summary>Every 8-, 16-, 24- or 32-byte reading of a literal of the code: as written (UTF-8, UTF-16), base64, hexadecimal.</summary>
     private static IEnumerable<byte[]> KeyCandidates(IEnumerable<string> literals)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -276,55 +312,18 @@ public static class TextDeciphering
         {
             var forms = new List<byte[]> { Encoding.UTF8.GetBytes(s), Encoding.Unicode.GetBytes(s) };
             if (s.Length % 4 == 0 && s.Length >= 24 && FromBase64(s) is { } fromBase64) forms.Add(fromBase64);
-            if (s.Length is 32 or 48 or 64 && s.All(Uri.IsHexDigit)) forms.Add(Convert.FromHexString(s));
+            if (s.Length is 16 or 32 or 48 or 64 && s.All(Uri.IsHexDigit)) forms.Add(Convert.FromHexString(s));
             foreach (var f in forms)
-                if (f.Length is 16 or 24 or 32 && seen.Add(Convert.ToBase64String(f))) yield return f;
+                if (f.Length is 8 or 16 or 24 or 32 && seen.Add(Convert.ToBase64String(f))) yield return f;
         }
     }
 
-    /// <summary>
-    /// Whether <paramref name="key"/> opens <paramref name="data"/>. First the padding of the last block, which no IV touches: in
-    /// ECB the block alone, in CBC the block XOR the one before it. A wrong key passes it about once in 256; only then is the whole
-    /// message opened, with each IV, and peeled.
-    /// </summary>
-    private static (string Mode, byte[]? Iv)? TryKey(Aes aes, byte[] key, byte[] data, List<byte[]> ivs)
-    {
-        aes.Key = key;
-        var last = aes.DecryptEcb(data.AsSpan(data.Length - 16, 16), PaddingMode.None);
-        bool ecb = Unpadded(last) is not null;
-        bool cbc = Unpadded(Xor(last, data.AsSpan(data.Length - 32, 16))) is not null;
-        if (ecb && Open(key, "ECB", null, data) is not null) return ("ECB", null);
-        if (!cbc) return null;
-        foreach (var iv in ivs) if (Open(key, "CBC", iv, data) is not null) return ("CBC", iv);
-        // the IV written as the message's first block
-        if (Open(key, "CBC-prefix", null, data) is not null) return ("CBC-prefix", null);
-        return null;
-    }
-
-    /// <summary>The message opened (valid padding) and peeled — text or a container of strings, through base64 and gzip / zlib — or null.</summary>
-    private static Peeled? Open(byte[] key, string mode, byte[]? iv, byte[] data)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        // Decrypted WITHOUT padding, and the padding checked here: a wrong key is the usual answer, so it is a condition
-        // (PKCS7: the last byte says how many bytes of that value close the message), not an exception. Every message
-        // handed in is a whole number of blocks (the caller keeps no other), so the cipher has nothing to refuse.
-        byte[]? raw = mode switch
-        {
-            "ECB" => aes.DecryptEcb(data, PaddingMode.None),
-            "CBC" => aes.DecryptCbc(data, iv!, PaddingMode.None),
-            _ => data.Length >= 48 ? aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), PaddingMode.None) : null,
-        };
-        if (raw is null || Unpadded(raw) is not { } plain) return null;
-        return Peel(plain, base64Done: false, inflateDone: false);
-    }
-
     /// <summary>PKCS7: the last byte says how many bytes of that value close the message; null when it does not hold.</summary>
-    private static byte[]? Unpadded(byte[] raw)
+    private static byte[]? Unpadded(byte[] raw, int block)
     {
         if (raw.Length == 0) return null;
         int pad = raw[^1];
-        if (pad < 1 || pad > 16 || pad > raw.Length) return null;
+        if (pad < 1 || pad > block || pad > raw.Length) return null;
         for (int i = raw.Length - pad; i < raw.Length; i++) if (raw[i] != pad) return null;
         return raw.AsSpan(0, raw.Length - pad).ToArray();
     }

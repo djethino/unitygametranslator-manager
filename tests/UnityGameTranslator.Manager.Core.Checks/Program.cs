@@ -284,7 +284,9 @@ internal static class Program
         try { checks(); }
         catch (Exception ex)
         {
-            Check(false, section + " threw", ex.GetType().Name + ": " + ex.Message.Split((char)10)[0]);
+            // where it threw, the first frame of OUR code: a message alone ("Unknown error") says nothing of the place
+            string where = (ex.StackTrace ?? "").Split((char)10).FirstOrDefault(l => l.Contains("UnityGameTranslator", StringComparison.Ordinal))?.Trim() ?? "";
+            Check(false, section + " threw", ex.GetType().Name + ": " + ex.Message.Split((char)10)[0] + (where.Length > 0 ? " — " + where : ""));
         }
     }
 

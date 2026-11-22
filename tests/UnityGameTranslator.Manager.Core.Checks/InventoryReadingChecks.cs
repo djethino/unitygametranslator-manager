@@ -196,6 +196,123 @@ internal static class InventoryReadingChecks
     }
 
     /// <summary>
+    /// The ciphers and shapes written ahead of the games that need them (2026-11-22): a key derived from a password, DES and TripleDES,
+    /// XOR, RC4, XXTEA, BSON, MessagePack, compiled Lua. Invented passwords, invented lines.
+    /// </summary>
+    private static void Ciphers(string[] lines, Func<byte[]> utf16Container, Func<int, byte[]> writerContainer)
+    {
+        Program.Section("Ciphers keyed by the code's secrets, and the other shapes of strings");
+        string password = "an invented password", salt = "an invented salt";
+        // the code: literals anywhere, and the two secrets handed to a key derivation
+        var every = new List<string> { "Play", "Options", password, salt };
+        var secrets = new List<string> { password, salt };
+        string sheet = string.Join("\n", lines);
+        bool Lines(DecipherResult r) => r.Strings.Count == 1 && lines.All(l => r.Strings[0].Strings.Any(s => s.Text == l));
+
+        byte[] Pbkdf2Aes(byte[] plain)
+        {
+            using var d = new Rfc2898DeriveBytes(password, Encoding.UTF8.GetBytes(salt), 1000, HashAlgorithmName.SHA1);
+            using var a = Aes.Create(); a.Key = d.GetBytes(32); var iv = d.GetBytes(16);
+            return a.EncryptCbc(plain, iv, PaddingMode.PKCS7);
+        }
+        var derived = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/D", Pbkdf2Aes(utf16Container()), false) }, every, true, secrets);
+        Program.Check(Lines(derived) && derived.How!.Contains("PBKDF2", StringComparison.Ordinal),
+            "AES with a key and an IV derived from a password and a salt of the code (Rfc2898DeriveBytes, its defaults)", derived.Describe());
+
+#pragma warning disable SYSLIB0041, SYSLIB0022, CS0618
+        byte[] PdbTripleDes(byte[] plain)
+        {
+            using var d = new PasswordDeriveBytes(password, Encoding.UTF8.GetBytes(salt));
+            using var t = TripleDES.Create(); t.Key = d.GetBytes(24); var iv = d.GetBytes(8);
+            return t.EncryptCbc(plain, iv, PaddingMode.PKCS7);
+        }
+#pragma warning restore SYSLIB0041, SYSLIB0022, CS0618
+        var tdes = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/T", PdbTripleDes(Encoding.UTF8.GetBytes(sheet)), false) }, every, true, secrets);
+        Program.Check(tdes.Texts.SingleOrDefault()?.Text == sheet && tdes.How!.StartsWith("TripleDES", StringComparison.Ordinal),
+            "TripleDES with a key derived by PasswordDeriveBytes", tdes.Describe());
+
+        string desKey = "8bytekey";
+        byte[] Des(byte[] plain) { using var d = DES.Create(); d.Key = Encoding.UTF8.GetBytes(desKey); return d.EncryptEcb(plain, PaddingMode.PKCS7); }
+        var des = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Des", Des(Encoding.UTF8.GetBytes(sheet)), false) }, new List<string> { desKey }, true);
+        Program.Check(des.Texts.SingleOrDefault()?.Text == sheet && des.How!.StartsWith("DES ECB", StringComparison.Ordinal),
+            "DES with a key of 8 bytes written in the code", des.Describe());
+
+        byte[] Xor(byte[] b, byte[] k) { var r = new byte[b.Length]; for (int i = 0; i < b.Length; i++) r[i] = (byte)(b[i] ^ k[i % k.Length]); return r; }
+        var xorOne = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/X1", Xor(utf16Container(), new byte[] { 0x5A }), false) }, every, false);
+        Program.Check(Lines(xorOne) && xorOne.Strings[0].How.StartsWith("XOR with one byte", StringComparison.Ordinal),
+            "a container XORed with one byte is opened with no key of the code at all", xorOne.Describe());
+
+        var xorText = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/X2", Xor(Encoding.UTF8.GetBytes(sheet), Encoding.UTF8.GetBytes(password)), false) }, every, false, secrets);
+        Program.Check(xorText.Texts.SingleOrDefault()?.Text == sheet, "a text XORed with a repeating key of the code is opened", xorText.Describe());
+
+        byte[] Rc4(byte[] b, byte[] key)
+        {
+            var s = Enumerable.Range(0, 256).Select(x => (byte)x).ToArray();
+            for (int i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.Length]) & 0xFF; (s[i], s[j]) = (s[j], s[i]); }
+            var r = new byte[b.Length];
+            for (int n = 0, i = 0, j = 0; n < b.Length; n++) { i = (i + 1) & 0xFF; j = (j + s[i]) & 0xFF; (s[i], s[j]) = (s[j], s[i]); r[n] = (byte)(b[n] ^ s[(s[i] + s[j]) & 0xFF]); }
+            return r;
+        }
+        var rc4 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/R", Rc4(writerContainer(50), Encoding.UTF8.GetBytes(salt)), false) }, every, false, secrets);
+        Program.Check(Lines(rc4) && rc4.Strings[0].How.StartsWith("RC4", StringComparison.Ordinal), "a container under RC4 with a key of the code is opened", rc4.Describe());
+
+        // XXTEA: encrypted here by the inverse of the reader's own decryption is no proof; a fixed vector is (key 16 zero bytes, one block)
+        var k16 = new byte[16]; Array.Copy(Encoding.UTF8.GetBytes(password), k16, 16);
+        byte[] XxteaEncrypt(byte[] plain)
+        {
+            int n = plain.Length / 4; var v = new uint[n]; Buffer.BlockCopy(plain, 0, v, 0, n * 4);
+            var k = new uint[4]; Buffer.BlockCopy(k16, 0, k, 0, 16);
+            const uint delta = 0x9E3779B9; uint rounds = (uint)(6 + 52 / n), sum = 0, z = v[n - 1], y;
+            while (rounds-- > 0)
+            {
+                unchecked { sum += delta; }
+                uint e = (sum >> 2) & 3;
+                for (int p = 0; p < n; p++) { y = v[(p + 1) % n]; z = v[p] += (((z >> 5) ^ (y << 2)) + ((y >> 3) ^ (z << 4))) ^ ((sum ^ y) + (k[(p & 3) ^ e] ^ z)); }
+            }
+            var r = new byte[n * 4]; Buffer.BlockCopy(v, 0, r, 0, n * 4); return r;
+        }
+        var padded = Encoding.UTF8.GetBytes(sheet).Concat(new byte[(4 - Encoding.UTF8.GetByteCount(sheet) % 4) % 4]).ToArray();
+        var withLength = padded.Concat(BitConverter.GetBytes(Encoding.UTF8.GetByteCount(sheet))).ToArray();
+        var xxtea = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Lua", XxteaEncrypt(withLength), false) }, every, false, secrets);
+        Program.Check(xxtea.Texts.SingleOrDefault()?.Text == sheet && xxtea.How!.StartsWith("XXTEA", StringComparison.Ordinal),
+            "XXTEA with a key of the code, the length kept in its last word (the Lua packers' way)", xxtea.Describe());
+
+        byte[] Bson()
+        {
+            using var ms = new MemoryStream(); using var w = new BinaryWriter(ms);
+            for (int k = 0; k < 60; k++) foreach (var l in lines) { var b = Encoding.UTF8.GetBytes(l); w.Write((byte)2); w.Write(Encoding.ASCII.GetBytes("t\0")); w.Write(b.Length + 1); w.Write(b); w.Write((byte)0); }
+            return ms.ToArray();
+        }
+        var bson = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Bson", Bson(), false) }, every, false);
+        Program.Check(Lines(bson) && bson.Strings[0].How.Contains("counting its zero", StringComparison.Ordinal), "BSON strings (a length that counts the final zero)", bson.Describe());
+
+        byte[] MsgPack()
+        {
+            using var ms = new MemoryStream();
+            for (int k = 0; k < 60; k++) foreach (var l in lines)
+            {
+                var b = Encoding.UTF8.GetBytes(l);
+                ms.WriteByte(0x92); ms.WriteByte((byte)(k & 0x7F));   // an array of two: a number, the text
+                if (b.Length <= 31) ms.WriteByte((byte)(0xA0 | b.Length)); else { ms.WriteByte(0xD9); ms.WriteByte((byte)b.Length); }
+                ms.Write(b);
+            }
+            return ms.ToArray();
+        }
+        var msgpack = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mp", MsgPack(), false) }, every, false);
+        Program.Check(Lines(msgpack) && msgpack.Strings[0].How.Contains("MessagePack", StringComparison.Ordinal), "MessagePack strings (fixstr and str8)", msgpack.Describe());
+
+        byte[] Lua53()
+        {
+            using var ms = new MemoryStream();
+            ms.Write(new byte[] { 0x1B, (byte)'L', (byte)'u', (byte)'a', 0x53, 0 });
+            for (int k = 0; k < 60; k++) foreach (var l in lines) { var b = Encoding.UTF8.GetBytes(l); ms.WriteByte(0x04); ms.WriteByte((byte)(b.Length + 1)); ms.Write(b); ms.Write(new byte[] { 0, 0, 0 }); }
+            return ms.ToArray();
+        }
+        var lua = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Luac", Lua53(), false) }, every, false);
+        Program.Check(Lines(lua), "compiled Lua 5.3: its constants' strings are read", lua.Describe() + " | " + string.Join(" / ", lua.Strings.Select(s => s.How)));
+    }
+
+    /// <summary>
     /// The layers a game may put on its sheet of texts, alone and stacked (2026-11-22: a whole dialogue sat in a binary container
     /// of UTF-16 strings, each preceded by its length in bytes, which every reader took for binary). Invented lines, invented key.
     /// </summary>
@@ -210,9 +327,9 @@ internal static class InventoryReadingChecks
         {
             using var ms = new MemoryStream();
             using var w = new BinaryWriter(ms);
-            w.Write(lines.Length);
+            w.Write(lines.Length * 3);
             int n = 0;
-            foreach (var line in lines)
+            foreach (var line in lines.Concat(lines).Concat(lines))
             {
                 w.Write(n++); w.Write(1234567); w.Write(0.5f);
                 var bytes = Encoding.Unicode.GetBytes(line);
@@ -244,16 +361,20 @@ internal static class InventoryReadingChecks
         Program.Check(AllLines(writer) && writer.Strings[0].How == "UTF-8, 7-bit encoded length" && writer.Strings[0].Strings.Count == 300 * lines.Length,
             "a BinaryWriter container (7-bit length, UTF-8) is read in its own shape", writer.Describe() + " | " + string.Join(" / ", writer.Strings.Select(s => s.How)));
 
-        // four strings only: the zero byte before each one-byte length also reads as a big-endian 16-bit length — the same strings
-        var small = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Small", WriterContainer(), false) }, literals, false);
+        // twelve strings: the zero byte before each one-byte length also reads as a big-endian 16-bit length — the same strings
+        var small = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Small", WriterContainer(3), false) }, literals, false);
         Program.Check(AllLines(small), "a small BinaryWriter container still gives every line, whichever shape reads them",
             small.Describe() + " | " + string.Join(" / ", small.Strings.Select(s => s.How)));
+
+        // four strings: no more than chance's floor allows — not taken for a container, and said with its size
+        var tiny = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Tiny", WriterContainer(1), false) }, literals, false);
+        Program.Check(tiny.Strings.Count == 0 && tiny.Unread.Count == 1, "a blob of four strings is not read as a container (one string is never evidence): unread, said", tiny.Describe());
 
         var ecbContainer = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", AesEcb(Utf16Container()), false) }, literals, true);
         Program.Check(AllLines(ecbContainer) && ecbContainer.Deciphered == 1 && ecbContainer.Strings[0].How.StartsWith("AES ECB → UTF-16", StringComparison.Ordinal),
             "a container CIPHERED with a key of the code opens and is read (the plaintext is binary, not text)", ecbContainer.Describe());
 
-        var cbcGzip = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", AesCbc(Gzip(WriterContainer())), false) }, literals, true);
+        var cbcGzip = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Sheet", AesCbc(Gzip(WriterContainer(3))), false) }, literals, true);
         Program.Check(AllLines(cbcGzip) && cbcGzip.Strings[0].How.StartsWith("AES CBC → gzip → UTF-8", StringComparison.Ordinal),
             "a container gzipped then ciphered (CBC, zero IV) opens through both layers", cbcGzip.Describe());
 
@@ -322,6 +443,8 @@ internal static class InventoryReadingChecks
                       && stream.Columns.Count == 2,
             "a stream of records is cut by what comes before each string: the commands apart from the words",
             string.Join(" / ", stream.Columns.Select(c => $"{c.Name}: {c.Strings.Count}")));
+
+        Ciphers(lines, Utf16Container, WriterContainer);
 
         var drowned = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mixed", mixed, false) }, literals, false);
         Program.Check(drowned.Strings.Count == 1 && drowned.Strings[0].How == "UTF-16, length in bytes (32-bit)" && drowned.Strings[0].Strings.Count >= 200 * lines.Length,

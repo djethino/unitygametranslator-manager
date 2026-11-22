@@ -211,6 +211,9 @@ internal static class InventoryReadingChecks
             var plain = MonoCodeLiterals.Read(Path.Combine(root, "plain"));
             Program.Check(marked.NotRead.Any(n => n.Contains("obfuscated (ConfuserEx)", StringComparison.Ordinal)) && !plain.NotRead.Any(n => n.Contains("obfuscated", StringComparison.Ordinal)),
                 "an assembly with an obfuscator's mark is said obfuscated, with the tool; one without is not", string.Join(" | ", marked.NotRead.Concat(plain.NotRead)));
+            // the same assembly builds a key derivation with a count of its own (DerivationFixture): read from its code
+            Program.Check(marked.DerivesKeys && marked.DerivationCounts.Contains(12345) && !plain.DerivationCounts.Contains(12345),
+                "the count of iterations a method gives its key derivation is read from the code", string.Join(",", marked.DerivationCounts));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -437,6 +440,48 @@ internal static class InventoryReadingChecks
         var msgpack = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Mp", MsgPack(), false) }, every, false);
         Program.Check(Lines(msgpack) && msgpack.Strings[0].How.Contains("MessagePack", StringComparison.Ordinal), "MessagePack strings (fixstr and str8)", msgpack.Describe());
 
+        // a count of iterations written in the code, and SHA-256 (the newer constructor)
+        byte[] Pbkdf2Sha256(byte[] plain)
+        {
+            var stream = Rfc2898DeriveBytes.Pbkdf2(password, Encoding.UTF8.GetBytes(salt), 10000, HashAlgorithmName.SHA256, 48);
+            using var a = Aes.Create(); a.Key = stream.AsSpan(0, 32).ToArray();
+            return a.EncryptCbc(plain, stream.AsSpan(32, 16).ToArray(), PaddingMode.PKCS7);
+        }
+        var counted = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/C", Pbkdf2Sha256(Encoding.UTF8.GetBytes(sheet)), false) }, every, true, secrets, new[] { 256, 10000 });
+        var defaultOnly = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/C", Pbkdf2Sha256(Encoding.UTF8.GetBytes(sheet)), false) }, every, true, secrets);
+        Program.Check(counted.Texts.SingleOrDefault()?.Text == sheet && counted.How!.Contains("10000 iterations, SHA256", StringComparison.Ordinal) && defaultOnly.Texts.Count == 0,
+            "a key derived with the count the code writes (10 000) and SHA-256 opens; with the default count alone it does not", counted.Describe());
+
+        // Blowfish: the tables (π's digits, computed) held to Schneier's first test vector, then a text in CBC with a key of the code
+        var zero = new byte[8]; new Blowfish(new byte[8]).EncryptBlock(zero, 0);
+        Program.Check(Convert.ToHexString(zero) == "4EF997456198DD78", "Blowfish's tables are π's digits: Schneier's test vector (key 0, block 0)", Convert.ToHexString(zero));
+        byte[] BlowfishCbc(byte[] plain, byte[] key)
+        {
+            int pad = 8 - plain.Length % 8;
+            var data = plain.Concat(Enumerable.Repeat((byte)pad, pad)).ToArray();
+            var fish = new Blowfish(key); var prev = new byte[8];
+            for (int at = 0; at < data.Length; at += 8)
+            {
+                for (int i = 0; i < 8; i++) data[at + i] ^= prev[i];
+                fish.EncryptBlock(data, at);
+                Array.Copy(data, at, prev, 0, 8);
+            }
+            return data;
+        }
+        var bf = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Bf", BlowfishCbc(Encoding.UTF8.GetBytes(sheet), Encoding.UTF8.GetBytes(salt)), false) }, every, false, secrets);
+        Program.Check(bf.Texts.SingleOrDefault()?.Text == sheet && bf.How!.StartsWith("Blowfish CBC", StringComparison.Ordinal), "Blowfish CBC with a key of the code is opened", bf.Describe());
+
+        byte[] Lua54()
+        {
+            using var ms = new MemoryStream();
+            ms.Write(new byte[] { 0x1B, (byte)'L', (byte)'u', (byte)'a', 0x54, 0 });
+            void Size(long v) { var groups = new List<byte>(); do { groups.Insert(0, (byte)(v & 0x7F)); v >>= 7; } while (v != 0); groups[^1] |= 0x80; ms.Write(groups.ToArray()); }
+            for (int k = 0; k < 60; k++) foreach (var l in lines) { var b = Encoding.UTF8.GetBytes(l); ms.WriteByte(0x04); Size(b.Length + 1); ms.Write(b); ms.Write(new byte[] { 0, 0 }); }
+            return ms.ToArray();
+        }
+        var lua54 = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Luac54", Lua54(), false) }, every, false);
+        Program.Check(Lines(lua54), "compiled Lua 5.4: its strings (size plus one, high byte first) are read", lua54.Describe() + " | " + string.Join(" / ", lua54.Strings.Select(s => s.How)));
+
         byte[] Lua53()
         {
             using var ms = new MemoryStream();
@@ -593,3 +638,9 @@ internal static class InventoryReadingChecks
 /// <summary>The mark ConfuserEx leaves in what it processed — defined here so that this assembly carries it (InventoryReadingChecks.Obfuscation).</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 internal sealed class ConfusedByAttribute : Attribute { }
+
+/// <summary>A key derivation with a count of its own, for InventoryReadingChecks.Obfuscation to find in this assembly's code. Never called.</summary>
+internal static class DerivationFixture
+{
+    internal static object Derive() => new System.Security.Cryptography.Rfc2898DeriveBytes("an invented password", new byte[8], 12345, System.Security.Cryptography.HashAlgorithmName.SHA256);
+}

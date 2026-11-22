@@ -216,7 +216,10 @@ public sealed class GameInventory
         // the TextAssets that are not text as stored, and the bytes of the scripts' fields (a serializer's data): peeled alike
         var unread = assets.Objects.Where(o => o.Kind is TextAssetKind.Base64 or TextAssetKind.Binary or TextAssetKind.NoText)
             .Select(o => new UnreadAsset(o.SourceId, o.Bytes, o.Kind == TextAssetKind.Base64)).Concat(fieldBlobs).Concat(loose.Binaries).ToList();
-        var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor, code.Secrets);
+        // the counts of iterations of a key derivation: written in the code (Mono); in native code (IL2CPP) they cannot be read, so the
+        // counts code commonly writes are tried — a guess, and said as one in the description of the result
+        var counts = code.DerivationCounts.Count > 0 || !code.DerivesKeys ? code.DerivationCounts : CommonDerivationCounts;
+        var deciphered = TextDeciphering.Run(unread, code.Every, code.CallsDecryptor, code.Secrets, counts);
         // 🔴 What stays unread is SAID (2026-11-22: a game's whole dialogue sat in one such asset and the pass ended "Finished"):
         // its name and its size, so the person knows where the texts the pass did not find may be
         foreach (var id in deciphered.Unread.Where(id => id.StartsWith("textasset:", StringComparison.Ordinal)))
@@ -246,6 +249,12 @@ public sealed class GameInventory
 
         return new GameInventory(composer.Sources, primitives, tree, notRead, engineVersion);
     }
+
+    /// <summary>
+    /// The counts of iterations code most often gives a key derivation, tried when the code is native and its own count unreadable:
+    /// the defaults of the .NET API (1 000), of the samples copied the most (10 000, 100 000), and the powers of two after them.
+    /// </summary>
+    private static readonly int[] CommonDerivationCounts = { 1000, 2000, 4096, 5000, 10000, 20000, 65536, 100000 };
 
     /// <summary>The place of a blob's strings: its id without its kind (`textasset:`, `field-bytes:`, `file:` — a place is cut at its first colon).</summary>
     private static string PlaceOf(string id) => id.IndexOf(':') is var colon and >= 0 ? id.Substring(colon + 1) : id;

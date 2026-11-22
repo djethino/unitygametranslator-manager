@@ -17,8 +17,10 @@ public sealed record CodeLiteral(string Dll, string Consumer, int Offset, string
 public sealed class CodeLiteralsReading
 {
     internal CodeLiteralsReading(IReadOnlyList<CodeLiteral> literals, IReadOnlyCollection<string> every, bool callsDecryptor,
-                                 IReadOnlyList<string> notRead)
+                                 IReadOnlyList<string> notRead, bool derivesKeys = false, IReadOnlyCollection<int>? derivationCounts = null)
     {
+        DerivesKeys = derivesKeys;
+        DerivationCounts = derivationCounts ?? Array.Empty<int>();
         Literals = literals;
         Every = every;
         CallsDecryptor = callsDecryptor;
@@ -33,6 +35,16 @@ public sealed class CodeLiteralsReading
 
     /// <summary>The game's code calls a symmetric decryptor (a reference to `CreateDecryptor`).</summary>
     public bool CallsDecryptor { get; }
+
+    /// <summary>The game's code derives a key from a password (it builds an <c>Rfc2898DeriveBytes</c> or a <c>PasswordDeriveBytes</c>).</summary>
+    public bool DerivesKeys { get; }
+
+    /// <summary>
+    /// The whole numbers the methods that build a key derivation load — among them its count of iterations, which the code writes as
+    /// a number, not a text. Empty when the code is native (IL2CPP): the count is then in machine code (<see cref="TextDeciphering"/>
+    /// tries the default and the common counts, and says it).
+    /// </summary>
+    public IReadOnlyCollection<int> DerivationCounts { get; }
 
     private IReadOnlyCollection<string>? _secrets;
 
@@ -58,7 +70,7 @@ public sealed class CodeLiteralsReading
         || dll.StartsWith("Unity.", StringComparison.OrdinalIgnoreCase);
 
     private static readonly System.Text.RegularExpressions.Regex SecretUse = new(
-        @"crypt|cipher|derivebytes|rijndael|\baes|aes\b|tripledes|\bdes\b|xor|xxtea|rc4|salt|passw|secret",
+        @"crypt|cipher|derivebytes|rijndael|\baes|aes\b|tripledes|\bdes\b|xor|xxtea|rc4|blowfish|salt|passw|secret",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>What this reader did not read: an assembly it could not open, and method bodies it could not decode — each said once.</summary>
@@ -92,6 +104,8 @@ public static class MonoCodeLiterals
         var every = new HashSet<string>(StringComparer.Ordinal);
         var notRead = new List<string>();
         bool decrypts = false;
+        var counts = new HashSet<int>();
+        bool derives = false;
 
         var dlls = Directory.GetFiles(managedFolder, "*.dll");
         Array.Sort(dlls, (a, b) => StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
@@ -114,7 +128,7 @@ public static class MonoCodeLiterals
 
                 int unreadable = 0;
                 string? unreadableWhy = null;
-                foreach (var (offset, consumer) in Uses(pe, md, why => { unreadable++; unreadableWhy ??= why; }, name).Distinct())
+                foreach (var (offset, consumer) in Uses(pe, md, why => { unreadable++; unreadableWhy ??= why; }, name, counts, ref derives).Distinct())
                 {
                     string text = md.GetUserString(MetadataTokens.UserStringHandle(offset));
                     every.Add(text);
@@ -128,7 +142,7 @@ public static class MonoCodeLiterals
             catch (UnauthorizedAccessException ex) { notRead.Add($"{name}: {ex.Message}"); }
         }
 
-        return new CodeLiteralsReading(literals, every, decrypts, notRead);
+        return new CodeLiteralsReading(literals, every, decrypts, notRead, derives, counts);
     }
 
     /// <summary>The marks obfuscators leave in an assembly they processed (an attribute or a type of their own), by the tool's name.</summary>
@@ -257,7 +271,8 @@ public static class MonoCodeLiterals
     /// Every use of a string literal in a DLL: its heap offset and what consumes it. <paramref name="unreadable"/> is
     /// called once per method body that cannot be decoded.
     /// </summary>
-    private static List<(int Heap, string Consumer)> Uses(PEReader pe, MetadataReader md, Action<string> unreadable, string dll)
+    private static List<(int Heap, string Consumer)> Uses(PEReader pe, MetadataReader md, Action<string> unreadable, string dll,
+                                                          HashSet<int> derivationCounts, ref bool derives)
     {
         var uses = new List<(int, string)>();
         var loaded = new HashSet<int>();
@@ -278,9 +293,18 @@ public static class MonoCodeLiterals
                 if (!OpCodes.TryGetValue(v, out var op)) break;
                 at += op.Size;
                 int size = OperandSize(op, il, at);
-                int operand = size == 4 && at + 4 <= il.Length ? BitConverter.ToInt32(il, at) : 0;
+                int operand = size == 4 && at + 4 <= il.Length ? BitConverter.ToInt32(il, at) : size == 1 && at < il.Length ? (sbyte)il[at] : 0;
                 ins.Add((op, operand));
                 at += size;
+            }
+
+            // a method that builds a key derivation: the whole numbers it loads are candidates for its count of iterations
+            if (ins.Any(x => x.Op == System.Reflection.Emit.OpCodes.Newobj && Method(md, x.Operand).Name.Contains("DeriveBytes::.ctor", StringComparison.Ordinal)))
+            {
+                derives = true;
+                foreach (var x in ins)
+                    if ((x.Op == System.Reflection.Emit.OpCodes.Ldc_I4 || x.Op == System.Reflection.Emit.OpCodes.Ldc_I4_S) && x.Operand > 1)
+                        derivationCounts.Add(x.Operand);
             }
 
             for (int i = 0; i < ins.Count; i++)

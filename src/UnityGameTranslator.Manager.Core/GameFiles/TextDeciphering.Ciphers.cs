@@ -37,7 +37,8 @@ public static partial class TextDeciphering
     private static int BlockOf(string cipher) => cipher == "AES" ? 16 : 8;
 
     /// <summary>Every key to try: the code's literals as written (when it calls a decryptor), then the keys derived from its secrets.</summary>
-    private static IEnumerable<BlockKey> BlockKeys(IReadOnlyCollection<string> literals, IReadOnlyCollection<string> secrets, bool callsDecryptor)
+    private static IEnumerable<BlockKey> BlockKeys(IReadOnlyCollection<string> literals, IReadOnlyCollection<string> secrets, bool callsDecryptor,
+                                                   IReadOnlyCollection<int> counts)
     {
         if (callsDecryptor)
         {
@@ -56,18 +57,28 @@ public static partial class TextDeciphering
         var passwords = secrets.Where(s => s.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         var salts = passwords.Select(s => Encoding.UTF8.GetBytes(s)).ToList();
         (string Cipher, int Key, int Iv)[] orders = { ("AES", 32, 16), ("AES", 16, 16), ("AES", 24, 16), ("DES", 8, 8), ("TripleDES", 24, 8), ("TripleDES", 16, 8) };
+        // PBKDF2 is one stream of bytes: the key then the IV are its first bytes, whatever lengths the code reads — derived once per
+        // password, salt, count and hash, then cut in every order code writes
+        HashAlgorithmName[] hashes = { HashAlgorithmName.SHA1, HashAlgorithmName.SHA256, HashAlgorithmName.SHA512 };
+        foreach (var password in passwords)
+            foreach (var salt in salts.Where(s => s.Length >= 8))
+                foreach (int count in counts)
+                    foreach (var hash in hashes)
+                    {
+                        byte[] stream = Rfc2898DeriveBytes.Pbkdf2(password, salt, count, hash, 48);
+                        foreach (var (cipher, keyLength, ivLength) in orders)
+                        {
+                            var key = stream.AsSpan(0, keyLength).ToArray();
+                            var iv = stream.AsSpan(keyLength, ivLength).ToArray();
+                            if (Usable(cipher, key))
+                                yield return new BlockKey(cipher, key, new[] { iv, new byte[ivLength] }, $"derived (PBKDF2, {count} iterations, {hash.Name}) from the code");
+                        }
+                    }
         foreach (var password in passwords)
             foreach (var salt in salts)
             {
                 foreach (var (cipher, keyLength, ivLength) in orders)
                 {
-                    if (salt.Length >= 8)
-                    {
-                        using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, 1000, HashAlgorithmName.SHA1);
-                        var key = pbkdf2.GetBytes(keyLength);
-                        var iv = pbkdf2.GetBytes(ivLength);
-                        if (Usable(cipher, key)) yield return new BlockKey(cipher, key, new[] { iv, new byte[ivLength] }, "derived (PBKDF2) from the code");
-                    }
 #pragma warning disable SYSLIB0041, SYSLIB0022, CS0618   // the obsolete derivation IS what such games call: read with it, never written
                     using (var pdb = new PasswordDeriveBytes(password, salt))
                     {
@@ -127,9 +138,36 @@ public static partial class TextDeciphering
         return Evident(Peel(plain, base64Done: false, inflateDone: false));
     }
 
+    /// <summary>
+    /// Blowfish with a key of the code's secrets (4 to 56 bytes): the padding of the last block first, in ECB and in CBC (zero IV, or
+    /// the message's first block as its IV), then the message opened and peeled.
+    /// </summary>
+    private static (Peeled Peeled, string Layer)? TryBlowfish(byte[] data, IReadOnlyCollection<string> secrets)
+    {
+        if (data.Length % 8 != 0 || data.Length < 16) return null;
+        foreach (var secret in secrets.Distinct(StringComparer.Ordinal))
+        {
+            var key = Encoding.UTF8.GetBytes(secret);
+            if (key.Length is < 4 or > 56) continue;
+            var fish = new Blowfish(key);
+            var last = fish.Decrypt(data.AsSpan(data.Length - 8).ToArray(), null);
+            if (Unpadded(last, 8) is not null && Unpadded(fish.Decrypt(data, null), 8) is { } ecb && Evident(Peel(ecb, base64Done: false, inflateDone: false)) is { } e)
+                return (e, "Blowfish ECB with a key from the code");
+            var chained = Xor(last, data.AsSpan(data.Length - 16, 8));
+            if (Unpadded(chained, 8) is null) continue;
+            if (Unpadded(fish.Decrypt(data, new byte[8]), 8) is { } cbc && Evident(Peel(cbc, base64Done: false, inflateDone: false)) is { } c)
+                return (c, "Blowfish CBC with a key from the code");
+            if (data.Length >= 24 && Unpadded(fish.Decrypt(data.AsSpan(8).ToArray(), data.AsSpan(0, 8).ToArray()), 8) is { } prefixed
+                && Evident(Peel(prefixed, base64Done: false, inflateDone: false)) is { } p)
+                return (p, "Blowfish CBC with a key from the code");
+        }
+        return null;
+    }
+
     /// <summary>The stream ciphers, each judged on the head of the blob before it is opened whole; the first that reads, with its name.</summary>
     private static (Peeled Peeled, string Layer)? TryStream(byte[] data, IReadOnlyCollection<string> secrets)
     {
+        if (TryBlowfish(data, secrets) is { } blowfish) return blowfish;
         foreach (var (name, open) in StreamCandidates(data, secrets))
         {
             if (data.Length > Head && Peel(open(data.AsSpan(0, Head).ToArray()), base64Done: false, inflateDone: false) is null) continue;

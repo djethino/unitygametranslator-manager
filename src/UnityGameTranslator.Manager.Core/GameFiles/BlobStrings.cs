@@ -22,7 +22,7 @@ public sealed record BlobStringsFound(string How, IReadOnlyList<BlobString> Stri
 /// Shapes read, each tried on the whole blob: UTF-16 with a 32-bit length in bytes · UTF-16 with a 32-bit length in characters ·
 /// UTF-8 with a 32-bit length in bytes · UTF-8 with a 7-bit encoded length (<c>BinaryWriter</c>, protobuf, Yarn Spinner) · UTF-8 and
 /// UTF-16 with a 16-bit length (little and big endian) · a length counting the terminating zero, 32 or 64 bits (BSON, compiled Lua
-/// 5.1/5.2) · a one-byte length plus one (compiled Lua 5.3) · MessagePack's four string forms. A string is taken only when its bytes decode strictly, hold no control character but line
+/// 5.1/5.2) · a one-byte length plus one (compiled Lua 5.3) · Lua 5.4's size plus one · MessagePack's four string forms. A string is taken only when its bytes decode strictly, hold no control character but line
 /// breaks and tabs, and hold a letter; the scan then jumps over it.
 ///
 /// 🔴 **Chance decides nothing.** Random bytes also hold short "strings" — mostly for the shapes with a one-byte length (measured:
@@ -60,6 +60,7 @@ public static class BlobStrings
         new("UTF-8, length in bytes counting its zero (64-bit: Lua 5.1 and 5.2 on 64 bits)", Int64CountingZero, Utf8, 1, Tail: 1),
         new("UTF-8, one-byte length plus one (Lua 5.3)", BytePlusOne, Utf8, 1),
         new("UTF-8, MessagePack strings", MessagePackLength, Utf8, 1),
+        new("UTF-8, Lua 5.4 size plus one (high byte first, the last marked)", Lua54Length, Utf8, 1),
     };
 
     /// <summary>The strings of <paramref name="blob"/>, or null when no shape finds more than chance would.</summary>
@@ -247,6 +248,25 @@ public static class BlobStrings
         if (at >= b.Length || b[at] < 2 || b[at] == 0xFF) return false;
         length = b[at] - 1;
         return true;
+    }
+
+    /// <summary>Lua 5.4's dumped size: seven bits a byte, the most significant first, the LAST byte marked by its high bit; a string's is its length plus one.</summary>
+    private static bool Lua54Length(byte[] b, int at, out int length, out int head)
+    {
+        length = 0; head = 0;
+        long v = 0;
+        while (at + head < b.Length && head < 5)
+        {
+            byte x = b[at + head++];
+            v = v << 7 | (long)(x & 0x7F);
+            if ((x & 0x80) != 0)
+            {
+                if (v < 2 || v - 1 > int.MaxValue) return false;
+                length = (int)(v - 1);
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>MessagePack's four string forms: fixstr (length in the type byte), str8, str16, str32 (big endian).</summary>

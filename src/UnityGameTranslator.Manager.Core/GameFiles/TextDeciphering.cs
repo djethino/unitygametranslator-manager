@@ -101,8 +101,12 @@ public static partial class TextDeciphering
     /// <param name="callsDecryptor">The code calls a symmetric decryptor (<see cref="CodeLiteralsReading.CallsDecryptor"/>): without it no literal is tried as a key as written.</param>
     /// <param name="secrets">The literals the code hands to something with a cryptographic name (<see cref="CodeLiteralsReading.Secrets"/>): passwords and salts to derive a key from, keys of a stream cipher.</param>
     public static DecipherResult Run(IReadOnlyList<UnreadAsset> unread, IReadOnlyCollection<string> literals, bool callsDecryptor,
-                                     IReadOnlyCollection<string>? secrets = null)
+                                     IReadOnlyCollection<string>? secrets = null, IReadOnlyCollection<int>? derivationCounts = null)
     {
+        // the API's own default count of iterations, then every count the code that derives writes (DerivationCounts)
+        // A count above a million is no count: a game derives its key when it starts, and a million rounds already cost it a second —
+        // a larger number in that method is a mask or a size (decided 2026-11-22), and deriving with it would hold the reading for minutes.
+        var counts = new[] { 1000 }.Concat((derivationCounts ?? Array.Empty<int>()).Where(c => c <= 1_000_000)).Distinct().ToList();
         secrets ??= Array.Empty<string>();
         bool decrypts = callsDecryptor;
         var texts = new List<DecipheredText>();
@@ -147,7 +151,7 @@ public static partial class TextDeciphering
             var probes = new Dictionary<(string, int), SymmetricAlgorithm>();   // one per cipher AND key length: a reused object refuses a key of another size
             try
             {
-                foreach (var key in BlockKeys(literals, secrets, decrypts))
+                foreach (var key in BlockKeys(literals, secrets, decrypts, counts))
                 {
                     int block = BlockOf(key.Cipher);
                     var mine = blockable.Where(c => c.Data.Length % block == 0 && c.Data.Length >= 2 * block).ToList();

@@ -44,7 +44,7 @@ public static class Il2CppMetadata
             : $"UGT Manager does not read the code of games with IL2CPP metadata version {version} (it reads versions {string.Join(", ", Measured)}). Smart needs it.";
 
     /// <summary>The string literals of the metadata: every one (the candidates for a key), and for each text with a letter its first index (what names the literal).</summary>
-    public sealed record Literals(IReadOnlyCollection<string> Every, IReadOnlyList<KeyValuePair<string, int>> WithLetter, bool CallsDecryptor, int OutOfBounds);
+    public sealed record Literals(IReadOnlyCollection<string> Every, IReadOnlyList<KeyValuePair<string, int>> WithLetter, bool CallsDecryptor, int OutOfBounds, bool DerivesKeys = false);
 
     public static Literals ReadLiterals(string metadataPath)
     {
@@ -65,7 +65,8 @@ public static class Il2CppMetadata
         // ⚠ weaker than the IL reader's: the code's calls are compiled, so the decryptor is known only by its name kept in the metadata — which a stripped build keeps when something may call it.
         // The deciphering's own guards decide.
         bool decrypts = b.AsSpan().IndexOf("CreateDecryptor\0"u8) >= 0;
-        return new Literals(every, firstIndex.ToList(), decrypts, outOfBounds);
+        bool derives = b.AsSpan().IndexOf("Rfc2898DeriveBytes\0"u8) >= 0 || b.AsSpan().IndexOf("PasswordDeriveBytes\0"u8) >= 0;
+        return new Literals(every, firstIndex.ToList(), decrypts, outOfBounds, derives);
     }
 }
 
@@ -97,7 +98,7 @@ public sealed class Il2CppCodeReader : ICodeReader
             Journal.Note("Il2CppCodeReader", $"the code of {Path.GetFileName(_game)} was not read: {Il2CppMetadata.WhyNotRead(version)}");
             notRead.Add("il2cpp code not read, literals kept whole: " + Il2CppMetadata.WhyNotRead(version));
             foreach (var (s, i) in meta.WithLetter) literals.Add(new CodeLiteral("global-metadata", "", i, s));
-            return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead);
+            return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead, meta.DerivesKeys);
         }
 
         var walk = new Il2CppCodeWalk(followWrites: false);
@@ -115,7 +116,7 @@ public sealed class Il2CppCodeReader : ICodeReader
             Journal.Note("Il2CppCodeReader", $"the code of {Path.GetFileName(_game)} was not read: {ex.Message}");
             notRead.Add("il2cpp code not read, literals kept whole: " + ex.Message);
             foreach (var (s, i) in meta.WithLetter) literals.Add(new CodeLiteral("global-metadata", "", i, s));
-            return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead);
+            return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead, meta.DerivesKeys);
         }
 
         var firstIndex = meta.WithLetter.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
@@ -129,7 +130,7 @@ public sealed class Il2CppCodeReader : ICodeReader
 
         foreach (var (s, i) in meta.WithLetter)
             if (!read.Contains(s)) literals.Add(new CodeLiteral("global-metadata", "unused", i, s));
-        return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead);
+        return new CodeLiteralsReading(literals, meta.Every, meta.CallsDecryptor, notRead, meta.DerivesKeys);
     }
 
     public CodeFactsReading Facts()

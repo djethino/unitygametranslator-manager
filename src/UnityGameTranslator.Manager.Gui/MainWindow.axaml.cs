@@ -1166,7 +1166,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OpenSmartDefaultsAsync()
     {
-        var window = new SmartDefaultsWindow(_platform, _settings, _aiServers);
+        var window = new SmartDefaultsWindow(_platform, _settings, _aiServers, SmartTestsNotNow);
         await window.ShowDialog(this);
     }
 

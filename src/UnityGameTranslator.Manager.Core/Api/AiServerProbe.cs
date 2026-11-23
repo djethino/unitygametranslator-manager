@@ -342,6 +342,8 @@ public sealed class AiServerProbe
         // room and the next one is quietly split with the processor — which is not a fact about
         // that model, only about the order we happened to test in.
         await FreeOtherModelsAsync(baseUrl, model, ct).ConfigureAwait(false);
+        // the first case loads it: this Manager now holds it, and lets it go when a game starts (ManagerLoadedModels)
+        ManagerLoadedModels.Record(baseUrl, model);
 
         var placementRead = false;
 
@@ -1288,7 +1290,9 @@ public sealed class AiServerProbe
         await SendAsync(baseUrl, model, messages, 0.0, 1, effort, ct, apiKey: apiKey, heard: heard, loading: true).ConfigureAwait(false);
         // 🔴 One token is the point, not an answer: a model that reasons uses it on its reasoning and is « cut at its length limit », or writes nothing. That model IS loaded and has generated; the same
         // outcome read as a failure left the pass believing it had to load the model again before every question (and let go of the others each time).
-        return LastFailure is { Kind: AiFailureKind.Truncated or AiFailureKind.Empty } ? null : LastFailure;
+        var failure = LastFailure is { Kind: AiFailureKind.Truncated or AiFailureKind.Empty } ? null : LastFailure;
+        if (failure is null) ManagerLoadedModels.Record(baseUrl, model);
+        return failure;
     }
 
     private async Task<AiTrial> TryOnceAsync(string baseUrl, string model, string? effort,
@@ -1536,7 +1540,8 @@ public sealed class AiServerProbe
     {
         foreach (var resident in await ResidentAsync(baseUrl, ct).ConfigureAwait(false))
         {
-            if (resident.StartsWith(keep, StringComparison.OrdinalIgnoreCase)) continue;
+            // 🔴 the WHOLE name, nothing else (user, 2026-11-23): « model:latest » may be the 8b, the 4b or the 24b of a family, and going from one to another must empty the card
+            if (string.Equals(resident, keep, StringComparison.Ordinal)) continue;
             heard?.Invoke($"Unloading {resident}…");
             await UnloadAsync(baseUrl, resident, ct).ConfigureAwait(false);
         }
@@ -1565,6 +1570,7 @@ public sealed class AiServerProbe
             using var client = _chatClients();
             await client.PostAsync(OllamaRoot(baseUrl) + "/api/generate", content, ct)
                        .ConfigureAwait(false);
+            ManagerLoadedModels.Forget(baseUrl, model);
         }
         catch (Exception ex) when (Reading.RequestFailed(ex, ct))
         {

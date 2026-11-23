@@ -86,6 +86,10 @@ public partial class MainWindow
     private readonly Dictionary<string, SmartChoicesBlock> _smartBlocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly AiServerProbe _smartTestProbe = new();
 
+    /// <summary>Why no Smart test may start now: the server is shared with a pass of any game, and a game running (which pauses a pass) gets it to itself.</summary>
+    private string? SmartTestsNotNow() =>
+        _smartRuns.Values.Any(r => r.Running) ? "A Smart pass is running." : RunningGameNameNow() is { } game ? SmartCard.GameRunningReason(game) : null;
+
     private SmartActionTests SmartTestsFor(string path)
     {
         if (_smartTests.TryGetValue(path, out var tests)) return tests;
@@ -95,7 +99,7 @@ public partial class MainWindow
             _smartTestProbe,
             UnityGameTranslator.Common.Languages.NameOf(_settings.ResolveTargetLanguage()) ?? _settings.ResolveTargetLanguage(),
             // the server is shared: a pass of any game, or a game running (which pauses a pass), keeps a test from loading its model over theirs
-            () => _smartRuns.Values.Any(r => r.Running) ? "A Smart pass is running." : RunningGameNameNow() is { } game ? SmartCard.GameRunningReason(game) : null);
+            SmartTestsNotNow);
         _smartTests[path] = tests;
         return tests;
     }
@@ -381,9 +385,19 @@ public partial class MainWindow
     /// </summary>
     private void GiveTheServerBack()
     {
-        if (RunningGameNameNow() is null) return;
+        if (RunningGameNameNow() is not { } game) return;
         foreach (var run in _smartRuns.Values)
             if (run.Running && !run.GameStop.IsCancellationRequested) run.GameStop.Cancel();
+        // a test that runs stops too, and every model this Manager loaded and still holds (a pass that ended, a test that ended) is let go: the game gets the video memory
+        foreach (var tests in _smartTests.Values) tests.StopAll();
+        if (ManagerLoadedModels.Now().Count > 0) _ = LetGoForGameAsync(game);
+    }
+
+    /// <summary>Lets go of the models this Manager loaded, a game having started; what went is written in the journal. Off the interface thread: unloading a large model takes the time it takes.</summary>
+    private async Task LetGoForGameAsync(string game)
+    {
+        var gone = await Task.Run(() => ManagerLoadedModels.LetGoAsync(_smartTestProbe));
+        if (gone.Count > 0) Journal.Event("Smart.ModelsLetGo", $"{game} started | let go: {string.Join(", ", gone)}");
     }
 
     private string? RunningGameNameNow() => _games.FirstOrDefault(g => _running.IsRunning(g)) is { } running ? ShownName(running) : null;

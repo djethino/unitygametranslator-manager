@@ -260,6 +260,7 @@ internal static class Program
         Run("SmartActionCasesChecks.Cases", SmartActionCasesChecks.Cases);
         Run("StructuredAskChecks.Asking", StructuredAskChecks.Asking);
         Run("SmartActionRunnerChecks.Running", SmartActionRunnerChecks.Running);
+        Run("ManagerLoadedModelsChecks.LettingGo", ManagerLoadedModelsChecks.LettingGo);
         Run("SmartSettingsChecks.Keeping", SmartSettingsChecks.Keeping);
         Run("ClassShapesChecks.WhatUnitySerializes", ClassShapesChecks.WhatUnitySerializes);
         Run("GameTextAssetsChecks.WhatATextAssetIs", GameTextAssetsChecks.WhatATextAssetIs);

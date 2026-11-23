@@ -29,6 +29,7 @@ public sealed class SmartDefaultsWindow : Window
     private readonly SettingsStore _store;
     private readonly AiServerMemory _aiServers;
     private readonly AiServerProbe _probe = new();
+    private readonly Func<string?>? _notNow;
 
     /// <summary>Each action's test, on its row of the block; kept by the window (<see cref="SmartActionTest.ForEachKind"/>).</summary>
     private SmartActionTests? _tests;
@@ -53,8 +54,10 @@ public sealed class SmartDefaultsWindow : Window
     /// <summary>True while the window writes into its own fields, as opposed to somebody typing.</summary>
     private bool _filling;
 
-    public SmartDefaultsWindow(IPlatform platform, SettingsStore store, AiServerMemory aiServers)
+    /// <param name="notNow">Why no test may start now (a game or a Smart pass running would share the server), or null: the window that opens this one knows it.</param>
+    public SmartDefaultsWindow(IPlatform platform, SettingsStore store, AiServerMemory aiServers, Func<string?>? notNow = null)
     {
+        _notNow = notNow;
         _platform = platform;
         _store = store;
         _aiServers = aiServers;
@@ -90,7 +93,7 @@ public sealed class SmartDefaultsWindow : Window
 
         // each action's test on its row: what is on screen, applied or not (user, 2026-11-23: Model test is gone, each screen tests what it decides)
         _tests = SmartActionTest.ForEachKind(Server, kind => _choices.Resolve(kind), _probe,
-            UnityGameTranslator.Common.Languages.NameOf(_store.ResolveTargetLanguage()) ?? _store.ResolveTargetLanguage());
+            UnityGameTranslator.Common.Languages.NameOf(_store.ResolveTargetLanguage()) ?? _store.ResolveTargetLanguage(), _notNow);
         _choices.ShowTests(_tests);
         Closing += (_, _) => _tests.StopAll();
 

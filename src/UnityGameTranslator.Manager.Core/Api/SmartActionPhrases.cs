@@ -322,6 +322,138 @@ public static class SmartActionPhrases
                 ("Turn right at the gate.", "У ворот поверни направо."), ("The cellar is on the right.", "Погреб справа."), ("Take the right path.", "Иди по тропе направо."),
                 ("You are right, keeper.", "Ты прав, смотритель."), ("If I am right, the gate opens.", "Если я прав, ворота откроются."), ("Was I right to trust you?", "Я был прав, что доверился тебе?"),
             })),
+
+        new TargetFacts("Turkish", Iron: "Demir", Silver: "Gümüş", WrongMetal: "Altın", Key: "Anahtar", Sword: "Kılıç",
+            SilverKey: "Gümüş Anahtar", SilverKeyOrder: new[] { "Gümüş", "Anahtar" }, IronSword: "Demir Kılıç", IronSwordOrder: new[] { "Demir", "Kılıç" },
+            Lamp: ("fener", "lamba", new[]
+            {
+                ("Light the lantern.", "Feneri yak."), ("The lantern is empty.", "Fener boş."), ("Refill the lantern with oil.", "Fenere yağ doldur."),
+                ("The old lantern is broken.", "Eski lamba kırık."), ("Take the lantern with you.", "Lambayı yanına al."), ("Where is the lantern?", "Lamba nerede?"),
+            }),
+            Right: ("sağ", "haklı", new[]
+            {
+                ("Turn right at the gate.", "Kapıda sağa dön."), ("The cellar is on the right.", "Mahzen sağda."), ("Take the right path.", "Sağdaki yoldan git."),
+                ("You are right, keeper.", "Haklısın, bekçi."), ("If I am right, the gate opens.", "Haklıysam kapı açılır."), ("Was I right to trust you?", "Sana güvenmekte haklı mıydım?"),
+            })),
+
+        new TargetFacts("Indonesian", Iron: "Besi", Silver: "Perak", WrongMetal: "Emas", Key: "Kunci", Sword: "Pedang",
+            SilverKey: "Kunci Perak", SilverKeyOrder: new[] { "Kunci", "Perak" }, IronSword: "Pedang Besi", IronSwordOrder: new[] { "Pedang", "Besi" },
+            Lamp: ("lentera", "lampu", new[]
+            {
+                ("Light the lantern.", "Nyalakan lentera."), ("The lantern is empty.", "Lenteranya kosong."), ("Refill the lantern with oil.", "Isi lentera dengan minyak."),
+                ("The old lantern is broken.", "Lampu tua itu rusak."), ("Take the lantern with you.", "Bawa lampu itu bersamamu."), ("Where is the lantern?", "Di mana lampunya?"),
+            }),
+            Right: ("kanan", "benar", new[]
+            {
+                ("Turn right at the gate.", "Belok kanan di gerbang."), ("The cellar is on the right.", "Ruang bawah tanah ada di sebelah kanan."), ("Take the right path.", "Ambil jalan sebelah kanan."),
+                ("You are right, keeper.", "Kamu benar, penjaga."), ("If I am right, the gate opens.", "Kalau aku benar, gerbangnya terbuka."), ("Was I right to trust you?", "Apa aku benar memercayaimu?"),
+            })),
+
+        new TargetFacts("Vietnamese", Iron: "Sắt", Silver: "Bạc", WrongMetal: "Vàng", Key: "Chìa khóa", Sword: "Kiếm",
+            SilverKey: "Chìa khóa bạc", SilverKeyOrder: new[] { "Chìa khóa", "bạc" }, IronSword: "Kiếm sắt", IronSwordOrder: new[] { "Kiếm", "sắt" },
+            Lamp: ("đèn lồng", "đèn dầu", new[]
+            {
+                ("Light the lantern.", "Thắp đèn lồng lên."), ("The lantern is empty.", "Đèn lồng hết dầu rồi."), ("Refill the lantern with oil.", "Đổ thêm dầu vào đèn lồng."),
+                ("The old lantern is broken.", "Cây đèn dầu cũ bị hỏng."), ("Take the lantern with you.", "Mang theo cây đèn dầu."), ("Where is the lantern?", "Cây đèn dầu đâu rồi?"),
+            }),
+            Right: ("phải", "đúng", new[]
+            {
+                ("Turn right at the gate.", "Rẽ phải ở cổng."), ("The cellar is on the right.", "Hầm ở bên phải."), ("Take the right path.", "Đi theo lối bên phải."),
+                ("You are right, keeper.", "Ông nói đúng, người gác cổng."), ("If I am right, the gate opens.", "Nếu tôi đúng, cổng sẽ mở."), ("Was I right to trust you?", "Tôi tin ông có đúng không?"),
+            })),
+
+        new TargetFacts("Japanese", Iron: "鉄", Silver: "銀", WrongMetal: "金", Key: "鍵", Sword: "剣",
+            SilverKey: "銀の鍵", SilverKeyOrder: new[] { "銀", "鍵" }, IronSword: "鉄の剣", IronSwordOrder: new[] { "鉄", "剣" },
+            Lamp: ("ランタン", "ランプ", new[]
+            {
+                ("Light the lantern.", "ランタンを灯せ。"), ("The lantern is empty.", "ランタンの油が切れた。"), ("Refill the lantern with oil.", "ランタンに油を足せ。"),
+                ("The old lantern is broken.", "古いランプが壊れている。"), ("Take the lantern with you.", "ランプを持っていけ。"), ("Where is the lantern?", "ランプはどこだ？"),
+            }),
+            Right: ("右", "正しい", new[]
+            {
+                ("Turn right at the gate.", "門で右に曲がれ。"), ("The cellar is on the right.", "地下室は右手にある。"), ("Take the right path.", "右の道を進め。"),
+                ("You are right, keeper.", "門番よ、お前は正しい。"), ("If I am right, the gate opens.", "私が正しければ、門は開く。"), ("Was I right to trust you?", "お前を信じたのは正しかったのか？"),
+            })),
+
+        new TargetFacts("Korean", Iron: "철", Silver: "은", WrongMetal: "금", Key: "열쇠", Sword: "검",
+            SilverKey: "은 열쇠", SilverKeyOrder: new[] { "은", "열쇠" }, IronSword: "철검", IronSwordOrder: new[] { "철", "검" },
+            Lamp: ("등불", "램프", new[]
+            {
+                ("Light the lantern.", "등불을 켜라."), ("The lantern is empty.", "등불의 기름이 떨어졌다."), ("Refill the lantern with oil.", "등불에 기름을 채워라."),
+                ("The old lantern is broken.", "낡은 램프가 고장 났다."), ("Take the lantern with you.", "램프를 가지고 가라."), ("Where is the lantern?", "램프는 어디 있지?"),
+            }),
+            Right: ("오른쪽", "옳다", new[]
+            {
+                ("Turn right at the gate.", "문에서 오른쪽으로 돌아라."), ("The cellar is on the right.", "지하실은 오른쪽에 있다."), ("Take the right path.", "오른쪽 길로 가라."),
+                ("You are right, keeper.", "문지기여, 네 말이 옳다."), ("If I am right, the gate opens.", "내가 옳다면 문이 열린다."), ("Was I right to trust you?", "너를 믿은 것이 옳았을까?"),
+            })),
+
+        new TargetFacts("Simplified Chinese", Iron: "铁", Silver: "银", WrongMetal: "金", Key: "钥匙", Sword: "剑",
+            SilverKey: "银钥匙", SilverKeyOrder: new[] { "银", "钥匙" }, IronSword: "铁剑", IronSwordOrder: new[] { "铁", "剑" },
+            Lamp: ("灯笼", "油灯", new[]
+            {
+                ("Light the lantern.", "点亮灯笼。"), ("The lantern is empty.", "灯笼里没油了。"), ("Refill the lantern with oil.", "给灯笼添点油。"),
+                ("The old lantern is broken.", "那盏旧油灯坏了。"), ("Take the lantern with you.", "把油灯带上。"), ("Where is the lantern?", "油灯在哪儿？"),
+            }),
+            Right: ("右", "对", new[]
+            {
+                ("Turn right at the gate.", "到大门口向右转。"), ("The cellar is on the right.", "地窖在右边。"), ("Take the right path.", "走右边那条路。"),
+                ("You are right, keeper.", "守门人，你说得对。"), ("If I am right, the gate opens.", "如果我是对的，大门就会打开。"), ("Was I right to trust you?", "我信任你是对的吗？"),
+            })),
+
+        new TargetFacts("Thai", Iron: "เหล็ก", Silver: "เงิน", WrongMetal: "ทอง", Key: "กุญแจ", Sword: "ดาบ",
+            SilverKey: "กุญแจเงิน", SilverKeyOrder: new[] { "กุญแจ", "เงิน" }, IronSword: "ดาบเหล็ก", IronSwordOrder: new[] { "ดาบ", "เหล็ก" },
+            Lamp: ("ตะเกียง", "โคมไฟ", new[]
+            {
+                ("Light the lantern.", "จุดตะเกียง"), ("The lantern is empty.", "ตะเกียงหมดน้ำมันแล้ว"), ("Refill the lantern with oil.", "เติมน้ำมันใส่ตะเกียง"),
+                ("The old lantern is broken.", "โคมไฟเก่าพังแล้ว"), ("Take the lantern with you.", "เอาโคมไฟไปด้วย"), ("Where is the lantern?", "โคมไฟอยู่ไหน"),
+            }),
+            Right: ("ขวา", "ถูก", new[]
+            {
+                ("Turn right at the gate.", "เลี้ยวขวาที่ประตู"), ("The cellar is on the right.", "ห้องใต้ดินอยู่ทางขวา"), ("Take the right path.", "ไปทางขวา"),
+                ("You are right, keeper.", "ท่านพูดถูก ผู้เฝ้าประตู"), ("If I am right, the gate opens.", "ถ้าข้าคิดถูก ประตูจะเปิด"), ("Was I right to trust you?", "ข้าไว้ใจเจ้าถูกแล้วหรือ"),
+            })),
+
+        new TargetFacts("Hindi", Iron: "लोहा", Silver: "चाँदी", WrongMetal: "सोना", Key: "चाबी", Sword: "तलवार",
+            SilverKey: "चाँदी की चाबी", SilverKeyOrder: new[] { "चाँदी", "चाबी" }, IronSword: "लोहे की तलवार", IronSwordOrder: new[] { "लोह", "तलवार" },
+            Lamp: ("लालटेन", "लैंप", new[]
+            {
+                ("Light the lantern.", "लालटेन जलाओ।"), ("The lantern is empty.", "लालटेन का तेल खत्म हो गया।"), ("Refill the lantern with oil.", "लालटेन में तेल भरो।"),
+                ("The old lantern is broken.", "पुराना लैंप टूट गया है।"), ("Take the lantern with you.", "लैंप साथ ले जाओ।"), ("Where is the lantern?", "लैंप कहाँ है?"),
+            }),
+            Right: ("दाएँ", "सही", new[]
+            {
+                ("Turn right at the gate.", "फाटक पर दाएँ मुड़ो।"), ("The cellar is on the right.", "तहखाना दाएँ हाथ पर है।"), ("Take the right path.", "दाएँ वाला रास्ता लो।"),
+                ("You are right, keeper.", "तुम सही हो, द्वारपाल।"), ("If I am right, the gate opens.", "अगर मैं सही हूँ, तो फाटक खुल जाएगा।"), ("Was I right to trust you?", "क्या तुम पर भरोसा करना सही था?"),
+            })),
+
+        // an Arabic item name makes the material an adjective: the pieces are found by their stems
+        new TargetFacts("Arabic", Iron: "حديد", Silver: "فضة", WrongMetal: "ذهب", Key: "مفتاح", Sword: "سيف",
+            SilverKey: "مفتاح فضي", SilverKeyOrder: new[] { "مفتاح", "فض" }, IronSword: "سيف حديدي", IronSwordOrder: new[] { "سيف", "حديد" },
+            Lamp: ("فانوس", "مصباح", new[]
+            {
+                ("Light the lantern.", "أشعل الفانوس."), ("The lantern is empty.", "الفانوس فارغ."), ("Refill the lantern with oil.", "املأ الفانوس بالزيت."),
+                ("The old lantern is broken.", "المصباح القديم مكسور."), ("Take the lantern with you.", "خذ المصباح معك."), ("Where is the lantern?", "أين المصباح؟"),
+            }),
+            Right: ("يمين", "محق", new[]
+            {
+                ("Turn right at the gate.", "انعطف يمينًا عند البوابة."), ("The cellar is on the right.", "القبو على اليمين."), ("Take the right path.", "اسلك الطريق الأيمن."),
+                ("You are right, keeper.", "أنت محق أيها الحارس."), ("If I am right, the gate opens.", "إن كنت محقًا فستُفتح البوابة."), ("Was I right to trust you?", "هل كنت محقًا في الوثوق بك؟"),
+            })),
+
+        // Hebrew lines that tell the player what to do are impersonal (« יש ל… »): an imperative would pick a gender for the player
+        new TargetFacts("Hebrew", Iron: "ברזל", Silver: "כסף", WrongMetal: "זהב", Key: "מפתח", Sword: "חרב",
+            SilverKey: "מפתח כסף", SilverKeyOrder: new[] { "מפתח", "כסף" }, IronSword: "חרב ברזל", IronSwordOrder: new[] { "חרב", "ברזל" },
+            Lamp: ("פנס", "מנורה", new[]
+            {
+                ("Light the lantern.", "יש להדליק את הפנס."), ("The lantern is empty.", "הפנס ריק."), ("Refill the lantern with oil.", "יש למלא את הפנס בשמן."),
+                ("The old lantern is broken.", "המנורה הישנה שבורה."), ("Take the lantern with you.", "יש לקחת את המנורה."), ("Where is the lantern?", "איפה המנורה?"),
+            }),
+            Right: ("ימין", "צודק", new[]
+            {
+                ("Turn right at the gate.", "יש לפנות ימינה בשער."), ("The cellar is on the right.", "המרתף מימין."), ("Take the right path.", "יש ללכת בשביל הימני."),
+                ("You are right, keeper.", "אתה צודק, שומר."), ("If I am right, the gate opens.", "אם אני צודק, השער ייפתח."), ("Was I right to trust you?", "צדקתי כשבטחתי בך?"),
+            })),
     };
 
     /// <summary>The source of a game in <paramref name="language"/> (catalogue name or code), or null when no phrasebook is written for it.</summary>

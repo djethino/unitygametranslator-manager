@@ -21,7 +21,7 @@ internal static class SmartActionRunnerChecks
         /// <summary>The questions asked (the one-token loading of a model is not one): the case, the model and the reasoning field each went with.</summary>
         public List<(SmartActionCase Case, string Model, string? Effort)> Seen { get; } = new();
 
-        private readonly IReadOnlyList<SmartActionCase> _cases = SmartActionCases.Build();
+        private readonly IReadOnlyList<SmartActionCase> _cases = SmartActionCases.Build("English", "French");
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -53,14 +53,14 @@ internal static class SmartActionRunnerChecks
     private static Task<IReadOnlyList<SmartActionResult>> Run(Server s, SmartSettings chosen, IReadOnlyList<SmartActionCase>? cases = null, List<SmartCaseResult>? told = null)
     {
         var probe = new AiServerProbe(new HttpClient(s, false), () => new HttpClient(s, false));
-        var model = new PassModel(probe, Address, kind => SmartResolver.For(kind, chosen, null, null), SmartActionCases.Context);
-        return SmartActionRunner.RunAsync(model, probe, cases ?? SmartActionCases.Build(), progress: r => told?.Add(r));
+        return SmartActionRunner.RunAsync(context => new PassModel(probe, Address, kind => SmartResolver.For(kind, chosen, null, null), context), probe,
+            cases ?? SmartActionCases.Build("English", "French"), progress: r => told?.Add(r));
     }
 
     private static SmartSettings OneModel() => new() { All = new SmartKindChoice { Model = "m" } };
 
     /// <summary>The structured cases: their judge reads an object, so free text is never a right answer (a line of the translation may be any text).</summary>
-    private static List<SmartActionCase> Structured() => SmartActionCases.Build().Where(c => c.Schema.Length > 0).ToList();
+    private static List<SmartActionCase> Structured() => SmartActionCases.Build("English", "French").Where(c => c.Schema.Length > 0).ToList();
 
     public static void Running()
     {
@@ -75,7 +75,7 @@ internal static class SmartActionRunnerChecks
             "a model that answers every case right holds every action, and each result is told as it comes",
             string.Join(", ", all.Select(a => a.Action + ":" + a.Verdict)) + " | " + string.Join(" | ", told.Where(r => !r.Right).Select(r => $"{r.Case.Step}/{r.Case.Name}: {r.Failure ?? r.Refusal}")));
 
-        var routing = SmartActionCases.Build().Where(c => c.Action == "routing").ToList();
+        var routing = SmartActionCases.Build("English", "French").Where(c => c.Action == "routing").ToList();
         var oneWrong = Run(new Server { Say = c => c.Question == routing[0].Question ? c.WrongReply : c.RightReply }, OneModel()).GetAwaiter().GetResult();
         Program.Check(oneWrong.Single(a => a.Action == "routing").Verdict == ActionVerdict.Almost && oneWrong.Single(a => a.Action == "holes").Verdict == ActionVerdict.Holds,
             "one case wrong is « almost », never « holds », and says nothing of the other actions", string.Join(", ", oneWrong.Select(a => a.Action + ":" + a.Verdict)));
@@ -112,7 +112,7 @@ internal static class SmartActionRunnerChecks
         Program.Check(nothingChosen.Single().Verdict == ActionVerdict.ServerRefused && nothingChosen.Single().Cases[0].Refusal is { Length: > 0 },
             "an action with no model chosen is not asked, and says why", nothingChosen.Single().Cases[0].Refusal ?? "");
 
-        var cost = SmartActionRunner.Cost(SmartActionCases.Build());
-        Program.Check(cost.Cases == SmartActionCases.Build().Count && cost.Requests == cost.Cases && cost.Characters > 1000, "what a run costs is counted from the cases, before it", $"{cost.Cases} cases, {cost.Characters} characters");
+        var cost = SmartActionRunner.Cost(SmartActionCases.Build("English", "French"));
+        Program.Check(cost.Cases == SmartActionCases.Build("English", "French").Count && cost.Requests == cost.Cases && cost.Characters > 1000, "what a run costs is counted from the cases, before it", $"{cost.Cases} cases, {cost.Characters} characters");
     }
 }

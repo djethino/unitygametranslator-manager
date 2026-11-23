@@ -41,7 +41,7 @@ internal static class SmartSettingsChecks
         Program.Section("Smart settings: what the Manager's own AI uses");
 
         Program.Check(SmartKinds.All.Select(k => k.Id).Distinct().Count() == SmartKinds.All.Count
-                      && SmartActionCases.Build().Select(c => c.Action).Distinct().All(a => SmartKinds.Of(a) is not null),
+                      && SmartActionCases.Build("English", "French").Select(c => c.Action).Distinct().All(a => SmartKinds.Of(a) is not null),
             "the kinds of action are one list with one name each, and every action the model test asks is one of them", string.Join(", ", SmartKinds.All.Select(k => k.Id)));
 
         string folder = Path.Combine(Path.GetTempPath(), "ugt-check-smart-" + Guid.NewGuid().ToString("N"));

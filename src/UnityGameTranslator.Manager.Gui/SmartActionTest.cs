@@ -20,7 +20,7 @@ namespace UnityGameTranslator.Manager.Gui;
 public sealed class SmartActionTest
 {
     private readonly SmartKind _kind;
-    private readonly IReadOnlyList<SmartActionCase> _cases;
+    private readonly SmartActionTests _owner;
     private readonly Func<SmartServer> _server;
     private readonly Func<string, SmartChoice> _choices;
     private readonly AiServerProbe _probe;
@@ -37,12 +37,12 @@ public sealed class SmartActionTest
     public Control View { get; }
 
     /// <param name="busy">The test of the block that runs now, or null; <paramref name="setBusy"/> says this one starts or ends.</param>
-    public SmartActionTest(SmartKind kind, IReadOnlyList<SmartActionCase> cases, Func<SmartServer> server, Func<string, SmartChoice> choices, AiServerProbe probe,
+    public SmartActionTest(SmartKind kind, SmartActionTests owner, Func<SmartServer> server, Func<string, SmartChoice> choices, AiServerProbe probe,
                            Func<SmartActionTest?> busy, Action<SmartActionTest?> setBusy, Func<string?>? notNow = null)
     {
         _notNow = notNow;
         _kind = kind;
-        _cases = cases;
+        _owner = owner;
         _server = server;
         _choices = choices;
         _probe = probe;
@@ -61,7 +61,10 @@ public sealed class SmartActionTest
         Refresh();
     }
 
-    private IReadOnlyList<string> Steps => _cases.Select(c => c.Step).Distinct().ToList();
+    /// <summary>This action's cases for the languages chosen now (<see cref="SmartActionTests"/>): none for an action that writes in a target nobody wrote facts for.</summary>
+    private IReadOnlyList<SmartActionCase> Cases => SmartActionCases.Build(_owner.Source, _owner.Target).Where(c => c.Action == _kind.Id).ToList();
+
+    private IReadOnlyList<string> Steps => Cases.Select(c => c.Step).Distinct().ToList();
 
     /// <summary>
     /// What the row says before its button: what the questions cost (amber where a service bills them), and whether the button can act — greyed with the
@@ -69,20 +72,31 @@ public sealed class SmartActionTest
     /// </summary>
     public void Refresh()
     {
-        var cost = SmartActionRunner.Cost(_cases);
+        var cases = Cases;
+        if (cases.Count == 0)
+        {
+            Ui.Say(_cost, $"Not tested into {_owner.Target}: no right answers are written for it.", Tone.Warning);
+            _button.IsEnabled = false;
+            ToolTip.SetTip(_button, $"This action writes in the target language, and its test is written for the languages of the website only.");
+            return;
+        }
+        var asked = cases.First().Context.SourceLanguage;
+        var cost = SmartActionRunner.Cost(cases);
         var url = _server().Url ?? "";
         bool paid = url.Length > 0 && !Endpoints.IsOnYourOwnNetwork(url);
-        Ui.Say(_cost, $"{Composition.Amount(cost.Cases, "question", "questions")}, about {cost.AboutTokens:N0} tokens." + (paid ? " An online service bills each one." : ""),
+        Ui.Say(_cost, $"{Composition.Amount(cost.Cases, "question", "questions")} from {asked}, about {cost.AboutTokens:N0} tokens." + (paid ? " An online service bills each one." : ""),
             paid ? Tone.Warning : Tone.Neutral);
 
         if (_stop is not null) return;
         string? why = _busy() is { } other && other != this ? "Another test is running." : _notNow?.Invoke() ?? PassModel.WhyNotNow(Steps, _server(), _choices);
         _button.IsEnabled = why is null;
-        ToolTip.SetTip(_button, why ?? $"Asks the model {_cases.Count} questions of this action, with the model and level shown on this row. Nothing is saved.");
+        ToolTip.SetTip(_button, why ?? $"Asks the model {cases.Count} questions of this action, with the model and level shown on this row. Nothing is saved.");
     }
 
     private async Task RunAsync()
     {
+        var cases = Cases;
+        if (cases.Count == 0) return;
         var server = _server();
         if ((_notNow?.Invoke() ?? PassModel.WhyNotNow(Steps, server, _choices)) is not null) return;
 
@@ -92,24 +106,25 @@ public sealed class SmartActionTest
         _output.Children.Clear();
 
         var choice = _choices(_kind.Id).Choice!;
-        var waiting = new SpinningGear($"Question 1 of {_cases.Count}...");
+        var waiting = new SpinningGear($"Question 1 of {cases.Count}...");
         _output.Children.Add(waiting);
         int done = 0;
         IReadOnlyList<SmartActionResult>? results = null;
-        var model = new PassModel(_probe, server, _choices, SmartActionCases.Context, _stop.Token)
+        var stop = _stop.Token;
+        PassModel DoorFor(PassContext context) => new(_probe, server, _choices, context, stop)
         {
             // the loading of a model and the characters coming are said as a pass says them
-            Heard = text => Dispatcher.UIThread.Post(() => waiting.Message = $"Question {Math.Min(done + 1, _cases.Count)} of {_cases.Count}: {text}"),
+            Heard = text => Dispatcher.UIThread.Post(() => waiting.Message = $"Question {Math.Min(done + 1, cases.Count)} of {cases.Count}: {text}"),
         };
 
         // try/finally, not a defensive catch: the buttons come back whatever happens, and a stop is a path the person asked for
         try
         {
-            results = await SmartActionRunner.RunAsync(model, _probe, _cases, _stop.Token,
+            results = await SmartActionRunner.RunAsync(DoorFor, _probe, cases, _stop.Token,
                 progress: _ => Dispatcher.UIThread.Post(() =>
                 {
                     done++;
-                    waiting.Message = done < _cases.Count ? $"Question {done + 1} of {_cases.Count}..." : "Finishing...";
+                    waiting.Message = done < cases.Count ? $"Question {done + 1} of {cases.Count}..." : "Finishing...";
                 }));
         }
         catch (OperationCanceledException) when (_stop?.IsCancellationRequested == true)
@@ -131,26 +146,22 @@ public sealed class SmartActionTest
     }
 
     /// <summary>
-    /// The tests of every action that has cases, sharing one « busy » (one test at a time) — kept by the SCREEN, never by a block: the Smart tab of a game draws
-    /// its block again at every change, and a test that runs must survive that (its view is placed on the new block's row, <see cref="SmartChoicesBlock.ShowTests"/>).
+    /// The tests of every action the chain asks, sharing one « busy » (one test at a time) and the languages chosen — kept by the SCREEN, never by a block: the Smart
+    /// tab of a game draws its block again at every change, and a test that runs, and the languages chosen, must survive that (<see cref="SmartChoicesBlock.ShowTests"/>).
     /// </summary>
     /// <param name="choices">What each action is asked of NOW, as the screen shows it (read at the click).</param>
     /// <param name="notNow">Why no test may start now that the screen knows of (a pass or a game running would share the server), or null.</param>
-    public static IReadOnlyDictionary<string, SmartActionTest> ForEachKind(Func<SmartServer> server, Func<string, SmartChoice> choices, AiServerProbe probe, Func<string?>? notNow = null)
+    /// <param name="target">The language a translation is prepared in, the catalogue's name: the target first proposed.</param>
+    public static SmartActionTests ForEachKind(Func<SmartServer> server, Func<string, SmartChoice> choices, AiServerProbe probe, string target, Func<string?>? notNow = null)
     {
-        var tests = new Dictionary<string, SmartActionTest>(StringComparer.Ordinal);
+        var tests = new SmartActionTests(target);
         SmartActionTest? running = null;
-        var cases = SmartActionCases.Build();
-        foreach (var kind in SmartKinds.All)
-        {
-            var own = cases.Where(c => c.Action == kind.Id).ToList();
-            if (own.Count == 0) continue;
-            tests[kind.Id] = new SmartActionTest(kind, own, server, choices, probe, () => running, t =>
+        foreach (var kind in SmartKinds.All.Where(k => PassSteps.All.Any(s => s.Kind == k.Id && s.IsAskable)))
+            tests.Add(kind.Id, new SmartActionTest(kind, tests, server, choices, probe, () => running, t =>
             {
                 running = t;
-                foreach (var test in tests.Values) test.Refresh();
-            }, notNow);
-        }
+                tests.RefreshAll();
+            }, notNow));
         return tests;
     }
 
@@ -190,5 +201,41 @@ public sealed class SmartActionTest
         if (action.Verdict == ActionVerdict.ServerRefused)
             body.Children.Add(Note("This says nothing of the model: the server did not take the request. A pass would leave these questions unanswered.", Tone.Warning));
         return Card(body);
+    }
+}
+
+/// <summary>
+/// The tests of one screen (<see cref="SmartActionTest.ForEachKind"/>) and the two languages they are asked in: chosen on the block (<see cref="SmartChoicesBlock.ShowTests"/>),
+/// proposed from the language a translation is prepared in, never written anywhere.
+/// </summary>
+public sealed class SmartActionTests
+{
+    private readonly Dictionary<string, SmartActionTest> _byKind = new(StringComparer.Ordinal);
+
+    public SmartActionTests(string target)
+    {
+        Target = target;
+        // a game in the target's own language is never translated: the first source written that is not the target
+        Source = SmartActionPhrases.Sources.First(s => !string.Equals(s.Language, target, StringComparison.OrdinalIgnoreCase)).Language;
+    }
+
+    public IReadOnlyDictionary<string, SmartActionTest> ByKind => _byKind;
+
+    /// <summary>The language the invented game is written in, the catalogue's name (one with a phrasebook).</summary>
+    public string Source { get; set; }
+
+    /// <summary>The language it is translated into, the catalogue's name.</summary>
+    public string Target { get; set; }
+
+    internal void Add(string kind, SmartActionTest test) => _byKind[kind] = test;
+
+    public void RefreshAll()
+    {
+        foreach (var test in _byKind.Values) test.Refresh();
+    }
+
+    public void StopAll()
+    {
+        foreach (var test in _byKind.Values) test.Stop();
     }
 }

@@ -59,11 +59,13 @@ public static class SmartActionRunner
     public static ModelTestSuite.RunCost Cost(IReadOnlyList<SmartActionCase> cases) =>
         new(cases.Count, cases.Count, cases.Count, cases.Sum(c => c.Instruction.Length + c.Question.Length + c.Schema.Length));
 
-    /// <param name="model">The pass's door, over the server and the choices to test (<see cref="PassModel"/>, with no wait: a server that is not there is said, never waited for).</param>
-    /// <param name="probe">The probe <paramref name="model"/> asks through: its last failure tells a request the server refused from an answer of the model's.</param>
+    /// <param name="doorFor">The pass's door for a case's invented game (<see cref="SmartActionCase.Context"/>: the cases that read the game's language and those that write
+    /// the target are asked of two), over the server and the choices to test (<see cref="PassModel"/>, with no wait: a server that is not there is said, never waited for).</param>
+    /// <param name="probe">The probe the doors ask through: its last failure tells a request the server refused from an answer of the model's.</param>
     /// <param name="progress">Told each case's result as it comes.</param>
-    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(PassModel model, AiServerProbe probe, IReadOnlyList<SmartActionCase> cases, CancellationToken ct = default, Action<SmartCaseResult>? progress = null)
+    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(Func<PassContext, PassModel> doorFor, AiServerProbe probe, IReadOnlyList<SmartActionCase> cases, CancellationToken ct = default, Action<SmartCaseResult>? progress = null)
     {
+        var doors = new Dictionary<PassContext, PassModel>();
         var done = new Dictionary<string, List<SmartCaseResult>>(StringComparer.Ordinal);
         foreach (var action in cases.Select(c => c.Action).Distinct()) done[action] = new List<SmartCaseResult>();
         bool refused = false;
@@ -72,6 +74,7 @@ public static class SmartActionRunner
             if (refused) break;
             ct.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
+            if (!doors.TryGetValue(c.Context, out var model)) doors[c.Context] = model = doorFor(c.Context);
             var result = await Task.Run(() => Ask(model, probe, c), ct).ConfigureAwait(false) with { Elapsed = clock.Elapsed };
             done[c.Action].Add(result);
             progress?.Invoke(result);

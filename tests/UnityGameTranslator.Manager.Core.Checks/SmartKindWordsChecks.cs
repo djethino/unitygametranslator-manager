@@ -25,7 +25,7 @@ internal static class SmartKindWordsChecks
             "two kinds that ask the same thing carry the same word", "");
         Program.Check(asked.All(k => !k.Asks.Contains("best", StringComparison.Ordinal) && !k.Asks.Contains("large", StringComparison.Ordinal) && !k.Asks.Contains("small", StringComparison.Ordinal)),
             "a sentence describes the task and never a size of model", "");
-        var counted = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build();
+        var counted = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build("English", "French");
         Program.Check(asked.All(k => counted.Count(c => c.Action == k.Id) >= 2) && counted.All(c => SmartKinds.Of(c.Action) is not null),
             "every kind the chain asks can be tested on its own row, on two cases at least", string.Join(", ", asked.Select(k => $"{k.Id} {counted.Count(c => c.Action == k.Id)}")));
     }

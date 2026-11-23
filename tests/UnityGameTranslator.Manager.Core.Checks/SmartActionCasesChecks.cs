@@ -10,7 +10,7 @@ internal static class SmartActionCasesChecks
     {
         Program.Section("Smart action cases: what a model is asked beyond a translation");
 
-        var cases = SmartActionCases.Build();
+        var cases = SmartActionCases.Build("English", "French");
         Program.Check(cases.Select(c => c.Action).Distinct().OrderBy(a => a, StringComparer.Ordinal).SequenceEqual(new[] { "glossary", "holes", "hypotheses", "routing", "selection", "shaping", "translation" }),
             "the actions covered are counted from the cases", string.Join(", ", cases.Select(c => c.Action).Distinct()));
         foreach (var c in cases)
@@ -26,5 +26,29 @@ internal static class SmartActionCasesChecks
             "every step of the pass that can be asked has a case, so each can be tried alone", string.Join(", ", steps));
         Program.Check(cases.GroupBy(c => c.Step).All(g => g.Count() >= 2), "a step is tried on at least two cases", string.Join(", ", cases.GroupBy(c => c.Step).Select(g => g.Key + " " + g.Count())));
         Program.Check(cases.GroupBy(c => c.Action).All(g => g.Count() >= 2), "an action is tried on at least two cases, so one lucky answer does not say a model holds it", string.Join(", ", cases.GroupBy(c => c.Action).Select(g => g.Key + " " + g.Count())));
+
+        // 🔴 EVERY LANGUAGE WRITTEN is held the same way (2026-11-23): each source with each target, and a target nobody wrote facts for
+        var pairs = SmartActionPhrases.Sources.SelectMany(s => SmartActionPhrases.Targets.Select(f => f.Language).Append("Swedish").Select(target => (s.Language, target))).ToList();
+        var faults = new List<string>();
+        foreach (var (source, target) in pairs)
+        {
+            var all = SmartActionCases.Build(source, target);
+            foreach (var c in all)
+                if (c.Judge(c.RightReply) is { } refused || c.Judge(c.WrongReply) is null || c.Judge("I think it is yes.") is null)
+                    faults.Add($"{source}>{target} {c.Step}/{c.Name}: right {c.Judge(c.RightReply) ?? "accepted"}, wrong {(c.Judge(c.WrongReply) is null ? "accepted" : "refused")}");
+            bool written = SmartActionPhrases.TargetOf(target) is not null;
+            if (all.Any(c => c.Step is "glossary" or "wholes" or "lexicon") != written) faults.Add($"{source}>{target}: the cases that write in the target are asked {(written ? "not at all" : "with no facts written")}");
+            if (all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").Any(c => c.Context.SourceLanguage != "English")) faults.Add($"{source}>{target}: a case that writes in the target is not asked from English");
+            if (all.Where(c => c.Step is not ("glossary" or "wholes" or "lexicon")).Any(c => c.Context.SourceLanguage != source)) faults.Add($"{source}>{target}: a case that reads the game is not asked in its language");
+        }
+        Program.Check(faults.Count == 0, $"every case of every source and target written ({pairs.Count} pairs) accepts its right reply and refuses a wrong one; the cases that write are asked from English, only where facts are written", string.Join(" | ", faults.Take(6)));
+        Program.Check(SmartActionPhrases.Sources.All(s => new[] { "en", "fr", "es", "ru", "zh", "ja", "ko", "ar" }.Contains(s.Code)),
+            "the sources written are among the eight decided (en fr es ru zh ja ko ar)", string.Join(", ", SmartActionPhrases.Sources.Select(s => s.Code)));
+        foreach (var s in SmartActionPhrases.Sources)
+            Program.Check(s.Sentences.Length == 8 && s.Names.Length == 8 && s.Short.Length == 3 && s.Holes.Length == 3 && s.Holes.All(h => h.Contains("[value1]")) && s.Holes.Any(h => h.Contains("[value2]"))
+                          && s.Actions.Length == 3 && s.Items.Length == 4 && s.Menu.Length == 4 && s.Terms.Length == 4 && s.Broken.Length == 4 && s.Broken.Count(b => b.Contains('\n')) == 3
+                          && s.Letter.Count(c => c == '\n') >= 2 && s.SentenceCut.Count(c => c == '\n') == 2 && s.SlotLine.Contains("{0}") && s.TagLine.Contains("<b>") && s.TagLine.Contains("</b>") && s.BreakLine.Contains('\n')
+                          && s.Holes.Any(h => h.Contains(s.HolesWord)) && s.Actions.Any(a => a.Contains(s.ActionsWord)),
+                $"the phrasebook of {s.Language} holds every text the cases need, in its shape", s.Code);
     }
 }

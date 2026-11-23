@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using UnityGameTranslator.Manager.Core.Api;
 using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Model;
 using static UnityGameTranslator.Manager.Gui.Ui;
@@ -163,12 +164,15 @@ public sealed class SmartChoicesBlock : StackPanel
     /// online service above them. The tests are the screen's (<see cref="SmartActionTest.ForEachKind"/>): a view still held by an earlier drawing of the block
     /// is taken from it first, so a test that runs survives the block being drawn again.
     /// </summary>
-    public void ShowTests(IReadOnlyDictionary<string, SmartActionTest> tests)
+    public void ShowTests(SmartActionTests tests)
     {
         _costWarning ??= Callout("Online AI services bill every request. A test sends dozens, a Smart pass thousands: the cost can be very high. "
                                  + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning);
         if (!Children.Contains(_costWarning)) Children.Insert(0, _costWarning);
-        foreach (var (kind, test) in tests)
+        if (_testLanguages is not null) Children.Remove(_testLanguages);
+        _testLanguages = LanguagesRow(tests);
+        Children.Insert(Children.IndexOf(_perAction), _testLanguages);
+        foreach (var (kind, test) in tests.ByKind)
         {
             if (!_testSlots.TryGetValue(kind, out var slot)) continue;
             if (test.View.Parent is Panel held) held.Children.Remove(test.View);
@@ -176,6 +180,34 @@ public sealed class SmartChoicesBlock : StackPanel
             slot.Children.Add(test.View);
             test.Refresh();
         }
+    }
+
+    private Control? _testLanguages;
+
+    /// <summary>
+    /// The two languages the tests are asked in, held by the tests (they survive the block being drawn again): Into proposed from the language a translation is
+    /// prepared in, From among the languages a game's texts are written for. Choosing them aims the tests; nothing is written.
+    /// </summary>
+    private static Control LanguagesRow(SmartActionTests tests)
+    {
+        var into = new SearchPicker { Width = 190 };
+        var from = new SearchPicker { Width = 190 };
+        var all = UnityGameTranslator.Common.Languages.All().ToList();
+        LanguageMark.Fill(into, all);
+        LanguageMark.Fill(from, SmartActionPhrases.Sources.Select(s => (s.Code, UnityGameTranslator.Common.Languages.NameOf(s.Code) ?? s.Language)));
+        ModSettingControls.Select(into, all.FirstOrDefault(l => string.Equals(l.Name, tests.Target, StringComparison.OrdinalIgnoreCase)).Code);
+        ModSettingControls.Select(from, SmartActionPhrases.SourceOf(tests.Source)?.Code);
+        into.SelectionChanged += (_, _) => { if (Tag(into) is { } code) { tests.Target = UnityGameTranslator.Common.Languages.NameOf(code) ?? code; tests.RefreshAll(); } };
+        from.SelectionChanged += (_, _) => { if (Tag(from) is { } code && SmartActionPhrases.SourceOf(code) is { } source) { tests.Source = source.Language; tests.RefreshAll(); } };
+        return new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                Row("Tests", Labelled("Into", into), Labelled("From", from)),
+                Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English."),
+            },
+        };
     }
 
     /// <summary>What is on screen, as the settings hold it.</summary>

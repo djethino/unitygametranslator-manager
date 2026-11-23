@@ -31,11 +31,11 @@ public sealed class SmartDefaultsWindow : Window
     private readonly AiServerProbe _probe = new();
 
     /// <summary>Each action's test, on its row of the block; kept by the window (<see cref="SmartActionTest.ForEachKind"/>).</summary>
-    private IReadOnlyDictionary<string, SmartActionTest> _tests = new Dictionary<string, SmartActionTest>();
+    private SmartActionTests? _tests;
 
     private void RefreshTests()
     {
-        foreach (var test in _tests.Values) test.Refresh();
+        _tests?.RefreshAll();
     }
 
     private TextBlock _serverLine = null!;
@@ -89,9 +89,10 @@ public sealed class SmartDefaultsWindow : Window
         layout.Children.Add(_choices);
 
         // each action's test on its row: what is on screen, applied or not (user, 2026-11-23: Model test is gone, each screen tests what it decides)
-        _tests = SmartActionTest.ForEachKind(Server, kind => _choices.Resolve(kind), _probe);
+        _tests = SmartActionTest.ForEachKind(Server, kind => _choices.Resolve(kind), _probe,
+            UnityGameTranslator.Common.Languages.NameOf(_store.ResolveTargetLanguage()) ?? _store.ResolveTargetLanguage());
         _choices.ShowTests(_tests);
-        Closing += (_, _) => { foreach (var test in _tests.Values) test.Stop(); };
+        Closing += (_, _) => _tests.StopAll();
 
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         cancel.Click += (_, _) => Close();

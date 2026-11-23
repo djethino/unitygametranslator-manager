@@ -32,7 +32,7 @@ internal static class StructuredAskChecks
 
         var stub = new Stub();
         var probe = new AiServerProbe(new HttpClient(stub, false), () => new HttpClient(stub, false));
-        string schema = SmartActionCases.Build()[0].Schema;
+        string schema = SmartActionCases.Build("English", "French")[0].Schema;
 
         var ok = probe.AskStructuredAsync("http://127.0.0.1:1", "m", "the instruction", "the question", schema, "low").GetAwaiter().GetResult();
         using var sent = JsonDocument.Parse(stub.Bodies[0]);

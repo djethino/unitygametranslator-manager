@@ -13,48 +13,36 @@ using static UnityGameTranslator.Manager.Gui.Ui;
 namespace UnityGameTranslator.Manager.Gui;
 
 /// <summary>
-/// Putting any model on any server through what UGT Mod asks of it — a window of its own.
+/// The test of a model for translating in a game — what UGT Mod asks of it while somebody plays.
+/// Moved out of the "Model test" window into the settings (user's decision, 2026-11-23): the test
+/// is where the decision is taken.
 ///
-/// 🔴 **It sets nothing, so it does not live among the settings** (user's decision, 2026-11-13). It
-/// used to be a card at the bottom of "Mod defaults", fed by that screen's own server and model
-/// fields: to try a model somebody had to put it in the settings first, and a model they decided
-/// against was left there. The question this window answers comes BEFORE the decision to set
-/// anything — *what would this model do for me* — so it has its own server, key and model, and
-/// closing it writes nothing anywhere.
-///
-/// ⚠ The server it opens on is PROPOSED, never imposed, and the screen says where it came from:
-/// the address saved in Mod defaults, or one found on this machine. A key proposed with an address
-/// stays with that address — it is taken away the moment the address changes, since a key for a
-/// paid provider must never be sent to whatever else somebody types next.
+/// 🔴 **It tests what is ON SCREEN, and writes nothing.** The address, the key and the model are
+/// given as functions and read at the moment of the click, so a draft that has not been applied
+/// (Apply (N) not pressed) is what gets tried. The block never touches the settings store: the pair
+/// of languages that aims the test is its own and is not written anywhere.
 ///
 /// ⚠ The way the run is measured is the same code as before the move (AiServerProbe.MeasureAsync /
-/// RunSuiteAsync): this window changes where the bench is shown, not what it measures.
+/// RunSuiteAsync): what changed is where the bench is shown, not what it measures.
 /// </summary>
-public sealed partial class ModelTestWindow : Window
+public sealed class TranslationTestBlock : StackPanel
 {
-    private readonly IPlatform _platform;
     private readonly SettingsStore _store;
-    private readonly AiServerMemory _aiServers;
-    private readonly AiServerProbe _probe = new();
+    private readonly IPlatform _platform;
+    private readonly AiServerProbe _probe;
+    private readonly Func<string?> _url;
+    private readonly Func<string?> _key;
+    private readonly Func<string?> _modelName;
     private ModelNotesDocument? _modelNotes;
 
-    private TextBox _url = null!;
-    private TextBox _apiKey = null!;
-    private SearchPicker _model = null!;
     private SearchPicker _into = null!;
     private SearchPicker _from = null!;
-
-    /// <summary>Where the proposed server came from, or empty once somebody has typed their own.</summary>
-    private TextBlock _origin = null!;
-    private TextBlock _status = null!;
-    private TextBlock _locality = null!;
 
     /// <summary>What the run will cost, said before the button rather than after it.</summary>
     private TextBlock _testCost = null!;
     private TextBlock _modelNote = null!;
     private TextBlock _metrics = null!;
     private StackPanel _testOutput = null!;
-    private SpinningGear _gear = null!;
     private Button _testButton = null!;
 
     /// <summary>
@@ -66,153 +54,45 @@ public sealed partial class ModelTestWindow : Window
     /// </summary>
     private CancellationTokenSource? _suiteStop;
 
-    /// <summary>The address and key Mod defaults proposed, so the key can be kept with its address.</summary>
-    private string? _proposedUrl;
-    private string? _proposedKey;
-
-    /// <summary>True while the window writes into its own fields, as opposed to somebody typing.</summary>
-    private bool _filling;
-
-    public ModelTestWindow(IPlatform platform, SettingsStore store, AiServerMemory aiServers)
+    public TranslationTestBlock(
+        SettingsStore store, IPlatform platform, AiServerProbe probe,
+        Func<string?> url, Func<string?> key, Func<string?> model)
     {
-        _platform = platform;
         _store = store;
-        _aiServers = aiServers;
+        _platform = platform;
+        _probe = probe;
+        _url = url;
+        _key = key;
+        _modelName = model;
 
-        Title = "Model test";
-        Width = 840;
-        Height = 760;
-        MinWidth = 780;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = this.FindResource("SurfaceBase") as IBrush;
+        Spacing = 10;
+        Build();
 
-        Content = Build();
-
-        Opened += async (_, _) => await StartAsync();
-
-        // A run left going behind a closed window would keep asking a server nobody is watching.
-        Closing += (_, _) => { _suiteStop?.Cancel(); _smartStop?.Cancel(); };
+        AttachedToVisualTree += async (_, _) => await LoadNotesAsync();
     }
 
-    private Control Build()
-    {
-        var layout = new StackPanel { Spacing = 16, Margin = new Thickness(24) };
-
-        layout.Children.Add(Intro(
-            "Try AI models on what UGT Mod and UGT Manager ask of them. "
-            + "Nothing here changes Mod defaults, Smart defaults or any game."));
-
-        // 🔴 said first and always (user, 2026-11-23): a test sends dozens of requests, a pass thousands, and an online service bills each one
-        layout.Children.Add(Callout(
-            "Online AI services bill every request. A test sends dozens, a Smart pass thousands: the cost can be very high. "
-            + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning));
-
-        // the two kinds of model, each in its section (user, 2026-11-23): the one UGT Mod asks while the game runs, the ones UGT Manager asks before
-        layout.Children.Add(SectionTitle("Runtime model"));
-        layout.Children.Add(Intro(
-            "What UGT Mod asks while you play: one line at a time, as the text appears. "
-            + "The game runs at the same time and shares the computer with the model. It must answer fast and keep markers like {0} or <b> as they are."));
-        layout.Children.Add(ServerCard());
-        layout.Children.Add(TestCard());
-        layout.Children.Add(SmartSection());
-
-        var close = new Button { Content = "Close", IsCancel = true, IsDefault = true, Classes = { "primary" } };
-        close.Click += (_, _) => Close();
-
-        // Fixed at the bottom, out of the scroll, like the bar of Mod defaults.
-        var bar = new Border
-        {
-            Background = Brush("SurfaceBar"),
-            BorderBrush = Brush("BorderSubtle"),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(24, 12),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Children = { close },
-            },
-        };
-
-        var root = new DockPanel();
-        DockPanel.SetDock(bar, Dock.Bottom);
-        root.Children.Add(bar);
-        root.Children.Add(new ScrollViewer { Content = layout });
-
-        UpdateTestButton();
-        return root;
-    }
-
-    // ---------------------------------------------------------------- server
+    /// <summary>Stops a run left going: it would keep asking a server nobody is watching.</summary>
+    public void Cancel() => _suiteStop?.Cancel();
 
     /// <summary>
-    /// The server, its key and the model — the same three rows, in the same order and words, as the
-    /// "AI translation" card of Mod defaults. Read there before written here (rule: read the
-    /// neighbour): a person who has set one up must find the other identical.
+    /// Called by the screen when the address or the model on it changes: the cost, the note on the
+    /// model and the reason the button is grey follow what is typed.
     /// </summary>
-    private Control ServerCard()
+    public void Refresh()
     {
-        _url = new TextBox { Width = 300, Watermark = Endpoints.OllamaDefault };
-
-        _apiKey = new TextBox
-        {
-            Width = 300,
-            Watermark = "Not needed for a local server",
-            PasswordChar = '*',
-        };
-
-        _model = new SearchPicker { Width = 300, TextOf = model => model as string ?? "" };
-
-        _origin = Note("");
-        _status = new TextBlock
-        {
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = Brush("TextMuted"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
-        // ⚠ The gear this project already uses for waiting, left and tight against the line it
-        // belongs to — the same shape as the AI card of Mod defaults.
-        _gear = new SpinningGear(string.Empty, size: 18)
-        {
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0),
-            IsVisible = false,
-        };
-
-        var find = new Button { Content = "Find local AI", FontSize = 12 };
-        Busy.OnClick(find, () => FindLocalAsync(asked: true));
-
-        // Beside the list, because that is what it acts on. One button, not a second "Test
-        // connection" that sent the same request: it also tells a wrong address from a rejected key.
-        var refresh = new Button { Content = "Refresh", FontSize = 12 };
-        Busy.OnClick(refresh, () => ReadModelsAsync(preferred: Tag(_model), asked: true));
-
-        _locality = Note("", Tone.Warning);
-        _locality.IsVisible = false;
-
-        var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(_origin);
-        panel.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { _gear, _status },
-        });
-        panel.Children.Add(Row("Server", _url, find));
-        panel.Children.Add(Row("API key", _apiKey));
-        panel.Children.Add(_locality);
-        panel.Children.Add(Row("Model", _model, refresh));
-        panel.Children.Add(Note("The address and key are used for this test only. They are not saved."));
-
-        _url.TextChanged += (_, _) => OnAddressChanged();
-        _model.SelectionChanged += (_, _) => { ShowModelNote(); UpdateTestButton(); };
-
-        return Card("AI server", null, panel);
+        ShowTestCost();
+        ShowModelNote();
+        UpdateTestButton();
     }
 
-    private Control TestCard()
+    private async Task LoadNotesAsync()
+    {
+        _modelNotes ??= await new ModelNotesProvider(_platform)
+            .GetAsync(offline: !_store.Current.OnlineMode);
+        ShowModelNote();
+    }
+
+    private void Build()
     {
         _testButton = new Button
         {
@@ -253,7 +133,7 @@ public sealed partial class ModelTestWindow : Window
         // entries is past what anybody scans, and a dropdown that could not be scrolled with the
         // wheel left no way through at all. See SearchPicker.
         //
-        // Both default when the window opens and are never written anywhere — exactly like the
+        // Both default when the block is built and are never written anywhere — exactly like the
         // language pickers on the translations screen. Into starts on the language being set up,
         // From on the language most games are written in, or the next one when that IS the target:
         // asking a model for English from English is a job the mod never gives it.
@@ -265,137 +145,50 @@ public sealed partial class ModelTestWindow : Window
         _into.SelectionChanged += (_, _) => { RefreshTestSources(); ShowTestCost(); };
         _from.SelectionChanged += (_, _) => { _testOutput.Children.Clear(); ShowTestCost(); };
 
-        var panel = new StackPanel { Spacing = 10 };
+        // The title and what the test is for; that the checks can be wrong belongs here, before
+        // anyone reads a verdict — they are heuristics over free text (see RunSuiteAsync).
+        Children.Add(new TextBlock
+        {
+            Text = "Translation test",
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(0, 6, 0, 0),
+            Foreground = Brush("TextPrimary"),
+        });
+        Children.Add(Intro(
+            "Sends the model the same requests UGT Mod makes in a game, from easy to hard, and shows each "
+            + "answer. The checks can be wrong: read the answers too."));
 
         // Each picker carries its own word. They were laid out bare under a single "Test" label
         // with a caption naming them in order, which asked the reader to work out which was which
         // — and the two are not interchangeable.
-        panel.Children.Add(Row("Languages",
+        Children.Add(Row("Languages",
             Labelled("Into", _into),
             Labelled("From", _from),
             _testButton));
 
         // Why the Into language is missing from From: the mod never asks a model for English from
         // English, so neither does its test.
-        panel.Children.Add(Note("From never offers the Into language."));
+        Children.Add(Note("From never offers the Into language."));
 
         // ⚠ Same shape as the line above on purpose — a second caption under the same row, not a
         // control of its own. It says what the run costs BEFORE it is started: free on a local
         // server, billed per request and per token on a paid one, and this run is not small.
         _testCost = Note("");
-        panel.Children.Add(_testCost);
+        Children.Add(_testCost);
 
-        // Defaulted once, when the window is built, and never written anywhere: this pair aims the
+        // Defaulted once, when the block is built, and never written anywhere: this pair aims the
         // test, it does not change a setting.
         Select(_into, _store.ResolveTargetLanguage());
         ShowTestCost();
         RefreshTestSources();
 
-        panel.Children.Add(_modelNote);
-        panel.Children.Add(_metrics);
-        panel.Children.Add(_testOutput);
-
-        // The intro says what the card is for; that the checks can be wrong belongs there, before
-        // anyone reads a verdict — they are heuristics over free text (see RunSuiteAsync).
-        return Card("Translation test",
-            "Sends the model the same requests UGT Mod makes in a game, from easy to hard, and shows each "
-            + "answer. The checks can be wrong: read the answers too.",
-            panel);
-    }
-
-    /// <summary>
-    /// Opens on a server somebody can test at once, and says where it came from.
-    ///
-    /// 1. The address saved in Mod defaults, with its key and model — one request to that address
-    ///    to list what it holds, since the model may be gone.
-    /// 2. Otherwise a local server: the one already found this session, or a search.
-    /// 3. Otherwise nothing, and the line says what to do.
-    ///
-    /// ⚠ Nothing is written back in any case. Mod defaults is read, never changed.
-    /// </summary>
-    private async Task StartAsync()
-    {
-        var saved = _store.Current;
-
-        if (!string.IsNullOrWhiteSpace(saved.AiUrl))
-        {
-            _proposedUrl = saved.AiUrl;
-            _proposedKey = string.IsNullOrWhiteSpace(saved.AiApiKey) ? null : saved.AiApiKey;
-
-            Fill(saved.AiUrl, saved.AiApiKey);
-            Ui.Say(_origin, "Server, key and model are taken from Mod defaults. Changing them here changes nothing there.");
-
-            await ReadModelsAsync(preferred: saved.AiModel, asked: false);
-        }
-        else
-        {
-            await FindLocalAsync(asked: false);
-        }
-
-        _modelNotes ??= await new ModelNotesProvider(_platform)
-            .GetAsync(offline: !saved.OnlineMode);
-        ShowModelNote();
-
-        await StartSmartAsync();
-    }
-
-    /// <summary>Writes the window's own fields; never reads as somebody typing.</summary>
-    private void Fill(string url, string? key)
-    {
-        _filling = true;
-        try
-        {
-            _url.Text = url;
-            _apiKey.Text = key ?? "";
-        }
-        finally
-        {
-            _filling = false;
-        }
-    }
-
-    /// <summary>
-    /// The address was typed over, so what was listed for the old one no longer applies, the
-    /// origin line stops being true, and a key proposed for the old address does not follow.
-    /// </summary>
-    private void OnAddressChanged()
-    {
-        ShowLocality();
-        ShowTestCost();
-
-        if (_filling)
-        {
-            UpdateTestButton();
-            return;
-        }
-
-        var url = _url.Text?.Trim() ?? "";
-        var keyStays = _proposedKey is not null
-                       && _apiKey.Text == _proposedKey
-                       && SameServer(url, _proposedUrl);
-
-        if (_proposedKey is not null && _apiKey.Text == _proposedKey && !keyStays)
-        {
-            _apiKey.Text = "";
-            Ui.Say(_origin, "The key from Mod defaults is only used with its own server, so it was removed.", Tone.Warning);
-        }
-        else if (!keyStays)
-        {
-            Ui.Say(_origin, "");
-        }
-
-        if (_model.Items.Count > 0)
-        {
-            _model.Items.Clear();
-            Ui.Say(_status, "Press Refresh to read the models of this address.");
-        }
+        Children.Add(_modelNote);
+        Children.Add(_metrics);
+        Children.Add(_testOutput);
 
         UpdateTestButton();
     }
-
-    private static bool SameServer(string typed, string? proposed) =>
-        proposed is not null
-        && string.Equals(typed.TrimEnd('/'), proposed.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Greyed until a run can start, and the tooltip says what is missing: a control that cannot
@@ -406,156 +199,12 @@ public sealed partial class ModelTestWindow : Window
         // While a run is going the same button is "Stop tests", and it must stay pressable.
         if (_suiteStop is not null) return;
 
-        // one test at a time in the window: while a Smart test runs, this one waits for it and says so
-        var why = _smartStop is not null ? "A Smart test is running."
-                  : string.IsNullOrWhiteSpace(_url.Text) ? "Enter a server address first."
-                  : _model.SelectedItem is null ? "Choose a model first."
+        var why = string.IsNullOrWhiteSpace(_url()) ? "Enter a server address first."
+                  : string.IsNullOrWhiteSpace(_modelName()) ? "Choose a model first."
                   : null;
 
         _testButton.IsEnabled = why is null;
         ToolTip.SetTip(_testButton, why);
-    }
-
-    /// <summary>
-    /// Looks for a local server and proposes the first one found.
-    ///
-    /// Remembered for the session (AiServerMemory, shared with Mod defaults): sweeping six ports
-    /// again on every visit answers a question that has not changed. Pressing the button is the
-    /// explicit ask, and sweeps again.
-    /// </summary>
-    private async Task FindLocalAsync(bool asked)
-    {
-        Ui.Say(_status, "Looking for a local AI server...");
-        _model.Items.Clear();
-        UpdateTestButton();
-
-        // ⚠ Turning for the whole search, and stopped in a finally: an indicator left spinning
-        // after a failure says the program is still working when it has given up.
-        _gear.IsVisible = true;
-
-        IReadOnlyList<AiServer> servers;
-        try
-        {
-            if (!asked && _aiServers.Remembered is { } known)
-            {
-                servers = known;
-            }
-            else
-            {
-                if (asked) _aiServers.Forget();
-                servers = await _probe.DiscoverAsync();
-                _aiServers.Remember(servers);
-            }
-        }
-        finally
-        {
-            _gear.IsVisible = false;
-        }
-
-        _proposedUrl = null;
-        _proposedKey = null;
-
-        if (servers.Count == 0)
-        {
-            Ui.Say(_origin, "");
-            Ui.Say(_status, "No local AI server found. Enter the address of a server, then press Refresh.",
-                   Tone.Warning);
-            return;
-        }
-
-        var server = servers[0];
-
-        // A local server needs no key, and the key of another address does not follow to this one.
-        Fill(server.Url, null);
-        Ui.Say(_origin, $"{server.Product} found on this computer.");
-        ShowModels(server.Models, preferred: null);
-    }
-
-    /// <summary>
-    /// Reads what the address in the field holds.
-    ///
-    /// Also what tells a wrong address from a rejected key — the two look the same from here, so the
-    /// message says both.
-    /// </summary>
-    /// <param name="asked">
-    /// True when somebody pressed Refresh: a server that does not answer is then an error. At
-    /// opening it is an ordinary situation — a laptop away from its server — and only amber.
-    /// </param>
-    private async Task ReadModelsAsync(string? preferred, bool asked)
-    {
-        var url = _url.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            Ui.Say(_status, "Enter an address first.", Tone.Error);
-            return;
-        }
-
-        _model.Items.Clear();
-        UpdateTestButton();
-
-        // The asking and the way a refusal is said are shared with Smart defaults (ModelListing).
-        var models = await new ModelListing(_probe, _status, _gear).ReadAsync(url, _apiKey.Text?.Trim(), asked);
-        if (models is null) return;
-
-        ShowModels(models, preferred);
-    }
-
-    /// <summary>
-    /// Lists the models, and picks one only when the choice is already made: the one Mod defaults
-    /// holds, or the only one there is. Never the first of several — that would be choosing what
-    /// to test for somebody.
-    /// </summary>
-    private void ShowModels(IReadOnlyList<string> models, string? preferred)
-    {
-        _model.Items.Clear();
-        foreach (var name in models) _model.Items.Add(name);
-
-        var amount = Composition.Amount(models.Count, "model", "models");
-
-        if (models.Count == 0)
-        {
-            Ui.Say(_status, "This server holds no model yet.", Tone.Warning);
-        }
-        else if (!string.IsNullOrWhiteSpace(preferred)
-                 && models.Any(name => string.Equals(name, preferred, StringComparison.Ordinal)))
-        {
-            Select(_model, preferred);
-            Ui.Say(_status, $"{amount} on this server. {preferred} is selected.", Tone.Success);
-        }
-        else if (!string.IsNullOrWhiteSpace(preferred))
-        {
-            // Said, and the saved name is NOT quietly replaced by another: the choice stays theirs.
-            Ui.Say(_status, $"{amount} on this server, but {preferred} is not one of them. Choose a model.",
-                   Tone.Warning);
-        }
-        else if (models.Count == 1)
-        {
-            Select(_model, models[0]);
-            Ui.Say(_status, $"{amount} on this server.", Tone.Success);
-        }
-        else
-        {
-            Ui.Say(_status, $"{amount} on this server. Choose one.", Tone.Success);
-        }
-
-        ShowModelNote();
-        UpdateTestButton();
-    }
-
-    /// <summary>
-    /// Puts the caution in step with the address, or takes it away when there is nothing to say.
-    ///
-    /// ⚠ An empty field says nothing either: somebody who has not typed an address yet has not
-    /// made a decision to be cautioned about.
-    /// </summary>
-    private void ShowLocality()
-    {
-        var typed = _url.Text?.Trim();
-
-        var caution = string.IsNullOrWhiteSpace(typed) ? null : Endpoints.CautionFor(typed);
-
-        _locality.Text = caution ?? "";
-        _locality.IsVisible = caution is not null;
     }
 
     /// <summary>
@@ -612,7 +261,7 @@ public sealed partial class ModelTestWindow : Window
 
         // Amber only where it costs money: the same address test the AI card's caution uses. On a
         // server this person runs, the figures are a wait, not a bill.
-        var url = _url.Text?.Trim() ?? "";
+        var url = _url()?.Trim() ?? "";
         var paid = url.Length > 0 && !Endpoints.IsOnYourOwnNetwork(url);
 
         Ui.Say(_testCost,
@@ -658,8 +307,8 @@ public sealed partial class ModelTestWindow : Window
     /// </summary>
     private void ShowModelNote()
     {
-        var model = Tag(_model);
-        var text = model is null ? null : ModelNotesProvider.Describe(_modelNotes, model);
+        var model = _modelName();
+        var text = string.IsNullOrWhiteSpace(model) ? null : ModelNotesProvider.Describe(_modelNotes, model);
 
         _modelNote.Text = text ?? "";
         _modelNote.IsVisible = text is not null;
@@ -675,17 +324,18 @@ public sealed partial class ModelTestWindow : Window
     /// </summary>
     private async Task RunSuiteAsync()
     {
-        var model = Tag(_model);
-        var url = _url.Text?.Trim();
-        if (model is null || string.IsNullOrWhiteSpace(url)) return;
+        // What is on the screen at the moment of the click: a draft not applied yet is what is tried.
+        var model = _modelName()?.Trim();
+        var url = _url()?.Trim();
+        if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(url)) return;
 
         // The key as typed at the start of the run, sent on every request of it exactly as a game
         // sends `ai_api_key` — and shown nowhere.
-        var key = string.IsNullOrWhiteSpace(_apiKey.Text) ? null : _apiKey.Text.Trim();
+        var typedKey = _key();
+        var key = string.IsNullOrWhiteSpace(typedKey) ? null : typedKey.Trim();
 
         _suiteStop = new CancellationTokenSource();
         _testButton.Content = "Stop tests";
-        RefreshActionCards();
         _testOutput.Children.Clear();
 
         // Sits at the bottom of the list, which is where the next result will appear. A model
@@ -696,6 +346,7 @@ public sealed partial class ModelTestWindow : Window
 
         // Measured first, and shown on its own line: what a model costs to run is a different
         // question from whether it obeys, and both decide whether someone keeps it.
+        _metrics.IsVisible = true;
         Ui.Say(_metrics, "Measuring...");
 
         // Declared out here: the summary below the try reads them, and a cancellation must
@@ -828,7 +479,6 @@ public sealed partial class ModelTestWindow : Window
             _suiteStop = null;
             _testButton.Content = "Test translation";
             UpdateTestButton();
-            RefreshActionCards();
         }
 
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -904,7 +554,7 @@ public sealed partial class ModelTestWindow : Window
                     Tone.Warning));
             }
 
-            _testButton.IsEnabled = true;
+            UpdateTestButton();
         });
     }
 

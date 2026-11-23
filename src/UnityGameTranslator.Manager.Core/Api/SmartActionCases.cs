@@ -31,7 +31,7 @@ public sealed record SmartActionCase(string Step, string Name, string Question, 
 }
 
 /// <summary>
-/// THE SMART'S ACTIONS AS A MODEL IS TESTED ON THEM — what "Model test" asks beyond the translation of a line: does the model hold the
+/// THE SMART'S ACTIONS AS A MODEL IS TESTED ON THEM — what the test on each action's row (Smart defaults, a game's Smart tab) asks beyond the translation of a line: does the model hold the
 /// questions of the cold chain? Each case is the chain's own question on an invented place, judged by the chain's own reading of the
 /// answer. Nothing is judged by taste: an invented place has one right answer.
 ///

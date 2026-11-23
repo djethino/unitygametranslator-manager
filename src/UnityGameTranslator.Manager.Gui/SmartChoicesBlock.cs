@@ -44,6 +44,10 @@ public sealed class SmartChoicesBlock : StackPanel
     private readonly SearchPicker _allModel = Picker();
     private readonly SearchPicker _allEffort = Picker();
     private readonly Dictionary<string, (SearchPicker Model, SearchPicker Effort)> _own = new(StringComparer.Ordinal);
+
+    /// <summary>Where each action's test sits on its row (<see cref="ShowTests"/>), under what the action asks.</summary>
+    private readonly Dictionary<string, StackPanel> _testSlots = new(StringComparer.Ordinal);
+    private Control? _costWarning;
     private readonly Expander _perAction;
     private readonly TextBlock _perActionHeader;
     private IReadOnlyList<string> _models = Array.Empty<string>();
@@ -70,6 +74,8 @@ public sealed class SmartChoicesBlock : StackPanel
             model.SelectionChanged += (_, _) => OnPicked();
             effort.SelectionChanged += (_, _) => OnPicked();
 
+            var slot = new StackPanel();
+            _testSlots[kind.Id] = slot;
             body.Children.Add(new StackPanel
             {
                 Spacing = 4,
@@ -78,6 +84,7 @@ public sealed class SmartChoicesBlock : StackPanel
                     Row(kind.Label, model, Labelled("Reasoning", effort)),
                     Note(kind.Does),
                     NeedsLine(kind),
+                    slot,
                 },
             });
         }
@@ -144,6 +151,33 @@ public sealed class SmartChoicesBlock : StackPanel
         ShowEnabled();
     }
 
+    /// <summary>What an action is asked of as the block shows it now: its own choice, else All actions — what a test on its row uses (nothing applied).</summary>
+    public SmartChoice Resolve(string kind)
+    {
+        var shown = Read();
+        return new SmartChoice(shown.ChoiceFor(kind), shown.OwnChoiceFor(kind) is null ? SmartChoiceSource.AllActions : SmartChoiceSource.SmartDefaults);
+    }
+
+    /// <summary>
+    /// Puts each action's test on its row (user, 2026-11-23: each screen tests what it decides, where the model is chosen), and the warning about the cost of an
+    /// online service above them. The tests are the screen's (<see cref="SmartActionTest.ForEachKind"/>): a view still held by an earlier drawing of the block
+    /// is taken from it first, so a test that runs survives the block being drawn again.
+    /// </summary>
+    public void ShowTests(IReadOnlyDictionary<string, SmartActionTest> tests)
+    {
+        _costWarning ??= Callout("Online AI services bill every request. A test sends dozens, a Smart pass thousands: the cost can be very high. "
+                                 + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning);
+        if (!Children.Contains(_costWarning)) Children.Insert(0, _costWarning);
+        foreach (var (kind, test) in tests)
+        {
+            if (!_testSlots.TryGetValue(kind, out var slot)) continue;
+            if (test.View.Parent is Panel held) held.Children.Remove(test.View);
+            slot.Children.Clear();
+            slot.Children.Add(test.View);
+            test.Refresh();
+        }
+    }
+
     /// <summary>What is on screen, as the settings hold it.</summary>
     public SmartSettings Read()
     {
@@ -202,14 +236,13 @@ public sealed class SmartChoicesBlock : StackPanel
     private static SearchPicker Picker() => new() { Width = 260, TextOf = item => item.ToString() ?? "" };
 
     /// <summary>The list of a model: its first row says what « nothing » means there, then the models; a chosen model the server does not list stays.</summary>
-    /// <summary>What the question asks of the model, the one to three words that take, and what Model test says of it: where the model is chosen.</summary>
+    /// <summary>What the question asks of the model, and the one to three words that take: where the model is chosen (its test follows, <see cref="ShowTests"/>).</summary>
     private static Control NeedsLine(SmartKind kind)
     {
         var line = new StackPanel { Spacing = 1 };
         if (kind.Asks.Length > 0) line.Children.Add(Note(kind.Asks));
         if (kind.Needs.Count > 0)
             line.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", kind.Needs), FontSize = 11, Foreground = Palette.Of("TextSecondary") });
-        if (kind.Needs.Count > 0 || kind.Asks.Length > 0) line.Children.Add(Note(SmartKinds.TestedWords(kind.Id)));
         return line;
     }
 

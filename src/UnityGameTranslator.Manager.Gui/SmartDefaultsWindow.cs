@@ -30,6 +30,14 @@ public sealed class SmartDefaultsWindow : Window
     private readonly AiServerMemory _aiServers;
     private readonly AiServerProbe _probe = new();
 
+    /// <summary>Each action's test, on its row of the block; kept by the window (<see cref="SmartActionTest.ForEachKind"/>).</summary>
+    private IReadOnlyDictionary<string, SmartActionTest> _tests = new Dictionary<string, SmartActionTest>();
+
+    private void RefreshTests()
+    {
+        foreach (var test in _tests.Values) test.Refresh();
+    }
+
     private TextBlock _serverLine = null!;
     private Button _openModDefaults = null!;
     private CheckBox _ownServer = null!;
@@ -77,8 +85,13 @@ public sealed class SmartDefaultsWindow : Window
         var refresh = new Button { Content = "Refresh", FontSize = 12 };
         Busy.OnClick(refresh, () => ReadModelsAsync(asked: true));
         _choices = new SmartChoicesBlock("All actions", refresh);
-        _choices.Changed += (_, _) => RefreshApply();
+        _choices.Changed += (_, _) => { RefreshApply(); RefreshTests(); };
         layout.Children.Add(_choices);
+
+        // each action's test on its row: what is on screen, applied or not (user, 2026-11-23: Model test is gone, each screen tests what it decides)
+        _tests = SmartActionTest.ForEachKind(Server, kind => _choices.Resolve(kind), _probe);
+        _choices.ShowTests(_tests);
+        Closing += (_, _) => { foreach (var test in _tests.Values) test.Stop(); };
 
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         cancel.Click += (_, _) => Close();
@@ -188,6 +201,7 @@ public sealed class SmartDefaultsWindow : Window
         _choices.Load(decided.All, id => decided.OwnChoiceFor(id));
         ShowServer();
         RefreshApply();
+        RefreshTests();
     }
 
     /// <summary>The server as the window currently has it: its own when ticked and filled, else the one of Mod defaults.</summary>
@@ -243,6 +257,7 @@ public sealed class SmartDefaultsWindow : Window
         _choices.SetModels(Array.Empty<string>());
         Ui.Say(_status, Server().Source == SmartServerSource.NotSet ? "" : "Press Refresh to read the models of this server.");
         RefreshApply();
+        RefreshTests();
     }
 
     private async Task OpenModDefaultsAsync()
@@ -273,6 +288,7 @@ public sealed class SmartDefaultsWindow : Window
         if (models is null) return;
 
         _choices.SetModels(models);
+        RefreshTests();
         var amount = Composition.Amount(models.Count, "model", "models");
         Ui.Say(_status, models.Count == 0 ? "This server holds no model yet." : $"{amount} on this server.",
                models.Count == 0 ? Tone.Warning : Tone.Success);

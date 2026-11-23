@@ -77,6 +77,27 @@ public partial class MainWindow
 
     private readonly Dictionary<string, SmartHeld> _smartHeld = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SmartRun> _smartRuns = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Each game's action tests (<see cref="SmartActionTest.ForEachKind"/>), kept across the drawings of its Smart tab so a test that runs survives a redraw; and
+    /// the block drawn last for it, which the tests read their choices from. Their own probe: the passes' one reports their failures.
+    /// </summary>
+    private readonly Dictionary<string, IReadOnlyDictionary<string, SmartActionTest>> _smartTests = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SmartChoicesBlock> _smartBlocks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly AiServerProbe _smartTestProbe = new();
+
+    private IReadOnlyDictionary<string, SmartActionTest> SmartTestsFor(string path)
+    {
+        if (_smartTests.TryGetValue(path, out var tests)) return tests;
+        tests = SmartActionTest.ForEachKind(
+            () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey),
+            kind => _smartBlocks.TryGetValue(path, out var shown) ? shown.Resolve(kind) : new SmartChoice(null, SmartChoiceSource.NotSet),
+            _smartTestProbe,
+            // the server is shared: a pass of any game, or a game running (which pauses a pass), keeps a test from loading its model over theirs
+            () => _smartRuns.Values.Any(r => r.Running) ? "A Smart pass is running." : RunningGameNameNow() is { } game ? SmartCard.GameRunningReason(game) : null);
+        _smartTests[path] = tests;
+        return tests;
+    }
     private readonly Dictionary<string, long> _smartEstimates = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The probe a pass asks through: this screen is the only place that gives it a network of its own.</summary>
@@ -270,6 +291,9 @@ public partial class MainWindow
         var block = new SmartChoicesBlock("All actions of this game", refresh);
         block.Load(SmartOwnAll(path, decided), id => SmartOwn(path, decided).GetValueOrDefault(id));
         block.SetModels(held.Models);
+        // each action's test on its row, with this game's choices as they are on screen (user, 2026-11-23)
+        _smartBlocks[path] = block;
+        block.ShowTests(SmartTestsFor(path));
 
         block.Changed += (_, _) =>
         {

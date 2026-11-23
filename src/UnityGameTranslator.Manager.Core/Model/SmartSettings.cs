@@ -37,16 +37,6 @@ public static class SmartKinds
     };
 
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);
-
-    /// <summary>
-    /// What Model test measures of a kind, said as a fact and counted from its cases (<see cref="Api.SmartActionCases"/>), never written down: « Tested by Model test (4 cases). » or « Not tested by
-    /// Model test. ». Every step a pass asks has its cases since 2026-11-23 (each action is tested on its own, with the model and level chosen for it).
-    /// </summary>
-    public static string TestedWords(string kind)
-    {
-        int cases = Api.SmartActionCases.Build().Count(c => c.Action == kind);
-        return cases > 0 ? $"Tested by Model test ({cases} cases)." : "Not tested by Model test.";
-    }
 }
 
 /// <summary>

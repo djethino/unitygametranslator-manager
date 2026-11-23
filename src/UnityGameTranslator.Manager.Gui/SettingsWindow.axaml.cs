@@ -56,6 +56,9 @@ public sealed class SettingsWindow : Window
     /// </summary>
     private TextBlock _locality = null!;
     private SearchPicker _aiModel = null!;
+
+    /// <summary>The translation test of the AI card; reads the address, key and model on screen.</summary>
+    private TranslationTestBlock _translationTest = null!;
     private HotkeyEditor _hotkey = null!;
     private TextBlock _hotkeyProblem = null!;
 
@@ -651,6 +654,25 @@ public sealed class SettingsWindow : Window
         _aiPanel.Children.Add(_ollamaPanel);
 
         _aiPanel.Children.Add(Row("Model", _aiModel, _refreshModels));
+
+        // 🔴 Said in this card whatever the address (user, 2026-11-23): a test sends dozens of requests,
+        // and an online service bills each one. The line under the address says where THIS address
+        // stands; this one is always there.
+        _aiPanel.Children.Add(Callout(
+            "Online AI services bill every request. A test sends dozens of requests: the cost can be very high. "
+            + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning));
+
+        // Tries what is on this screen — address, key and model as typed, applied or not — and writes
+        // nothing. The card is only on screen when AI is the chosen service (ShowBackendCards), so the
+        // block follows the same rule.
+        _translationTest = new TranslationTestBlock(_store, _platform, _probe,
+            () => _aiUrl.Text, () => _apiKey.Text, () => Tag(_aiModel));
+        _aiUrl.TextChanged += (_, _) => _translationTest.Refresh();
+        _aiModel.SelectionChanged += (_, _) => _translationTest.Refresh();
+        _aiPanel.Children.Add(_translationTest);
+
+        // A run left going behind a closed window would keep asking a server nobody is watching.
+        Closing += (_, _) => _translationTest.Cancel();
 
         return Card("AI translation", null, _aiPanel);
     }
@@ -1372,7 +1394,7 @@ public sealed class SettingsWindow : Window
 
             // Amber when the figures were not taken in the reader's language: then they are a hint,
             // not a measure of what this model will do for them. Never faded — a warning is read.
-            content.Children.Add(Note(said + " \"Model test\" checks it on your computer.",
+            content.Children.Add(Note(said + " Test translation checks it on your computer.",
                                       sameLanguage ? Tone.Neutral : Tone.Warning));
         }
 

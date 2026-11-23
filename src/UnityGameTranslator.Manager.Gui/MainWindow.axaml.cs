@@ -252,7 +252,6 @@ public partial class MainWindow : Window
         FoldersButton.Click += async (_, _) => await OpenFoldersAsync();
         SettingsButton.Click += async (_, _) => await OpenSettingsAsync();
         SmartDefaultsButton.Click += async (_, _) => await OpenSmartDefaultsAsync();
-        ModelTestButton.Click += async (_, _) => await OpenModelTestAsync();
         ToolSettingsButton.Click += async (_, _) => await OpenToolSettingsAsync();
         AboutButton.Click += async (_, _) => await new AboutWindow().ShowDialog(this);
 
@@ -1168,19 +1167,6 @@ public partial class MainWindow : Window
     private async Task OpenSmartDefaultsAsync()
     {
         var window = new SmartDefaultsWindow(_platform, _settings, _aiServers);
-        await window.ShowDialog(this);
-    }
-
-    /// <summary>
-    /// Opens the model test — the only way to start it.
-    ///
-    /// Nothing is read back afterwards: the window sets nothing, so there is nothing to redraw.
-    /// It shares the search for a local AI server with Mod defaults (<see cref="_aiServers"/>), for
-    /// the same reason: servers do not come and go while a dialog is closed.
-    /// </summary>
-    private async Task OpenModelTestAsync()
-    {
-        var window = new ModelTestWindow(_platform, _settings, _aiServers);
         await window.ShowDialog(this);
     }
 
@@ -10776,10 +10762,10 @@ public partial class MainWindow : Window
         strict.IsEnabled = MaySetUp(report, strict);
 
         // What it costs, on the screen: it works only as well as the model tells languages apart,
-        // and the model can be checked for exactly that ("Test this model" runs a strict-source
+        // and the model can be checked for exactly that (Test translation in Mod defaults runs a strict-source
         // case, ModelTestSuite). Amber, because a skipped line stays skipped.
         var caution = Ui.Note(
-            "Experimental: it depends on the AI model. Check it with \"Model test\".",
+            "Experimental: it depends on the AI model. Check it with Test translation in Mod defaults.",
             Tone.Warning);
         caution.Margin = new Avalonia.Thickness(0, 2, 0, 0);
 

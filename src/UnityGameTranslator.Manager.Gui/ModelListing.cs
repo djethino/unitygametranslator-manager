@@ -5,10 +5,10 @@ namespace UnityGameTranslator.Manager.Gui;
 
 /// <summary>
 /// ASKING A SERVER WHICH MODELS IT HOLDS, and saying so on a status line with the gear beside it — the one way every window that lists
-/// models does it (Model test, Smart defaults), so the same refusal reads the same in both.
+/// models does it (Mod defaults, Smart defaults), so the same refusal reads the same in both.
 ///
 /// ⚠ It lists and says; it chooses nothing and writes nothing. What to select among the answer, and what to do with an empty one, is
-/// the window's (Model test picks the model Mod defaults holds, Smart defaults keeps the choices already made).
+/// the window's (Mod defaults picks the model it holds, Smart defaults keeps the choices already made).
 /// </summary>
 internal sealed class ModelListing
 {

@@ -55,7 +55,6 @@
             <Button x:Name="RescanButton" Content="Rescan" />
             <Button x:Name="SettingsButton" Content="Mod defaults" />
             <Button x:Name="SmartDefaultsButton" Content="Smart defaults" />
-            <Button x:Name="ModelTestButton" Content="Model test" />
             <Button x:Name="ToolSettingsButton" Content="Settings" />
             <Button x:Name="AboutButton" Content="About" />
             <!-- Empty unless there is something to say. A row that always carries "up to date"

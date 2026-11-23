@@ -74,7 +74,9 @@ public static class TextTransforms
 
     /// <summary>
     /// The transforms a model's answer holds, or null and why not: an answer that is no list of transforms, a step with no
-    /// operation, a pattern that is no regular expression.
+    /// operation or one outside <see cref="Ops"/>, a step that needs a pattern and has none, a pattern that is no regular expression.
+    /// ⚠ A step with no pattern was read as one, then threw in <see cref="Apply"/> (2026-11-23): what cannot run is refused HERE, where
+    /// the pass's second attempt is offered, never midway through applying it.
     /// </summary>
     public static List<TextTransform>? Read(string reply, out string? problem)
     {
@@ -88,7 +90,10 @@ public static class TextTransforms
                 if (!t.TryGetProperty("op", out var op) || op.ValueKind != JsonValueKind.String) throw new JsonException("a transform has no op");
                 string? pattern = t.TryGetProperty("pattern", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
                 string? with = t.TryGetProperty("with", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
-                list.Add(new TextTransform(op.GetString()!, pattern, with));
+                string name = op.GetString()!;
+                if (!Ops.Contains(name, StringComparer.Ordinal)) throw new JsonException($"the operation {name} is not one of {string.Join(", ", Ops)}");
+                if (pattern is null && name is "regex_replace" or "drop_if_matches" or "split") throw new JsonException($"the step {name} has no pattern");
+                list.Add(new TextTransform(name, pattern, with));
             }
             foreach (var t in list.Where(t => t.Pattern != null)) _ = new Regex(t.Pattern!);
             return list;

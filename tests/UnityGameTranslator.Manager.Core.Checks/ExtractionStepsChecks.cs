@@ -36,8 +36,10 @@ internal static class ExtractionStepsChecks
             "a text that shows nothing is dropped", "");
         Program.Check(TextTransforms.Unescape("one\\ntwo \\u0041 \\q") == "one\ntwo A \\q" && TextTransforms.Unescape("no escape") == "no escape", "escapes written in full become what they say; an unknown one stays", "");
         Program.Check(TextTransforms.Read("not json", out var why1) is null && why1 is not null && TextTransforms.Read("{\"transforms\":[{\"pattern\":\"x\"}]}", out var why2) is null && why2!.Contains("op")
-                      && TextTransforms.Read("{\"transforms\":[{\"op\":\"split\",\"pattern\":\"(\"}]}", out var why3) is null && why3 is not null,
-            "an answer that is no list, a step with no operation, a pattern that is no expression: refused, with why", why1 ?? "");
+                      && TextTransforms.Read("{\"transforms\":[{\"op\":\"split\",\"pattern\":\"(\"}]}", out var why3) is null && why3 is not null
+                      && TextTransforms.Read("{\"transforms\":[{\"op\":\"regex_replace\",\"with\":\"\"}]}", out var why4) is null && why4!.Contains("no pattern")
+                      && TextTransforms.Read("{\"transforms\":[{\"op\":\"lowercase\"}]}", out var why5) is null && why5!.Contains("not one of"),
+            "an answer that is no list, a step with no operation or an unknown one, a step with no pattern, a pattern that is no expression: refused, with why", why1 ?? "");
 
         var stored = Unit("u", new[] { "<color=red>Danger</color>: speaker_1: Hello" });
         var strip = new[] { new TextTransform("regex_replace", "speaker_\\d: ", "") };

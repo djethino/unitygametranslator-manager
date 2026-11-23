@@ -40,14 +40,12 @@ public static class SmartKinds
 
     /// <summary>
     /// What Model test measures of a kind, said as a fact and counted from its cases (<see cref="Api.SmartActionCases"/>), never written down: « Tested by Model test (4 cases). » or « Not tested by
-    /// Model test. ». The translation has its own suite; the shaping's first question is tested, its transforms and its line breaks are not.
+    /// Model test. ». Every step a pass asks has its cases since 2026-11-23 (each action is tested on its own, with the model and level chosen for it).
     /// </summary>
     public static string TestedWords(string kind)
     {
         int cases = Api.SmartActionCases.Build().Count(c => c.Action == kind);
-        return kind == "translation" ? "Tested by Model test (translation suite)."
-            : kind == "shaping" ? $"Tested by Model test for the first question only ({cases} cases)."
-            : cases > 0 ? $"Tested by Model test ({cases} cases)." : "Not tested by Model test.";
+        return cases > 0 ? $"Tested by Model test ({cases} cases)." : "Not tested by Model test.";
     }
 }
 

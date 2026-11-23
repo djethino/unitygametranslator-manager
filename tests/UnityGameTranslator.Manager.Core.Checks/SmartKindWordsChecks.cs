@@ -25,8 +25,10 @@ internal static class SmartKindWordsChecks
             "two kinds that ask the same thing carry the same word", "");
         Program.Check(asked.All(k => !k.Asks.Contains("best", StringComparison.Ordinal) && !k.Asks.Contains("large", StringComparison.Ordinal) && !k.Asks.Contains("small", StringComparison.Ordinal)),
             "a sentence describes the task and never a size of model", "");
-        Program.Check(SmartKinds.TestedWords("routing") == "Tested by Model test (4 cases)." && SmartKinds.TestedWords("holes") == "Tested by Model test (2 cases)." && SmartKinds.TestedWords("selection") == "Not tested by Model test."
-                      && SmartKinds.TestedWords("hypotheses") == "Not tested by Model test." && SmartKinds.TestedWords("shaping").StartsWith("Tested by Model test for the first question only", StringComparison.Ordinal),
+        var counted = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build();
+        Program.Check(SmartKinds.TestedWords("routing") == $"Tested by Model test ({counted.Count(c => c.Action == "routing")} cases)."
+                      && SmartKinds.All.Where(k => PassSteps.All.Any(s => s.Kind == k.Id)).All(k => SmartKinds.TestedWords(k.Id).StartsWith("Tested by Model test (", StringComparison.Ordinal))
+                      && SmartKinds.TestedWords("templates") == "Not tested by Model test.",
             "what Model test measures is counted from its own cases, and what it does not is said", SmartKinds.TestedWords("routing"));
     }
 }

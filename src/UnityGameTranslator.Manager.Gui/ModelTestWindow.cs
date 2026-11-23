@@ -91,7 +91,7 @@ public sealed partial class ModelTestWindow : Window
         Opened += async (_, _) => await StartAsync();
 
         // A run left going behind a closed window would keep asking a server nobody is watching.
-        Closing += (_, _) => _suiteStop?.Cancel();
+        Closing += (_, _) => { _suiteStop?.Cancel(); _smartStop?.Cancel(); };
     }
 
     private Control Build()
@@ -99,12 +99,22 @@ public sealed partial class ModelTestWindow : Window
         var layout = new StackPanel { Spacing = 16, Margin = new Thickness(24) };
 
         layout.Children.Add(Intro(
-            "Try an AI model on the requests UGT Mod makes in a game. "
-            + "Nothing here changes Mod defaults or any game."));
+            "Try AI models on what UGT Mod and UGT Manager ask of them. "
+            + "Nothing here changes Mod defaults, Smart defaults or any game."));
 
+        // 🔴 said first and always (user, 2026-11-23): a test sends dozens of requests, a pass thousands, and an online service bills each one
+        layout.Children.Add(Callout(
+            "Online AI services bill every request. A test sends dozens, a Smart pass thousands: the cost can be very high. "
+            + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning));
+
+        // the two kinds of model, each in its section (user, 2026-11-23): the one UGT Mod asks while the game runs, the ones UGT Manager asks before
+        layout.Children.Add(SectionTitle("Runtime model"));
+        layout.Children.Add(Intro(
+            "What UGT Mod asks while you play: one line at a time, as the text appears. "
+            + "The game runs at the same time and shares the computer with the model. It must answer fast and keep markers like {0} or <b> as they are."));
         layout.Children.Add(ServerCard());
         layout.Children.Add(TestCard());
-        layout.Children.Add(SmartCard());
+        layout.Children.Add(SmartSection());
 
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true, Classes = { "primary" } };
         close.Click += (_, _) => Close();
@@ -206,7 +216,7 @@ public sealed partial class ModelTestWindow : Window
     {
         _testButton = new Button
         {
-            Content = "Test model",
+            Content = "Test translation",
             FontSize = 12,
 
             // Sits on the pickers' own line rather than centred on their labels: the two beside it
@@ -287,8 +297,8 @@ public sealed partial class ModelTestWindow : Window
 
         // The intro says what the card is for; that the checks can be wrong belongs there, before
         // anyone reads a verdict — they are heuristics over free text (see RunSuiteAsync).
-        return Card("Test",
-            "Sends the model the same requests UGT Mod makes, from easy to hard, and shows each "
+        return Card("Translation test",
+            "Sends the model the same requests UGT Mod makes in a game, from easy to hard, and shows each "
             + "answer. The checks can be wrong: read the answers too.",
             panel);
     }
@@ -325,6 +335,8 @@ public sealed partial class ModelTestWindow : Window
         _modelNotes ??= await new ModelNotesProvider(_platform)
             .GetAsync(offline: !saved.OnlineMode);
         ShowModelNote();
+
+        await StartSmartAsync();
     }
 
     /// <summary>Writes the window's own fields; never reads as somebody typing.</summary>
@@ -393,17 +405,15 @@ public sealed partial class ModelTestWindow : Window
     {
         // While a run is going the same button is "Stop tests", and it must stay pressable.
         if (_suiteStop is not null) return;
-        // …and while the other test is going, this one waits for it (its own button says so).
-        if (_smartStop is not null) return;
 
-        var why = string.IsNullOrWhiteSpace(_url.Text) ? "Enter a server address first."
+        // one test at a time in the window: while a Smart test runs, this one waits for it and says so
+        var why = _smartStop is not null ? "A Smart test is running."
+                  : string.IsNullOrWhiteSpace(_url.Text) ? "Enter a server address first."
                   : _model.SelectedItem is null ? "Choose a model first."
                   : null;
 
         _testButton.IsEnabled = why is null;
         ToolTip.SetTip(_testButton, why);
-        RefreshSmartButton();
-        ShowSmartCost();
     }
 
     /// <summary>
@@ -675,7 +685,7 @@ public sealed partial class ModelTestWindow : Window
 
         _suiteStop = new CancellationTokenSource();
         _testButton.Content = "Stop tests";
-        RefreshSmartButton();
+        RefreshActionCards();
         _testOutput.Children.Clear();
 
         // Sits at the bottom of the list, which is where the next result will appear. A model
@@ -816,9 +826,9 @@ public sealed partial class ModelTestWindow : Window
 
             _suiteStop?.Dispose();
             _suiteStop = null;
-            _testButton.Content = "Test model";
-            _testButton.IsEnabled = _model.SelectedItem is not null;
-            RefreshSmartButton();
+            _testButton.Content = "Test translation";
+            UpdateTestButton();
+            RefreshActionCards();
         }
 
         await Dispatcher.UIThread.InvokeAsync(() =>

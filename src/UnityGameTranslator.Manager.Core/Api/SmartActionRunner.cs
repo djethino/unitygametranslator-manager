@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using UnityGameTranslator.Manager.Core.Extraction;
 
 namespace UnityGameTranslator.Manager.Core.Api;
 
@@ -47,9 +48,10 @@ public sealed record SmartActionResult(string Action, IReadOnlyList<SmartCaseRes
 }
 
 /// <summary>
-/// RUNNING THE SMART'S CASES ON A MODEL — each case is sent as its step sends it (the instruction in the system turn, the question in the
-/// user turn, the schema, the level chosen for the action) and its reply judged by the step's own reading. The first refusal of the server
-/// stops the run: if it does not take a response schema, asking the other cases would only repeat it.
+/// RUNNING THE SMART'S CASES ON A MODEL — each case is put through the pass's OWN door (<see cref="PassModel.Ask"/>): the model and the level chosen
+/// for its action, the step's instruction and schema, the model loaded as the pass loads it, an answer cut short asked once more, a line of the
+/// translation asked the mod's way. The bench is the pass's path, never a request rebuilt beside it (rule: the bench is the game's path). Its
+/// reply is judged by the step's own reading. The first refusal stops the run: a server that does not take what the step asks would only repeat it.
 /// </summary>
 public static class SmartActionRunner
 {
@@ -57,11 +59,10 @@ public static class SmartActionRunner
     public static ModelTestSuite.RunCost Cost(IReadOnlyList<SmartActionCase> cases) =>
         new(cases.Count, cases.Count, cases.Count, cases.Sum(c => c.Instruction.Length + c.Question.Length + c.Schema.Length));
 
-    /// <param name="effortOf">The reasoning level chosen for an action (null: the model's own).</param>
+    /// <param name="model">The pass's door, over the server and the choices to test (<see cref="PassModel"/>, with no wait: a server that is not there is said, never waited for).</param>
+    /// <param name="probe">The probe <paramref name="model"/> asks through: its last failure tells a request the server refused from an answer of the model's.</param>
     /// <param name="progress">Told each case's result as it comes.</param>
-    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(AiServerProbe probe, string baseUrl, string model, IReadOnlyList<SmartActionCase> cases,
-                                                                        Func<string, string?> effortOf, CancellationToken ct = default, string? apiKey = null,
-                                                                        Action<SmartCaseResult>? progress = null)
+    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(PassModel model, AiServerProbe probe, IReadOnlyList<SmartActionCase> cases, CancellationToken ct = default, Action<SmartCaseResult>? progress = null)
     {
         var done = new Dictionary<string, List<SmartCaseResult>>(StringComparer.Ordinal);
         foreach (var action in cases.Select(c => c.Action).Distinct()) done[action] = new List<SmartCaseResult>();
@@ -71,15 +72,30 @@ public static class SmartActionRunner
             if (refused) break;
             ct.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
-            var answer = await probe.AskStructuredAsync(baseUrl, model, c.Instruction, c.Question, c.Schema, effortOf(c.Action), ct, apiKey).ConfigureAwait(false);
-            clock.Stop();
-            var result = answer.Reply is null
-                ? new SmartCaseResult(c, null, null, answer.Refusal, clock.Elapsed)
-                : new SmartCaseResult(c, answer.Reply, c.Judge(answer.Reply), null, clock.Elapsed);
+            var result = await Task.Run(() => Ask(model, probe, c), ct).ConfigureAwait(false) with { Elapsed = clock.Elapsed };
             done[c.Action].Add(result);
             progress?.Invoke(result);
             refused = result.Refusal is not null;
         }
         return done.Select(p => new SmartActionResult(p.Key, p.Value, cases.Count(c => c.Action == p.Key))).ToList();
+    }
+
+    /// <summary>
+    /// One case through the pass's door. Its two named outcomes are what the pass itself does with them: a refusal (no model chosen, the server
+    /// refused the request) is no verdict on the model; a question left without an answer is the model's when the model's answer could not be
+    /// used, the server's otherwise.
+    /// </summary>
+    private static SmartCaseResult Ask(PassModel model, AiServerProbe probe, SmartActionCase c)
+    {
+        try
+        {
+            string reply = model.Ask(c.Step, c.Question);
+            return new SmartCaseResult(c, reply, c.Judge(reply), null, TimeSpan.Zero);
+        }
+        catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero); }
+        // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows
+        catch (QuestionNotRecorded refusedRequest) when (probe.LastFailure is { Kind: AiFailureKind.Refused }) { return new SmartCaseResult(c, null, null, refusedRequest.Reason, TimeSpan.Zero); }
+        catch (QuestionNotRecorded left) when (left.Final) { return new SmartCaseResult(c, null, "no usable answer: " + left.Reason, null, TimeSpan.Zero); }
+        catch (QuestionNotRecorded left) { return new SmartCaseResult(c, null, null, left.Reason, TimeSpan.Zero); }
     }
 }

@@ -85,7 +85,7 @@ internal static class ReplyFormsChecks
 
         // selection, transforms, holes: the field each reads
         Program.Check(Spaced("{\"selections\":[{\"unit\":\"U1\",\"keep\":\"all\"}]}").All(f => PassReplies.Why("selection", f) is null), "selection: the list of selections is there in every spacing", "");
-        string transforms = "{\"transforms\":[{\"op\":\"strip_prefix\",\"pattern\":\"^npc_\",\"with\":\"\"}]}";
+        string transforms = "{\"transforms\":[{\"op\":\"regex_replace\",\"pattern\":\"^npc_\",\"with\":\"\"}]}";
         Program.Check(Spaced(transforms).All(f => PassReplies.Why("shaping-transforms", f) is null && TextTransforms.Read(f, out _) is { Count: 1 }), "shaping-transforms: the transforms read in every spacing", "");
         var unit = new GameUnit { Id = "u", Texts = new List<string> { "Deal [value1] damage" }, Path = new List<string> { "p" }, Last = new List<string> { "" }, Asset = new List<int> { -1 } };
         Program.Check(Spaced("{\"pieces\":[\"[value1]\"]}").All(f => PassReplies.Why("holes", f) is null && HolesQuestion.Fill(unit, f, Array.Empty<string>()) is { Numbers: 1 }), "holes: the pieces copied read in every spacing", "");

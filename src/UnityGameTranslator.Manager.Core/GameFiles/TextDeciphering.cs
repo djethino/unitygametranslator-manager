@@ -314,13 +314,15 @@ public static partial class TextDeciphering
     }
 
     /// <summary>
-    /// What a compressed blob opens to: gzip (1F 8B), zlib (a header whose check holds), an LZ4 frame (its magic), an LZMA "alone"
+    /// What a compressed blob opens to: gzip (1F 8B), zlib (a header whose check holds), an LZ4 frame (its magic), a Zstandard frame (its magic), an LZMA "alone"
     /// stream (properties, dictionary and size that hold), Brotli (no signature at all: tried last, accepted only when it opens whole);
     /// null when it is none or does not open.
     /// </summary>
     private static (byte[] Bytes, string How)? Inflate(byte[] b)
     {
         if (Lz4Frame(b) is { } lz4) return (lz4, "LZ4 frame");
+        if (b.Length > 4 && b[0] == 0x28 && b[1] == 0xB5 && b[2] == 0x2F && b[3] == 0xFD)
+            return Unzstd(b).Bytes is { Length: > 0 } zs ? (zs, "Zstandard") : null;
         if (LzmaAlone(b) is { } lzma) return (lzma, "LZMA");
         if (b.Length > 2 && b[0] == 0x1F && b[1] == 0x8B)
             return Gunzip(b).Bytes is { } g ? (g, "gzip") : null;
@@ -367,6 +369,24 @@ public static partial class TextDeciphering
             return new Gunzipped(buffer.AsSpan(0, written).ToArray());
         }
         catch (UnityGameTranslator.Common.UnityFiles.UnityFileFormatException) { return Gunzipped.Corrupt; }
+    }
+
+    /// <summary>
+    /// A Zstandard stream (magic 28 B5 2F FD), its frames one after another, whether they state their size or not; <see cref="Gunzipped.Corrupt"/>
+    /// when it does not decode or ends before its last frame does.
+    /// </summary>
+    private static Gunzipped Unzstd(byte[] b)
+    {
+        try
+        {
+            using var input = new MemoryStream(b, writable: false);
+            using var zstd = new ZstdSharp.DecompressionStream(input);
+            using var output = new MemoryStream();
+            zstd.CopyTo(output);
+            return new Gunzipped(output.ToArray());
+        }
+        catch (ZstdSharp.ZstdException) { return Gunzipped.Corrupt; }
+        catch (EndOfStreamException) { return Gunzipped.Corrupt; }
     }
 
     /// <summary>An LZMA "alone" stream: properties (a byte below 225), a dictionary of a power of two, a known size; null otherwise.</summary>

@@ -288,6 +288,18 @@ internal static class InventoryReadingChecks
         byte[] Brotli(byte[] plain) { using var ms = new MemoryStream(); using (var br = new BrotliStream(ms, CompressionLevel.Optimal, true)) br.Write(plain); return ms.ToArray(); }
         var brotli = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Br", Brotli(Encoding.UTF8.GetBytes(sheet)), false) }, empty, false);
         Program.Check(brotli.Texts.SingleOrDefault()?.Text == sheet, "a Brotli stream (no signature at all) is opened", brotli.Describe());
+
+        // Zstandard: a frame that states its size, one written as a stream (no size), two frames one after the other, and one cut short
+        var plainSheet = Encoding.UTF8.GetBytes(sheet);
+        byte[] framed; using (var compressor = new ZstdSharp.Compressor(3)) framed = compressor.Wrap(plainSheet).ToArray();
+        byte[] streamed; using (var ms = new MemoryStream()) { using (var zs = new ZstdSharp.CompressionStream(ms, 3, leaveOpen: true)) zs.Write(plainSheet); streamed = ms.ToArray(); }
+        byte[] half; using (var compressor = new ZstdSharp.Compressor(3)) half = compressor.Wrap(plainSheet.AsSpan(0, plainSheet.Length / 2)).ToArray();
+        byte[] rest; using (var compressor = new ZstdSharp.Compressor(3)) rest = compressor.Wrap(plainSheet.AsSpan(plainSheet.Length / 2)).ToArray();
+        var zstd = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Zs", framed, false), new UnreadAsset("textasset:a/Zstream", streamed, false),
+                                               new UnreadAsset("textasset:a/Ztwo", half.Concat(rest).ToArray(), false) }, empty, false);
+        Program.Check(zstd.Texts.Count == 3 && zstd.Texts.All(t => t.Text == sheet), "a Zstandard frame is opened, with its size stated or not, and frames that follow one another are read as one", zstd.Describe());
+        var cut = TextDeciphering.Run(new[] { new UnreadAsset("textasset:a/Zcut", framed.AsSpan(0, framed.Length - 6).ToArray(), false) }, empty, false);
+        Program.Check(cut.Texts.Count == 0 && cut.Unread.Count == 1, "a Zstandard stream cut short is unread, never a crash nor half a text", cut.Describe());
     }
 
     /// <summary>Masked bundles found by their signature, and the binary files beside the data handed to the peeling (2026-11-22).</summary>

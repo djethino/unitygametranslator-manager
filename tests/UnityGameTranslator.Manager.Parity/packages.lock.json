@@ -37,6 +37,11 @@
         "resolved": "8.0.2",
         "contentHash": "VWACYq0JGxi9sw3TonSSV4B2MfhYk5nhgOtp9wbrt5NFOtUetFqHkMZylcCwPX+117cBJH5EnIzIy6X4OKn/kA=="
       },
+      "ZstdSharp.Port": {
+        "type": "Transitive",
+        "resolved": "0.8.8",
+        "contentHash": "UIDFkA5DC3en3tOJ3Mof11yBx9kUQLsaeo/oFdvN6Bbkr9E9+VCqfIadHci8cu+I51K2Sl7XYWVl2R/mA75NBQ=="
+      },
       "unitygametranslator.common": {
         "type": "Project"
       },
@@ -47,7 +52,8 @@
           "Iced": "[1.17.0, )",
           "Samboy063.LibCpp2IL": "[2022.1.0-pre-release.18, )",
           "System.Security.Cryptography.Pkcs": "[8.0.2, )",
-          "UnityGameTranslator.Common": "[1.0.0, )"
+          "UnityGameTranslator.Common": "[1.0.0, )",
+          "ZstdSharp.Port": "[0.8.8, )"
         }
       }
     }

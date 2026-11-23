@@ -65,6 +65,12 @@ from a lock file.
 - **Samboy063.WasmDisassembler** — https://github.com/SamboyCoding/Cpp2IL — **License:** MIT — used by
   LibCpp2IL (WebAssembly builds, which this tool does not read).
 
+### ZstdSharp
+
+- **ZstdSharp.Port** — https://github.com/oleg-st/ZstdSharp — **License:** MIT — Copyright (c) 2021-present
+  Oleg Stepanischev. Opens texts a game stored under Zstandard compression. Managed code with no native
+  calls, no network, no process and no file written; pinned exactly and restored from a lock file.
+
 ### AssetRipper/Tpk (Unity type trees) and the LZMA SDK
 
 How the Fonts in the game card reads a game's fonts from its data files, through `common`

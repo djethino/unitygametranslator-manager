@@ -59,6 +59,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Zstandard, one of the compressions a game may put its own texts under (GameFiles/TextDeciphering.cs). MIT, managed code with no P/Invoke, no network, no process, no file
+         (audit: analyse/audit-dependance-zstdsharp-2026-11-23.md). Pinned EXACT. .NET 11 reads it itself (System.IO.Compression.ZstandardStream): this package goes when the Manager moves to it. -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The rules this tool shares with the mod, held in one place rather than in two copies
          that drift. It targets netstandard2.0 because the mod runs on Unity; net8.0 consumes
          that without trouble, and the other direction would not work at all. -->

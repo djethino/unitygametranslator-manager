@@ -247,6 +247,48 @@ public sealed class Fixtures
             ToneMarked = "Well, that went about as well as anyone expected.",
         },
 
+        // Added 2026-11-23 (user: « il faudra ajouter le fr dans les langues sources » — many games are written in French first)
+        new Fixtures
+        {
+            Language = "French",
+            Code = "fr",
+            SentenceEnders = new[] { ".", "!", "?" },
+            PlainLine = "Lancer la partie",
+            NoPunctuation = "Chargement",
+            SingleWord = "Sauvegarder",
+            ShoutedLabel = "NOUVELLE PARTIE",
+            TechnicalTerms = "Votre clé API est stockée en JSON",
+            Shortcut = "Appuyez sur Ctrl+F10 pour ouvrir les paramètres",
+            OnePlaceholder = "Appuyez sur [!v*0] pour continuer",
+            TwoPlaceholders = "Appuyez sur [!v*0] pour sauvegarder\nVotre clé API est requise",
+            NameInjected = "[!STR*0] a rejoint l'équipage",
+            BlankLine = "Objectif accompli\n\nRetournez au vaisseau",
+            TrailingBreak = "Paramètres enregistrés\n",
+            MarkupSpan = "<color=#FFCC00>Attention</color> : boucliers à [!v*0] pour cent",
+            MarkersInRow = "<color=#FFCC00>Chargé</color> [!v*0]/[!v*1]/[!v*2]/[!v*3]/[!v*4]/[!v*5]",
+            ColouredTitle = "Secte Wudang <color=#FFCC00>Ancien</color>",
+            TitleName = new[] { "Wudang" },
+            ColouredLabel = "Critique :\n<color=#FFA500>[Attaque]</color>Dégâts doublés",
+            SpeakerLabel = "<color=#f3e584>Thomas[Pensée] : </color>Les produits chimiques sont si forts. J'étouffe ici.",
+            SpeakerLabelWord = "[Pensée]",
+            MidSentenceSpan = "Parlez au <color=#00FF00>forgeron</color> avant la nuit",
+            TwoSpans = "Inflige <color=#FF4040>des dégâts doublés</color> aux ennemis <color=#40A0FF>étourdis</color>",
+            NestedSpan = "Appuyez sur <b><color=#FFCC00>E</color></b> pour ramasser l'objet",
+            InlineIcon = "Coûte [!v*0] <sprite name=\"coin\"> par utilisation",
+            NumberInSpan = "Vous avez trouvé <color=#FFCC00>[!v*0] pièces d'or</color> dans le vieux coffre",
+            SpanAcrossBreak = "Rapportez la <color=#FFCC00>Couronne du\nRoi déchu</color> au temple",
+            Paragraph =
+                "<color=#FFCC00>Attention</color>\nLe réacteur fonctionne à [!v*0] pour cent de sa puissance "
+                + "nominale. Purgez le liquide de refroidissement avant le prochain saut, sinon l'équipage "
+                + "n'y survivra pas. Les réparations coûtent [!v*1] crédits et prennent [!v*2] cycles, et "
+                + "rien d'autre ne peut être construit pendant ce temps.",
+            ParagraphFull =
+                "<color=#FFCC00>Rapport de récupération</color>\n[!STR*0] a été récupéré dans l'épave de la "
+                + "baie [!v*0].\n\nLes réparations coûtent [!v*1] crédits et prennent [!v*2] cycles. "
+                + "L'équipage ne peut pas travailler tant que le réacteur reste sous [!v*3] pour cent.",
+            ToneMarked = "Bon, ça s'est passé à peu près aussi bien que prévu.",
+        },
+
         new Fixtures
         {
             Language = "Spanish",

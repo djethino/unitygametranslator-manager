@@ -205,7 +205,7 @@ public sealed class SmartChoicesBlock : StackPanel
             Children =
             {
                 Row("Tests", Labelled("Into", into), Labelled("From", from)),
-                Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English."),
+                Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English, or from French into English."),
             },
         };
     }

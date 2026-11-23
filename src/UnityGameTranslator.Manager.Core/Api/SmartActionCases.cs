@@ -297,7 +297,7 @@ public static class SmartActionCases
     /// <summary>
     /// The cases, in the order a screen lists them, for a game written in <paramref name="source"/> and translated into <paramref name="target"/>.
     /// The cases that READ the game's language are asked in <paramref name="source"/> (English when no phrasebook is written for it); the cases that WRITE in
-    /// the target are asked from English, and only when the target's facts are written (<see cref="SmartActionPhrases.TargetOf"/>): never judged against an
+    /// the target are asked from English (from French when the target is English), and only when the target's facts are written (<see cref="SmartActionPhrases.TargetOf"/>): never judged against an
     /// answer invented for a language nobody wrote.
     /// </summary>
     public static IReadOnlyList<SmartActionCase> Build(string source, string target)
@@ -398,15 +398,16 @@ public static class SmartActionCases
         // WRITING IN THE TARGET — asked from English, only where the target's facts are written
         if (SmartActionPhrases.TargetOf(target) is { } facts)
         {
-            var write = ContextOf("English", target);
-            cases.Add(Whole(write, "a name written from a material and an item", "Silver Key", new[] { (facts.Silver, "materials"), (facts.Key, "items") }, facts.SilverKeyOrder,
+            var from = facts.Asked;
+            var write = ContextOf(from.Language, target);
+            cases.Add(Whole(write, "a name written from a material and an item", from.SilverKey, new[] { (facts.Silver, "materials"), (facts.Key, "items") }, facts.SilverKeyOrder,
                 facts.SilverKey, string.Join(" ", Enumerable.Reverse(facts.SilverKeyOrder))));
-            cases.Add(Whole(write, "a name whose pieces swap places", "Iron Sword", new[] { (facts.Iron, "materials"), (facts.Sword, "items") }, facts.IronSwordOrder,
+            cases.Add(Whole(write, "a name whose pieces swap places", from.IronSword, new[] { (facts.Iron, "materials"), (facts.Sword, "items") }, facts.IronSwordOrder,
                 facts.IronSword, string.Join(" ", Enumerable.Reverse(facts.IronSwordOrder))));
-            cases.Add(Term(write, "a term with one translation", "Iron", facts.Iron, facts.WrongMetal, "A sword made of *Iron*.", "You need *Iron* to craft this.", "The *Iron* gate is rusted."));
-            cases.Add(Term(write, "a second term with one translation", "Silver", facts.Silver, facts.WrongMetal, "The *Silver* key opens the cellar.", "A ring of *Silver*.", "Polish the *Silver* before the guests come."));
-            cases.Add(Lexicon(write, "two names for one object", true, "lantern", facts.Lamp.One, facts.Lamp.Other, facts.Lamp.Lines));
-            cases.Add(Lexicon(write, "two senses of an ordinary word", false, "right", facts.Right.Side, facts.Right.Correct, facts.Right.Lines));
+            cases.Add(Term(write, "a term with one translation", from.Iron, facts.Iron, facts.WrongMetal, from.IronLines));
+            cases.Add(Term(write, "a second term with one translation", from.Silver, facts.Silver, facts.WrongMetal, from.SilverLines));
+            cases.Add(Lexicon(write, "two names for one object", true, from.LampWord, facts.Lamp.One, facts.Lamp.Other, facts.Lamp.Lines));
+            cases.Add(Lexicon(write, "two senses of an ordinary word", false, from.RightWord, facts.Right.Side, facts.Right.Correct, facts.Right.Lines));
         }
 
         return cases;

@@ -38,7 +38,7 @@ internal static class SmartActionCasesChecks
                     faults.Add($"{source}>{target} {c.Step}/{c.Name}: right {c.Judge(c.RightReply) ?? "accepted"}, wrong {(c.Judge(c.WrongReply) is null ? "accepted" : "refused")}");
             bool written = SmartActionPhrases.TargetOf(target) is not null;
             if (all.Any(c => c.Step is "glossary" or "wholes" or "lexicon") != written) faults.Add($"{source}>{target}: the cases that write in the target are asked {(written ? "not at all" : "with no facts written")}");
-            if (all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").Any(c => c.Context.SourceLanguage != "English")) faults.Add($"{source}>{target}: a case that writes in the target is not asked from English");
+            if (all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").Any(c => c.Context.SourceLanguage != (target == "English" ? "French" : "English"))) faults.Add($"{source}>{target}: a case that writes in the target is not asked from English (from French into English)");
             if (all.Where(c => c.Step is not ("glossary" or "wholes" or "lexicon")).Any(c => c.Context.SourceLanguage != source)) faults.Add($"{source}>{target}: a case that reads the game is not asked in its language");
         }
         Program.Check(faults.Count == 0, $"every case of every source and target written ({pairs.Count} pairs) accepts its right reply and refuses a wrong one; the cases that write are asked from English, only where facts are written", string.Join(" | ", faults.Take(6)));

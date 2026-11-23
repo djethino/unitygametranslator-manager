@@ -35,12 +35,30 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
 /// <param name="Sword">The word for a sword.</param>
 /// <param name="SilverKey">« Silver Key » as the language writes an item name; <paramref name="SilverKeyOrder"/> its two pieces in the order they stand in it.</param>
 /// <param name="IronSword">« Iron Sword »; <paramref name="IronSwordOrder"/> likewise.</param>
-/// <param name="Lamp">Two words that name one lantern of the game (lantern, lamp), and six English lines with their translation, three with each word.</param>
-/// <param name="Right">Two words for the two senses of « right » (the side, being correct), and six English lines with their translation, three with each sense.</param>
+/// <param name="Lamp">Two words that name one lantern of the game (lantern, lamp), and six lines of the source (<see cref="Asked"/>) with their translation, three with each word.</param>
+/// <param name="Right">Two words for two senses of one source word (« right »: the side, being correct), and six lines of the source with their translation, three with each sense.</param>
+/// <param name="From">The language the cases are asked from: English, except for English itself (asked from French: « translating » English into English asks nothing).</param>
 public sealed record TargetFacts(string Language, string Iron, string Silver, string WrongMetal, string Key, string Sword,
                                  string SilverKey, string[] SilverKeyOrder, string IronSword, string[] IronSwordOrder,
-                                 (string One, string Other, (string English, string Line)[] Lines) Lamp,
-                                 (string Side, string Correct, (string English, string Line)[] Lines) Right);
+                                 (string One, string Other, (string Source, string Line)[] Lines) Lamp,
+                                 (string Side, string Correct, (string Source, string Line)[] Lines) Right,
+                                 SourceWords? From = null)
+{
+    /// <summary>What the cases say in the language they are asked from (<see cref="SourceWords.English"/> unless written otherwise).</summary>
+    public SourceWords Asked => From ?? SourceWords.English;
+}
+
+/// <summary>
+/// The source side of the cases that write in a target: the two terms with their lines (the term between asterisks), the two glued names, the two words whose
+/// translations are compared. English for every target but English.
+/// </summary>
+public sealed record SourceWords(string Language, string Iron, string[] IronLines, string Silver, string[] SilverLines, string SilverKey, string IronSword, string LampWord, string RightWord)
+{
+    public static readonly SourceWords English = new("English",
+        "Iron", new[] { "A sword made of *Iron*.", "You need *Iron* to craft this.", "The *Iron* gate is rusted." },
+        "Silver", new[] { "The *Silver* key opens the cellar.", "A ring of *Silver*.", "Polish the *Silver* before the guests come." },
+        "Silver Key", "Iron Sword", "lantern", "right");
+}
 
 /// <summary>The phrasebooks: the sources a game may be written in, the targets the site is translated into.</summary>
 public static class SmartActionPhrases
@@ -192,6 +210,117 @@ public static class SmartActionPhrases
             {
                 ("Turn right at the gate.", "Tournez à droite à la porte."), ("The cellar is on the right.", "La cave est sur la droite."), ("Take the right path.", "Prenez le chemin de droite."),
                 ("You are right, keeper.", "Vous avez raison, gardien."), ("If I am right, the gate opens.", "Si j'ai raison, la porte s'ouvre."), ("Was I right to trust you?", "Ai-je eu raison de vous faire confiance ?"),
+            })),
+
+        // English is asked from French: two senses of « pièce » (a room, a coin) stand for the two senses of « right »
+        new TargetFacts("English", Iron: "Iron", Silver: "Silver", WrongMetal: "Gold", Key: "Key", Sword: "Sword",
+            SilverKey: "Silver Key", SilverKeyOrder: new[] { "Silver", "Key" }, IronSword: "Iron Sword", IronSwordOrder: new[] { "Iron", "Sword" },
+            Lamp: ("lantern", "lamp", new[]
+            {
+                ("Allumez la lanterne.", "Light the lantern."), ("La lanterne est vide.", "The lantern is empty."), ("Remplissez la lanterne d'huile.", "Refill the lantern with oil."),
+                ("La vieille lanterne est cassée.", "The old lamp is broken."), ("Prenez la lanterne avec vous.", "Take the lamp with you."), ("Où est la lanterne ?", "Where is the lamp?"),
+            }),
+            Right: ("room", "coin", new[]
+            {
+                ("Entrez dans la pièce.", "Enter the room."), ("La pièce est sombre.", "The room is dark."), ("Fermez la porte de la pièce.", "Close the door of the room."),
+                ("Il manque une pièce d'or.", "One gold coin is missing."), ("Ramassez la pièce.", "Pick up the coin."), ("Une pièce brille par terre.", "A coin shines on the floor."),
+            }),
+            From: new SourceWords("French",
+                "Fer", new[] { "Une épée en *Fer*.", "Il faut du *Fer* pour fabriquer ceci.", "Le portail en *Fer* est rouillé." },
+                "Argent", new[] { "La clé en *Argent* ouvre la cave.", "Une bague en *Argent*.", "Faites briller l'*Argent* avant l'arrivée des invités." },
+                "Clé d'argent", "Épée de fer", "lanterne", "pièce")),
+
+        new TargetFacts("German", Iron: "Eisen", Silver: "Silber", WrongMetal: "Gold", Key: "Schlüssel", Sword: "Schwert",
+            SilverKey: "Silberschlüssel", SilverKeyOrder: new[] { "Silber", "schlüssel" }, IronSword: "Eisenschwert", IronSwordOrder: new[] { "Eisen", "schwert" },
+            Lamp: ("Laterne", "Lampe", new[]
+            {
+                ("Light the lantern.", "Zünde die Laterne an."), ("The lantern is empty.", "Die Laterne ist leer."), ("Refill the lantern with oil.", "Füll die Laterne mit Öl nach."),
+                ("The old lantern is broken.", "Die alte Lampe ist kaputt."), ("Take the lantern with you.", "Nimm die Lampe mit."), ("Where is the lantern?", "Wo ist die Lampe?"),
+            }),
+            Right: ("rechts", "recht", new[]
+            {
+                ("Turn right at the gate.", "Bieg am Tor rechts ab."), ("The cellar is on the right.", "Der Keller ist rechts."), ("Take the right path.", "Nimm den Weg nach rechts."),
+                ("You are right, keeper.", "Du hast recht, Wächter."), ("If I am right, the gate opens.", "Wenn ich recht habe, geht das Tor auf."), ("Was I right to trust you?", "Hatte ich recht, dir zu vertrauen?"),
+            })),
+
+        new TargetFacts("Spanish", Iron: "Hierro", Silver: "Plata", WrongMetal: "Oro", Key: "Llave", Sword: "Espada",
+            SilverKey: "Llave de plata", SilverKeyOrder: new[] { "Llave", "plata" }, IronSword: "Espada de hierro", IronSwordOrder: new[] { "Espada", "hierro" },
+            Lamp: ("farol", "lámpara", new[]
+            {
+                ("Light the lantern.", "Enciende el farol."), ("The lantern is empty.", "El farol está vacío."), ("Refill the lantern with oil.", "Rellena el farol de aceite."),
+                ("The old lantern is broken.", "La vieja lámpara está rota."), ("Take the lantern with you.", "Llévate la lámpara."), ("Where is the lantern?", "¿Dónde está la lámpara?"),
+            }),
+            Right: ("derecha", "razón", new[]
+            {
+                ("Turn right at the gate.", "Gira a la derecha en la puerta."), ("The cellar is on the right.", "El sótano está a la derecha."), ("Take the right path.", "Toma el camino de la derecha."),
+                ("You are right, keeper.", "Tienes razón, guardián."), ("If I am right, the gate opens.", "Si tengo razón, la puerta se abre."), ("Was I right to trust you?", "¿Tenía razón al confiar en ti?"),
+            })),
+
+        new TargetFacts("Italian", Iron: "Ferro", Silver: "Argento", WrongMetal: "Oro", Key: "Chiave", Sword: "Spada",
+            SilverKey: "Chiave d'argento", SilverKeyOrder: new[] { "Chiave", "argento" }, IronSword: "Spada di ferro", IronSwordOrder: new[] { "Spada", "ferro" },
+            Lamp: ("lanterna", "lampada", new[]
+            {
+                ("Light the lantern.", "Accendi la lanterna."), ("The lantern is empty.", "La lanterna è vuota."), ("Refill the lantern with oil.", "Riempi la lanterna d'olio."),
+                ("The old lantern is broken.", "La vecchia lampada è rotta."), ("Take the lantern with you.", "Porta con te la lampada."), ("Where is the lantern?", "Dov'è la lampada?"),
+            }),
+            Right: ("destra", "ragione", new[]
+            {
+                ("Turn right at the gate.", "Gira a destra al cancello."), ("The cellar is on the right.", "La cantina è sulla destra."), ("Take the right path.", "Prendi il sentiero a destra."),
+                ("You are right, keeper.", "Hai ragione, custode."), ("If I am right, the gate opens.", "Se ho ragione, il cancello si apre."), ("Was I right to trust you?", "Avevo ragione a fidarmi di te?"),
+            })),
+
+        // one Portuguese in the catalogue: words common to Brazil and Portugal (no quebrado/partido, porão/cave, você/si)
+        new TargetFacts("Portuguese", Iron: "Ferro", Silver: "Prata", WrongMetal: "Ouro", Key: "Chave", Sword: "Espada",
+            SilverKey: "Chave de prata", SilverKeyOrder: new[] { "Chave", "prata" }, IronSword: "Espada de ferro", IronSwordOrder: new[] { "Espada", "ferro" },
+            Lamp: ("lanterna", "lampião", new[]
+            {
+                ("Light the lantern.", "Acenda a lanterna."), ("The lantern is empty.", "A lanterna está vazia."), ("Refill the lantern with oil.", "Encha a lanterna de óleo."),
+                ("The old lantern is broken.", "O velho lampião está estragado."), ("Take the lantern with you.", "Leve o lampião consigo."), ("Where is the lantern?", "Onde está o lampião?"),
+            }),
+            Right: ("direita", "razão", new[]
+            {
+                ("Turn right at the gate.", "Vire à direita no portão."), ("The cellar is on the right.", "A adega fica à direita."), ("Take the right path.", "Siga pelo caminho da direita."),
+                ("You are right, keeper.", "Tem razão, guardião."), ("If I am right, the gate will open.", "Se eu tiver razão, o portão vai abrir."), ("Was I right to trust the keeper?", "Tinha razão em confiar no guardião?"),
+            })),
+
+        new TargetFacts("Dutch", Iron: "IJzer", Silver: "Zilver", WrongMetal: "Goud", Key: "Sleutel", Sword: "Zwaard",
+            SilverKey: "Zilveren sleutel", SilverKeyOrder: new[] { "Zilver", "sleutel" }, IronSword: "IJzeren zwaard", IronSwordOrder: new[] { "IJzer", "zwaard" },
+            Lamp: ("lantaarn", "lamp", new[]
+            {
+                ("Light the lantern.", "Steek de lantaarn aan."), ("The lantern is empty.", "De lantaarn is leeg."), ("Refill the lantern with oil.", "Vul de lantaarn bij met olie."),
+                ("The old lantern is broken.", "De oude lamp is kapot."), ("Take the lantern with you.", "Neem de lamp mee."), ("Where is the lantern?", "Waar is de lamp?"),
+            }),
+            Right: ("rechts", "gelijk", new[]
+            {
+                ("Turn right at the gate.", "Sla bij de poort rechts af."), ("The cellar is on the right.", "De kelder is rechts."), ("Take the right path.", "Neem het pad naar rechts."),
+                ("You are right, keeper.", "Je hebt gelijk, wachter."), ("If I am right, the gate opens.", "Als ik gelijk heb, gaat de poort open."), ("Was I right to trust you?", "Had ik gelijk dat ik je vertrouwde?"),
+            })),
+
+        // a Polish item name declines its adjective: the pieces are found by their stems
+        new TargetFacts("Polish", Iron: "Żelazo", Silver: "Srebro", WrongMetal: "Złoto", Key: "Klucz", Sword: "Miecz",
+            SilverKey: "Srebrny klucz", SilverKeyOrder: new[] { "Srebr", "klucz" }, IronSword: "Żelazny miecz", IronSwordOrder: new[] { "Żelaz", "miecz" },
+            Lamp: ("latarnia", "lampa", new[]
+            {
+                ("Light the lantern.", "Zapal latarnię."), ("The lantern is empty.", "Latarnia jest pusta."), ("Refill the lantern with oil.", "Dolej oleju do latarni."),
+                ("The old lantern is broken.", "Stara lampa jest zepsuta."), ("Take the lantern with you.", "Weź lampę ze sobą."), ("Where is the lantern?", "Gdzie jest lampa?"),
+            }),
+            Right: ("prawo", "racja", new[]
+            {
+                ("Turn right at the gate.", "Przy bramie skręć w prawo."), ("The cellar is on the right.", "Piwnica jest po prawej."), ("Take the right path.", "Idź ścieżką w prawo."),
+                ("You are right, keeper.", "Masz rację, strażniku."), ("If I am right, the gate opens.", "Jeśli mam rację, brama się otworzy."), ("Was I right to trust you?", "Czy miałem rację, ufając ci?"),
+            })),
+
+        new TargetFacts("Russian", Iron: "Железо", Silver: "Серебро", WrongMetal: "Золото", Key: "Ключ", Sword: "Меч",
+            SilverKey: "Серебряный ключ", SilverKeyOrder: new[] { "Серебр", "ключ" }, IronSword: "Железный меч", IronSwordOrder: new[] { "Желез", "меч" },
+            Lamp: ("фонарь", "лампа", new[]
+            {
+                ("Light the lantern.", "Зажги фонарь."), ("The lantern is empty.", "Фонарь пуст."), ("Refill the lantern with oil.", "Долей в фонарь масла."),
+                ("The old lantern is broken.", "Старая лампа разбита."), ("Take the lantern with you.", "Возьми лампу с собой."), ("Where is the lantern?", "Где лампа?"),
+            }),
+            Right: ("направо", "прав", new[]
+            {
+                ("Turn right at the gate.", "У ворот поверни направо."), ("The cellar is on the right.", "Погреб справа."), ("Take the right path.", "Иди по тропе направо."),
+                ("You are right, keeper.", "Ты прав, смотритель."), ("If I am right, the gate opens.", "Если я прав, ворота откроются."), ("Was I right to trust you?", "Я был прав, что доверился тебе?"),
             })),
     };
 

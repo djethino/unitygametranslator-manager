@@ -723,9 +723,8 @@ public sealed class GameModSettingsForm
         // tier", it left the impression that anybody could use these without a key. Nobody can.
         //
         // ⚠ The same two lines as Mod defaults, word for word: one fact, one wording.
-        panel.Children.Add(Note(
-            "Needs your own account and API key. Free up to a monthly limit, then billed to you.",
-            Tone.Warning));
+        panel.Children.Add(Note("Needs your own account and API key. Free up to a monthly limit.", Tone.Warning));
+        panel.Children.Add(Callout(UnityGameTranslator.Common.Endpoints.OnlineCost, Tone.Warning));
         panel.Children.Add(Note("The key is stored encrypted on this machine."));
 
         return panel;

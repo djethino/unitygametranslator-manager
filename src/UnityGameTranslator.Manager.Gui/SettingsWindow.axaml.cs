@@ -540,9 +540,9 @@ public sealed class SettingsWindow : Window
         // require an account of your own, and the free allowance is a property of that account.
         //
         // ⚠ Amber: it is about the reader's money. The storage line is a plain fact, apart.
-        _apiPanel.Children.Add(Note(
-            "Needs your own account and API key. Free up to a monthly limit, then billed to you.",
-            Tone.Warning));
+        _apiPanel.Children.Add(Note("Needs your own account and API key. Free up to a monthly limit.", Tone.Warning));
+        // what a paid service costs: the one sentence the mod, the Manager and the website say (Endpoints.OnlineCost, user 2026-11-23)
+        _apiPanel.Children.Add(Callout(Endpoints.OnlineCost, Tone.Warning));
         _apiPanel.Children.Add(Note("The key is stored encrypted on this machine."));
 
         return Card("Google / DeepL", null, _apiPanel);
@@ -658,9 +658,7 @@ public sealed class SettingsWindow : Window
         // 🔴 Said in this card whatever the address (user, 2026-11-23): a test sends dozens of requests,
         // and an online service bills each one. The line under the address says where THIS address
         // stands; this one is always there.
-        _aiPanel.Children.Add(Callout(
-            "Online AI services bill every request. A test sends dozens of requests: the cost can be very high. "
-            + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning));
+        _aiPanel.Children.Add(Callout(Endpoints.OnlineCost, Tone.Warning));
 
         // Tries what is on this screen — address, key and model as typed, applied or not — and writes
         // nothing. The card is only on screen when AI is the chosen service (ShowBackendCards), so the

@@ -167,8 +167,7 @@ public sealed class SmartChoicesBlock : StackPanel
     /// </summary>
     public void ShowTests(SmartActionTests tests)
     {
-        _costWarning ??= Callout("Online AI services bill every request. A test sends dozens, a Smart pass thousands: the cost can be very high. "
-                                 + "A model on your own computer is free and keeps the game's texts private.", Tone.Warning);
+        _costWarning ??= Callout(UnityGameTranslator.Common.Endpoints.OnlineCost, Tone.Warning);
         if (!Children.Contains(_costWarning)) Children.Insert(0, _costWarning);
         if (_testLanguages is not null) Children.Remove(_testLanguages);
         _testLanguages = LanguagesRow(tests);

@@ -10,8 +10,9 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Task">What the model is doing for it, as the person reads it: « Waiting for the model m… », « 1,204 characters received », « Asking again (2 of 2)… »; null when nothing is asked.</param>
 /// <param name="Unanswered">How many questions have no answer so far in this run.</param>
 /// <param name="Part">The part of the step in hand, when the step is made of several (the checks of step 6: « texts in capitals »); null otherwise.</param>
+/// <param name="Time">The clock of the pass (its start, this run's start, the time it ran before), once the run has begun.</param>
 /// <param name="SilentFor">How long since the model last said anything for the task in hand (a fragment, or the question sent); null when nothing is asked. No fragment arriving IS the sign of a question that is not being answered: it is said as the fact it is, and the screen reads it again every second.</param>
-public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left, string? Stage = null, string? Task = null, int Unanswered = 0, TimeSpan? SilentFor = null, string? Part = null)
+public sealed record ProgressSnapshot(string? Phase, string Unit, int Done, int? Total, TimeSpan? Left, string? Stage = null, string? Task = null, int Unanswered = 0, TimeSpan? SilentFor = null, string? Part = null, bool Asked = false, PassTime? Time = null)
 {
     /// <summary>« question 12 of 80 », « text 1,204 of 8,376 », « place 40 »: what is done so far, as the person reads it.</summary>
     public string Words => Total is { } total ? $"{Unit} {Math.Min(Done + 1, total):N0} of {total:N0}" : $"{Unit} {Done + 1:N0}";
@@ -35,7 +36,9 @@ public sealed class PassProgress
     private TimeSpan _sentTime, _pending;
     private string? _stage, _task, _part;
     private int _unanswered;
+    private bool _asked;   // a question of this phase went to the model (Doing, Sent): until then, every one done was read back
     private DateTime _taskAt;
+    private PassTime? _time;
     private readonly Func<DateTime> _now;
 
     /// <param name="now">The clock; the checks hold it still.</param>
@@ -44,7 +47,14 @@ public sealed class PassProgress
     /// <summary>The step being asked, and what the model is doing for it, said by the pass as it goes.</summary>
     public void Doing(string? stage, string? task)
     {
-        lock (_lock) { _stage = stage; _task = task; _taskAt = _now(); }
+        lock (_lock) { _stage = stage; _task = task; _taskAt = _now(); if (task is not null) _asked = true; }
+        Changed?.Invoke(Snapshot());
+    }
+
+    /// <summary>The run began: the clock of its pass, said with every picture from now on.</summary>
+    public void Clock(PassTime time)
+    {
+        lock (_lock) { _time = time; }
         Changed?.Invoke(Snapshot());
     }
 
@@ -61,7 +71,7 @@ public sealed class PassProgress
     /// <summary>A phase begins: its unit, and its total when it is known.</summary>
     public void Begin(string phase, string unit, int? total = null)
     {
-        lock (_lock) { _phase = phase; _unit = unit; _total = total; _done = 0; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; _part = null; }
+        lock (_lock) { _phase = phase; _unit = unit; _total = total; _done = 0; _sentQuestions = 0; _sentTime = TimeSpan.Zero; _pending = TimeSpan.Zero; _part = null; _asked = false; }
         Changed?.Invoke(Snapshot());
     }
 
@@ -89,7 +99,7 @@ public sealed class PassProgress
     /// <summary>A request really went to the model and came back, in this long.</summary>
     public void Sent(TimeSpan took)
     {
-        lock (_lock) { _pending += took; }
+        lock (_lock) { _pending += took; _asked = true; }
         Changed?.Invoke(Snapshot());
     }
 
@@ -113,7 +123,8 @@ public sealed class PassProgress
             TimeSpan? silent = _task is not null ? _now() - _taskAt : null;
             // 🔴 the pace measured is the pace of questions that were ANSWERED: a question in hand that has been silent for longer than a whole question took at that pace is not at that pace, and the time left cannot be said
             if (left is not null && silent is { } quiet && quiet > TimeSpan.FromTicks(_sentTime.Ticks / _sentQuestions)) left = null;
-            return new ProgressSnapshot(_phase, _unit, _done, _total, left, _stage, _task, _unanswered, silent, _part);
+            // a question really went to the model in this phase (or is out now): until then every one done was READ from the kept answers
+            return new ProgressSnapshot(_phase, _unit, _done, _total, left, _stage, _task, _unanswered, silent, _part, _asked, _time);
         }
     }
 

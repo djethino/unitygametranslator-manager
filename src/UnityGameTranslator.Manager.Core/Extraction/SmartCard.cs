@@ -43,8 +43,19 @@ public static class SmartCard
 
     /// <summary>How far the step in hand is: « 22 of 104 (21 %) » when the step knows its total, « 12 questions so far » when it cannot say.</summary>
     public static string CountLine(ProgressSnapshot snap) =>
-        snap.Part is { } part ? $"Checking {part}: {Composition.Amount(snap.Done, snap.Unit, snap.Unit + "s")} so far"
+        Rereading(snap) ? (snap.Total is { } all && all > 0 ? $"Already answered: {snap.Done:N0} of {all:N0} answers read back ({Math.Min(100, snap.Done * 100 / all)} %)" : $"Already answered: {snap.Done:N0} answers read back")
+        : snap.Part is { } part ? $"Checking {part}: {Composition.Amount(snap.Done, snap.Unit, snap.Unit + "s")} so far"
         : snap.Total is { } total && total > 0 ? $"{snap.Done:N0} of {total:N0} ({Math.Min(100, snap.Done * 100 / total)} %)" : $"{snap.Done:N0} {snap.Unit}s so far";
+
+    /// <summary>
+    /// The step in hand is only READ BACK: every question so far had its answer kept from an earlier run, none went to the model. A pass
+    /// that goes on after a pause or a reset passes again through the steps already done this way, fast — and the card says so, or the
+    /// person believes it started again from zero (user, 2026-11-23: « il ne faut pas que l'utilisateur croie que ça repart à 0 »).
+    /// </summary>
+    public static bool Rereading(ProgressSnapshot snap) => !snap.Asked && snap.Done > 0;
+
+    /// <summary>The task line while a step is only read back.</summary>
+    public const string RereadingTask = "Current task: reading back the answers kept from the last run. Nothing done is asked again.";
 
     /// <summary>« Nothing received for 12 s » once the question in hand has said nothing for a second; empty otherwise. The fact, never a verdict.</summary>
     public static string SilentLine(ProgressSnapshot snap) =>

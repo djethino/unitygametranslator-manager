@@ -215,6 +215,8 @@ public sealed class SmartGameState
         string calibration = StoredCalibration.PathIn(folder);
         if (File.Exists(calibration)) File.Delete(calibration);
         KeptFamilies.Delete(folder);
+        // the pass begins again from nothing: so does its clock
+        PassTimes.Delete(folder);
         // what the phases made of those answers goes with them
         PhaseStore.DeleteAll(folder);
         return (state.Answers, state.Bytes);

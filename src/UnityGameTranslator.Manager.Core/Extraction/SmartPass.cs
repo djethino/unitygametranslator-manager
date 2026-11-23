@@ -154,6 +154,8 @@ public static class SmartPassRunner
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
         var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
+        // the clock of the pass: its start kept across pauses, this run's start now, the time added when it ends however it ends
+        request.Progress?.Clock(PassTimes.Begin(request.Folder, DateTimeOffset.Now));
 
         try
         {
@@ -230,6 +232,7 @@ public static class SmartPassRunner
         {
             // the pass ended, was stopped or failed: what it was answered is asked of the disk now, once
             ledger.Settle();
+            PassTimes.End(request.Folder, DateTimeOffset.Now);
         }
     }
 

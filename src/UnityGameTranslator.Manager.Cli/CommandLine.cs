@@ -1149,6 +1149,7 @@ public static class CommandLine
                 else { File.WriteAllText(completeTo, completed.Json); Console.WriteLine("COMPLETED " + completed.Announcement + "; file " + completeTo); }
             }
         }
+        if (PassTimes.Read(work) is { } time) Console.WriteLine("TIME " + PassTimes.Line(time, DateTimeOffset.Now, running: false));
         Console.WriteLine(Journal.DetailsIn);
         return outcome.Said is null ? 0 : 4;
     }

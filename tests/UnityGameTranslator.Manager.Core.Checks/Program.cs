@@ -232,6 +232,8 @@ internal static class Program
         Run("PhaseChecks.Reading", PhaseChecks.Reading);
         Run("SmartKindWordsChecks.Words", SmartKindWordsChecks.Words);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
+        Run("PassProgressChecks.ReadBack", PassProgressChecks.ReadBack);
+        Run("PassProgressChecks.Clock", PassProgressChecks.Clock);
         Run("PassProgressChecks.Quiet", PassProgressChecks.Quiet);
         Run("ReplyFormsChecks.Values", ReplyFormsChecks.Values);
         Run("ReplyFormsChecks.NotAnAnswer", ReplyFormsChecks.NotAnAnswer);

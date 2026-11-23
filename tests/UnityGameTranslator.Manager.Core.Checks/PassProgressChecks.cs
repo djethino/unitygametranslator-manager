@@ -38,6 +38,60 @@ internal static class PassProgressChecks
         Program.Check(progress.Snapshot().SilentFor is null, "between questions nothing is silent", "");
     }
 
+    /// <summary>A step only read back from kept answers says so, not that it runs again from zero (user, 2026-11-23).</summary>
+    public static void ReadBack()
+    {
+        Program.Section("Progress: a step read back from its kept answers says so");
+        var progress = new PassProgress();
+        progress.Begin("families", "question", 40);
+        for (int i = 0; i < 12; i++) progress.Tick();
+        var reading = progress.Snapshot();
+        Program.Check(!reading.Asked && SmartCard.Rereading(reading) && SmartCard.CountLine(reading).StartsWith("Already answered: 12 of 40", StringComparison.Ordinal),
+            "questions done with nothing sent: « Already answered », never the count of a step that runs", SmartCard.CountLine(reading));
+        progress.Sent(TimeSpan.FromSeconds(2)); progress.Tick();
+        var asking = progress.Snapshot();
+        Program.Check(asking.Asked && !SmartCard.Rereading(asking) && SmartCard.CountLine(asking).StartsWith("13 of 40", StringComparison.Ordinal),
+            "once a question goes to the model, the step's ordinary count", SmartCard.CountLine(asking));
+        progress.Begin("filter", "place", 10);
+        progress.Tick();
+        Program.Check(SmartCard.Rereading(progress.Snapshot()), "the next step begins as read back again until it asks", SmartCard.CountLine(progress.Snapshot()));
+    }
+
+    public static void Clock()
+    {
+        Program.Section("Progress: the clock of a pass — started, resumed, ended, this run, in all");
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-pass-time-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var t0 = new DateTimeOffset(DateTime.Today.AddHours(10));
+            var first = PassTimes.Begin(folder, t0);
+            string running = PassTimes.Line(first, t0.AddMinutes(10), running: true);
+            Program.Check(running == $"Started {PassTimes.At(t0, t0)} · Running for 10 min", "a first run says its start and how long it runs, no total yet", running);
+            PassTimes.End(folder, t0.AddMinutes(15));
+            string ended = PassTimes.Line(PassTimes.Read(folder)!, t0.AddMinutes(20), running: false);
+            Program.Check(ended == $"Started {PassTimes.At(t0, t0)} · Ended {PassTimes.At(t0.AddMinutes(15), t0)} · Total 15 min", "a stopped pass says when it ended and how long it ran", ended);
+
+            // 🔴 a pause is not a new pass: the start stays, the total adds up, the pause is not counted
+            var resumed = PassTimes.Begin(folder, t0.AddMinutes(60));
+            string again = PassTimes.Line(resumed, t0.AddMinutes(65), running: true);
+            Program.Check(again == $"Started {PassTimes.At(t0, t0)} · Resumed {PassTimes.At(t0.AddMinutes(60), t0)} · Running for 5 min · Total 20 min",
+                "a run taken up again keeps the pass's start, says when it resumed, and counts both runs, never the pause", again);
+            PassTimes.End(folder, t0.AddMinutes(70));
+            Program.Check(PassTimes.Read(folder)!.Before == TimeSpan.FromMinutes(25), "the second run joins the total when it ends", PassTimes.Read(folder)!.Before.ToString());
+            Program.Check(PassTimes.End(folder, t0.AddMinutes(80)) is null && PassTimes.Read(folder)!.Before == TimeSpan.FromMinutes(25), "an end with no run in hand adds nothing", PassTimes.Read(folder)!.Before.ToString());
+
+            Program.Check(PassTimes.At(t0.AddDays(-1), t0).Contains(' '), "another day is said with its date", PassTimes.At(t0.AddDays(-1), t0));
+
+            // the whole Reset begins the pass again from nothing, and its clock with it
+            SmartGameState.DeleteAnswers(folder);
+            Program.Check(PassTimes.Read(folder) is null, "deleting every answer deletes the clock: the next run is a new pass", File.Exists(Path.Combine(folder, PassTimes.FileName)) ? "still there" : "");
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
     public static void Counting()
     {
         Program.Section("Progress: question N of M, and the most the rest can take");

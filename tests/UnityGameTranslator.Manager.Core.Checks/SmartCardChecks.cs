@@ -41,7 +41,8 @@ internal static class SmartCardChecks
     {
         Program.Section("The Smart card: the head follows the pass, and only the step in hand is open");
 
-        var snap = new ProgressSnapshot("formatting", "unit", 22, 104, null, "shaping", "m: 2,411 characters received", 0, TimeSpan.FromSeconds(12));
+        // a question is in hand: the progress says it was asked (PassProgress.Doing), as it does in every real pass
+        var snap = new ProgressSnapshot("formatting", "unit", 22, 104, null, "shaping", "m: 2,411 characters received", 0, TimeSpan.FromSeconds(12), Asked: true);
         Program.Check(SmartCard.CountLine(snap) == "22 of 104 (21 %)" && SmartCard.SilentLine(snap) == "Nothing received for 12 s",
             "the head says how far the step is, and that the question in hand has said nothing for 12 s", SmartCard.CountLine(snap) + " / " + SmartCard.SilentLine(snap));
         Program.Check(SmartCard.CountLine(snap with { Total = null, Done = 12, Unit = "question" }) == "12 questions so far" && SmartCard.SilentLine(snap with { SilentFor = TimeSpan.FromMilliseconds(300) }) == "" && SmartCard.SilentLine(snap with { SilentFor = null }) == "",

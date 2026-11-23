@@ -110,6 +110,25 @@ public partial class MainWindow
         row.Children.Add(new TextBlock { Text = head.State, FontWeight = Avalonia.Media.FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextPrimary") });
         block.Children.Add(row);
 
+        // the clock of the pass, under its state: started, resumed, ended, how long this run and the pass in all (PassTimes.Line); read again every second while it runs
+        var clockLine = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") };
+        void ShowClock()
+        {
+            var time = run is { Running: true } ? (run.Snap ?? run.Pass.Snapshot()).Time : PassTimes.Read(folder);
+            clockLine.Text = time is null ? "" : PassTimes.Line(time, DateTimeOffset.Now, run is { Running: true });
+            clockLine.IsVisible = clockLine.Text.Length > 0;
+        }
+
+        ShowClock();
+        block.Children.Add(clockLine);
+        if (run is { Running: true })
+        {
+            var ticking = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            ticking.Tick += (_, _) => { if (!run.Running) ticking.Stop(); else ShowClock(); };
+            clockLine.AttachedToVisualTree += (_, _) => ticking.Start();
+            clockLine.DetachedFromVisualTree += (_, _) => ticking.Stop();
+        }
+
         // 🔴 where the eye lands says how far the pass is, as the step says it (the same words, SmartCard.CountLine) and the silence of the question in hand; kept as the pass goes
         if (run is { Running: true })
         {
@@ -312,7 +331,8 @@ public partial class MainWindow
         {
             string kind = snap.Stage is null ? "" : SmartKinds.Of(PassSteps.Of(snap.Stage)?.Kind ?? snap.Stage)?.Label ?? snap.Stage;
             run.ShowHead?.Invoke(snap);
-            task.Text = "Current task: " + (kind.Length == 0 ? "starting" : kind) + (snap.Task is { } doing ? " — " + doing : "");
+            task.Text = SmartCard.Rereading(snap) ? SmartCard.RereadingTask
+                : "Current task: " + (kind.Length == 0 ? "starting" : kind) + (snap.Task is { } doing ? " — " + doing : "");
             bar.IsIndeterminate = SmartCard.StepFraction(snap) is null;
             bar.Value = SmartCard.StepFraction(snap) ?? 0;
 

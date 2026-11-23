@@ -59,7 +59,8 @@ public sealed class SmartChoicesBlock : StackPanel
 
     /// <param name="title">The title of the first row: « All actions ».</param>
     /// <param name="modelRowExtra">What sits beside the model of All actions and acts on its list (the Refresh that reads the server).</param>
-    public SmartChoicesBlock(string title, Control? modelRowExtra)
+    /// <param name="perActionOpen">Whether « Per action » starts unfolded: in Smart defaults, where each action is set and tested; folded on a game's Smart tab (user, 2026-11-23).</param>
+    public SmartChoicesBlock(string title, Control? modelRowExtra, bool perActionOpen = false)
     {
         Spacing = 10;
 
@@ -95,7 +96,7 @@ public sealed class SmartChoicesBlock : StackPanel
         {
             Header = _perActionHeader,
             Content = body,
-            IsExpanded = false,
+            IsExpanded = perActionOpen,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Children.Add(_perAction);

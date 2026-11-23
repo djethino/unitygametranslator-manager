@@ -87,7 +87,7 @@ public sealed class SmartDefaultsWindow : Window
 
         var refresh = new Button { Content = "Refresh", FontSize = 12 };
         Busy.OnClick(refresh, () => ReadModelsAsync(asked: true));
-        _choices = new SmartChoicesBlock("All actions", refresh);
+        _choices = new SmartChoicesBlock("All actions", refresh, perActionOpen: true);
         _choices.Changed += (_, _) => { RefreshApply(); RefreshTests(); };
         layout.Children.Add(_choices);
 

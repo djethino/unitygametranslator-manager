@@ -58,8 +58,9 @@ a judgement is needed. Lines a person wrote or checked are never changed. The re
 the game with **Apply**, after a backup.
 
 A pass asks thousands of questions: with a local model it can take hours, and it uses the graphics
-card and memory the whole time. The game must be closed — so a bigger model than the one used in
-game has room here.
+card and memory the whole time. The game must be closed. When you translate while playing, the
+model shares the graphics card's memory with the game, so it has to stay small; during a pass the
+model has the whole card, so a bigger one fits.
 
 > **Online AI services cost money.** They bill every request, and a Smart pass sends a great many.
 > The cost is yours: check your provider's prices and limits first. A model on your own computer

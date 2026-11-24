@@ -56,5 +56,64 @@ internal static class TemplateDeductionChecks
         });
         Program.Check(cased.Templates.Count == 0, "a text whose translation the sentence writes with another first letter is no witness: the template would show « Krok » where the line says « krok »",
             string.Join(" | ", cased.Report));
+
+        Settling();
+    }
+
+    /// <summary>
+    /// 5. What the display would SHOW once the covered lines are gone (§16): each case is a way a real file broke the promise « word for word »,
+    /// written with invented texts. A line the display would show otherwise stays.
+    /// </summary>
+    private static void Settling()
+    {
+        Program.Section("Optimization: a covered line is one the display shows word for word");
+
+        // the text inside the key, letter for letter: « Well, hi! » holds no line « Hi! » for the display, which looks « hi! » up as written
+        var letter = TemplateDeduction.Run(new List<KeyValuePair<string, TranslationLine>>
+        {
+            L("Hi!", "Hej!"), L("Bye!", "Hejdå!"), L("Well, hi!", "Hej!"), L("Well, bye!", "Hejdå!"),
+        });
+        Program.Check(!letter.Templates.Any(t => t.Covered.Count > 0), "a text of the file found in a key written with another case fills no slot: the display would find no line for it",
+            string.Join(" | ", letter.Report));
+
+        // the display takes the most specific template that fits, not the one that deduced the line: « keeper: [!T*0] » (8 fixed characters) answers before
+        // « [!T*0] #end » (5), and shows the speaker the line's translation had dropped
+        var specific = TemplateDeduction.Run(new List<KeyValuePair<string, TranslationLine>>
+        {
+            L("Hello.", "Hej."), L("Goodbye.", "Hejdå."), L("Thanks.", "Tack."),
+            L("keeper: Hello.", "keeper: Hej."), L("keeper: Goodbye.", "keeper: Hejdå."), L("keeper: Thanks.", "Tack."),
+            L("Hello. #end", "Hej. #end"), L("Goodbye. #end", "Hejdå. #end"), L("keeper: Thanks. #end", "Tack. #end"),
+        });
+        var all = specific.Templates.SelectMany(t => t.Covered).ToList();
+        Program.Check(specific.Templates.Any(t => t.Key == "[!T*0] #end") && specific.Templates.Any(t => t.Key == "keeper: [!T*0]"),
+            "the two frames are templates", string.Join(" | ", specific.Report));
+        Program.Check(!all.Contains("keeper: Thanks. #end") && all.Contains("Hello. #end") && all.Contains("keeper: Hello."),
+            "a line one template reproduces but a more specific one would show otherwise stays; the others go", string.Join(" | ", all));
+
+        // the display looks a hole's text up ONE level deep: a covered line whose text is covered in turn by a template is shown; two levels down it is not
+        var deep = TemplateDeduction.Run(new List<KeyValuePair<string, TranslationLine>>
+        {
+            L("Rope", "Rep"), L("Hook", "Krok"),
+            L("Note: Rope", "Obs: Rep"), L("Note: Hook", "Obs: Krok"),
+            L("Rope (old)", "Rep (gammal)"), L("Hook (old)", "Krok (gammal)"),
+            L("Ask: Rope", "Fråga: Rep"), L("Ask: Hook", "Fråga: Krok"),
+            L("Note: Rope (old)", "Obs: Rep (gammal)"), L("Ask: Note: Rope (old)", "Fråga: Obs: Rep (gammal)"),
+        });
+        var deepCovered = deep.Templates.SelectMany(t => t.Covered).ToList();
+        Program.Check(deepCovered.Contains("Note: Rope (old)") && deepCovered.Contains("Rope (old)"),
+            "a covered line whose text is itself covered goes: the display resolves the text through its template, one level", string.Join(" | ", deepCovered));
+        Program.Check(!deepCovered.Contains("Ask: Note: Rope (old)"),
+            "a line that would need two levels stays: the display looks no deeper", string.Join(" | ", deep.Report));
+
+        // a key of the file with holes of another shape is a template too, and fits first when it is as specific and written earlier: what it shows is
+        // not this replay's to compute, so the line stays
+        var other = TemplateDeduction.Run(new List<KeyValuePair<string, TranslationLine>>
+        {
+            L("Command: [!v*0] failed: [!v*1]", "Kommando: [!v*0] misslyckades: [!v*1]"),
+            L("Jump", "Hopp"), L("Run", "Spring"),
+            L("Command: Jump failed: [!v*0]", "Kommando: Hopp misslyckades: [!v*0]"), L("Command: Run failed: [!v*0]", "Kommando: Spring misslyckades: [!v*0]"),
+        });
+        Program.Check(other.Templates.Any(t => t.Key == "Command: [!T*0] failed: [!v*0]") && other.Templates.All(t => t.Covered.Count == 0),
+            "a line that a template of another shape of the file fits first stays", string.Join(" | ", other.Report));
     }
 }

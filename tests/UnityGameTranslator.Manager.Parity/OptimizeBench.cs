@@ -107,6 +107,16 @@ internal static class OptimizeChain
 
         Console.WriteLine($"PERSON  lines a person stands behind: {before.Count(p => p.Value.Tag is "H" or "V" or "S" && !string.IsNullOrEmpty(p.Value.Value)):N0} · changed {touched:N0} · removed {removed:N0}");
         Console.WriteLine($"FORMAT  {UnityGameTranslator.Manager.Core.Install.FormatGuard.FormatOf(applied.Json)} · {after.Count:N0} lines");
+
+        // --out <folder>: the file Apply would write and the lines it takes out, for the mod's own display to replay (Core.Checks `retired`)
+        if (args.Contains("--out"))
+        {
+            string folder = args[Array.IndexOf(args, "--out") + 1];
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "translation.json"), applied.Json);
+            File.WriteAllText(Path.Combine(folder, "retired.json"), System.Text.Json.JsonSerializer.Serialize(made.Retired));
+            Console.WriteLine($"WRITTEN {folder}");
+        }
         return 0;
     }
 

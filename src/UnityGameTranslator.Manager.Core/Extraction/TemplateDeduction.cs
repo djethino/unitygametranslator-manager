@@ -59,6 +59,8 @@ public static class TemplateDeduction
         foreach (string key in order)
             foreach (var place in LinkFinding.TextsWithin(fillers, key))
             {
+                // the text as the key writes it, letter for letter: the display looks the hole's text up as written (« Well, hi! » is not filled by « Hi! »)
+                if (place.End - place.Start != place.Key.Length || string.CompareOrdinal(key, place.Start, place.Key, 0, place.Key.Length) != 0) continue;
                 string frame = key.Substring(0, place.Start) + Slot + key.Substring(place.End);
                 if (!frames.TryGetValue(frame, out var at)) frames[frame] = at = new List<(string, string)>();
                 at.Add((key, place.Key));
@@ -132,8 +134,121 @@ public static class TemplateDeduction
             templates.Add(new DeducedTemplate(frame, best.Key, inFileOrder, disagree, filled));
             report.Add($"ACCEPTED {frame} → {best.Key}  ({best.Value.Count} of {gave} lines agree, {inFileOrder.Count} covered, {disagree.Count} disagree)");
         }
-        return new TemplateDeductionResult(templates, newLines, report);
+        return Settle(lines, value, templates, newLines, report);
     }
+
+    /// <summary>
+    /// 5. WHAT THE DISPLAY WOULD SHOW once the covered lines are gone — the promise is « word for word », and each template was judged alone. Three
+    /// ways it broke on a real file (analyse/smart-optimisation-conception.md §16): the display takes the MOST SPECIFIC template that fits (« keeper:
+    /// [!T*0] » before « [!T*0] #end »), not the one that deduced the line; it looks a hole's text up as a line, a template, one level deep —
+    /// so a covered line used as another's text is resolved through its own template, or not at all two levels down; and a line that differs from
+    /// a kept one only by case is answered by that line before any template. So each covered line is replayed as the display does it, with the
+    /// lines that stay: a line whose replay is not its own translation stays, and the replay runs again until nothing moves (a line that stays can
+    /// change another's replay). A text added for lines that all stayed is no longer added. The mod's own display is the judge on a whole file
+    /// (Core.Checks `retired`, over the bench's `--optimize-chain --out`); this replay follows its rungs, it does not replace them.
+    /// </summary>
+    private static TemplateDeductionResult Settle(IReadOnlyList<KeyValuePair<string, TranslationLine>> lines, Dictionary<string, string> value,
+                                                  List<DeducedTemplate> templates, List<KeyValuePair<string, string>> newLines, List<string> report)
+    {
+        // every template the display will hold, the most specific first and the first written for two as specific (the display's own order): those
+        // the file already had, then the deduced ones, written after them. A key of the file with holes of another shape (« Command: [!v*0] failed:
+        // [!v*1] », whose number's slot the display lets hold a word) is a template too, whose answer this replay does not
+        // compute: where it fits before the one that would answer, the line's replay is unknown and the line stays
+        var frames = new List<Frame>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var (key, line) = lines[i];
+            if (string.IsNullOrEmpty(line.Value) || !Holes.IsMatch(key)) continue;
+            bool open = LineMarkers.OpenSlots(key).Count == 1 && Holes.Matches(key).Count == 1 && key.Contains(Slot, StringComparison.Ordinal) && line.Value!.Contains(Slot, StringComparison.Ordinal);
+            frames.Add(open ? Frame.Of(key, line.Value!, i) : Frame.Other(key, i));
+        }
+        for (int i = 0; i < templates.Count; i++) frames.Add(Frame.Of(templates[i].Key, templates[i].Value, lines.Count + i));
+        frames.Sort((a, b) => a.Specificity != b.Specificity ? b.Specificity.CompareTo(a.Specificity) : a.Sequence.CompareTo(b.Sequence));
+
+        var covered = templates.ToDictionary(t => t.Key, t => t.Covered.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var gone = new HashSet<string>(covered.Values.SelectMany(c => c), StringComparer.Ordinal);
+        var added = newLines.ToDictionary(n => n.Key, n => n.Value, StringComparer.Ordinal);
+        var stayed = new List<string>();
+
+        for (bool moved = true; moved;)
+        {
+            moved = false;
+            // the lines that stay, and the same keys folded: the display's case rung answers a covered line from a kept one written otherwise
+            // (in capitals as the socle writes them, Names.Fold: Unicode's own mapping, never the runtime's — the display's case rung reads the same)
+            var folded = new HashSet<string>(value.Keys.Where(k => !gone.Contains(k)).Concat(added.Keys).Select(k => Names.Fold(k)), StringComparer.Ordinal);
+            string? Kept(string text) => !gone.Contains(text) && value.TryGetValue(text, out var v) ? v : added.TryGetValue(text, out var a) ? a : null;
+
+            string? Shown(string text, int depth)
+            {
+                foreach (var f in frames)
+                {
+                    if (text.Length <= f.Start.Length + f.End.Length || !text.StartsWith(f.Start, StringComparison.Ordinal) || !text.EndsWith(f.End, StringComparison.Ordinal)) continue;
+                    if (f.Shape is not null)
+                    {
+                        // a template of another shape that is still a line of the file and fits: the display tries it first, the replay cannot say what it shows
+                        if (!gone.Contains(f.Key) && !string.Equals(f.Key, text, StringComparison.Ordinal) && f.Shape.IsMatch(text)) return null;
+                        continue;
+                    }
+                    // the hole as the display cuts it: at word edges — a number's slot inside it is the hole's own (« Thanks. #[!v*0] »)
+                    if (!WordGlue.EdgeBefore(text, f.Start.Length) || !WordGlue.EdgeAfter(text, text.Length - f.End.Length)) continue;
+                    string hole = text.Substring(f.Start.Length, text.Length - f.Start.Length - f.End.Length);
+                    string? inside = Kept(hole) ?? (depth == 0 ? Shown(hole, 1) : null);
+                    if (inside is not null) return f.Value.Replace(Slot, inside, StringComparison.Ordinal);
+                }
+                return null;
+            }
+
+            foreach (string key in gone.ToList())
+            {
+                bool otherCase = folded.Contains(Names.Fold(key));
+                string? shown = otherCase ? null : Shown(key, 0);
+                if (shown == value[key]) continue;
+                gone.Remove(key);
+                stayed.Add(key);
+                moved = true;
+                report.Add(otherCase ? $"STAYS    {key}: a line that stays differs from it only by case, and answers for it first"
+                                     : $"STAYS    {key}: the display would show « {shown ?? "nothing"} », not « {value[key]} »");
+            }
+
+            // a text added only for lines that stayed is not added: nothing would show it
+            var used = new HashSet<string>(templates.SelectMany(t => t.Fillers.Where(f => gone.Contains(f.Key)).Select(f => f.Value)), StringComparer.Ordinal);
+            foreach (string text in added.Keys.Where(k => !used.Contains(k)).ToList()) { added.Remove(text); moved = true; }
+        }
+
+        var settled = templates.Select(t => t with
+        {
+            Covered = t.Covered.Where(gone.Contains).ToList(),
+            Fillers = t.Fillers.Where(f => gone.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal),
+        }).ToList();
+        report.Add($"SETTLED  {stayed.Count} lines stay: the display would not show them word for word without their own line");
+        return new TemplateDeductionResult(settled, newLines.Where(n => added.ContainsKey(n.Key)).ToList(), report);
+    }
+
+    /// <summary>A template as the display ranks it: its fixed text around the slot, its translation's, and how specific it is — the key's length less its holes.</summary>
+    /// <param name="Shape">For a template of another shape (<see cref="Other"/>): what it matches, its holes each one text or more; null for one with a single open slot.</param>
+    private sealed record Frame(string Key, string Start, string End, string Value, int Specificity, int Sequence, System.Text.RegularExpressions.Regex? Shape)
+    {
+        public static Frame Of(string key, string translation, int sequence)
+        {
+            int at = key.IndexOf(Slot, StringComparison.Ordinal);
+            return new Frame(key, key.Substring(0, at), key.Substring(at + Slot.Length), translation, key.Length - Holes.Matches(key).Sum(m => m.Length), sequence, null);
+        }
+
+        public static Frame Other(string key, int sequence)
+        {
+            var holes = Holes.Matches(key);
+            var pattern = new System.Text.StringBuilder("^");
+            int from = 0;
+            foreach (System.Text.RegularExpressions.Match m in holes) { pattern.Append(System.Text.RegularExpressions.Regex.Escape(key.Substring(from, m.Index - from))).Append("(.+?)"); from = m.Index + m.Length; }
+            pattern.Append(System.Text.RegularExpressions.Regex.Escape(key.Substring(from))).Append('$');
+            var first = holes[0]; var last = holes[holes.Count - 1];
+            return new Frame(key, key.Substring(0, first.Index), key.Substring(last.Index + last.Length), string.Empty, key.Length - holes.Sum(m => m.Length), sequence,
+                             new System.Text.RegularExpressions.Regex(pattern.ToString(), System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+        }
+    }
+
+    /// <summary>A hole of a template's key, as the display counts it out of its fixed length: a marker of the format 2 (`[!T*0]`, `[!L*list]`) or a number's slot (`[!v*0]`).</summary>
+    private static readonly System.Text.RegularExpressions.Regex Holes = new(@"\[![A-Za-z]\*[^\[\]]+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The sentence's translation with the text's translation — found once, written exactly as the text's line writes it — replaced by the slot; null otherwise.</summary>
     private static string? TranslatedFrame(string sentence, string filler)

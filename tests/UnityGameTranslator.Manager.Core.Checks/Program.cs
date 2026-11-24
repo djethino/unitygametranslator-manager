@@ -231,6 +231,13 @@ internal static class Program
         Run("PhaseChecks.Erasing", PhaseChecks.Erasing);
         Run("PhaseChecks.Reading", PhaseChecks.Reading);
         Run("SmartKindWordsChecks.Words", SmartKindWordsChecks.Words);
+        Run("OptimizationInputChecks.Reading", OptimizationInputChecks.Reading);
+        Run("OptimizationInputChecks.Refusing", OptimizationInputChecks.Refusing);
+        Run("ColdFileLinksChecks.Writing", ColdFileLinksChecks.Writing);
+        Run("MainPassExistingChecks.Existing", MainPassExistingChecks.Existing);
+        Run("MainPassExistingChecks.Terms", MainPassExistingChecks.Terms);
+        Run("OptimizationPlanChecks.Planning", OptimizationPlanChecks.Planning);
+        Run("OptimizationPlanChecks.Phases", OptimizationPlanChecks.Phases);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
         Run("PassProgressChecks.ReadBack", PassProgressChecks.ReadBack);
         Run("PassProgressChecks.Clock", PassProgressChecks.Clock);

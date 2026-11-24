@@ -54,11 +54,13 @@ public static class MainPass
     /// <param name="askLine">A text and its note to its translation, or null.</param>
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
+    /// <param name="existing">The translations the texts ALREADY have (a translation file being optimized), by text: such a text is not asked, its line is the answer, and the checks that follow read it like any other. Null: every text is asked (the extraction).</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
                                      Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null,
-                                     Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null)
+                                     Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null,
+                                     IReadOnlyDictionary<string, string>? existing = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -74,24 +76,12 @@ public static class MainPass
         var syntax = termSyntax ?? TermSyntax.None;
 
         // the terms the game writes between its own delimiters first: a text that holds one is asked with its word
-        var holders = GlossaryQuestions.Holders(keys, syntax);
-        var terms = new Dictionary<string, string>(StringComparer.Ordinal);
-        // 🔴 What a person's own lines say about how a term is written is read BEFORE the model is asked (the socle's `TermEvidence`): a word their lines hold is the term's word and no question is put;
-        // a contradiction in their lines is said, and never rewritten to agree. A term nobody wrote (no line, too thin, a block shared with another term, a tie) is asked as it always was.
-        var evidence = evidenceOf?.Invoke(holders.Select(h => h.Term).ToList()).ToDictionary(r => r.Term, StringComparer.Ordinal) ?? new Dictionary<string, TermEvidenceResult>(StringComparer.Ordinal);
-        int fromEvidence = 0;
-        string? Decided(GlossaryHolder holder)
-        {
-            if (!evidence.TryGetValue(holder.Term, out var said) || said is not { Verdict: TermEvidenceVerdict.Word, Word: { } written }) return null;
-            fromEvidence++;
-            return written;
-        }
-
-        foreach (var holder in holders.Where(h => h.Kind == TermKind.BetweenDelimiters))
-        {
-            var word = Decided(holder) ?? GlossaryQuestions.Ask(holder, targetLanguage, earlier, askTerm, syntax);
-            if (word is not null) terms[holder.Id] = word;
-        }
+        // 🔴 What a person's own lines say about how a term is written is read BEFORE the model is asked (the socle's `TermEvidence`, in <see cref="TermPass"/>): a word their lines hold is the term's word and no
+        // question is put; a contradiction in their lines is said, and never rewritten to agree. A term nobody wrote is asked as it always was.
+        var termPass = new TermPass(keys, syntax, evidenceOf);
+        var holders = termPass.Holders;
+        var terms = termPass.Terms;
+        termPass.AskBetweenDelimiters(targetLanguage, earlier, askTerm);
 
         Lap("the terms between delimiters");
         var unanswered = new List<string>();
@@ -114,8 +104,10 @@ public static class MainPass
 
             // what the code proves of an entry of a list comes first, then what its tokens stand for, then its terms (the prototype's order)
             string? note = LineQuestion.Join(entryNotes is not null && entryNotes.TryGetValue(key, out var entryNote) ? entryNote : null, LineQuestion.TokenNote(key, tokens), TermNote(key, targetLanguage, terms, syntax));
-            asked++;
             if (note is not null) { withNote.Add(key); noteOf[key] = note; }
+            // a text the translation ALREADY holds is its answer and is not asked (the optimization of a file): what follows, the checks, reads it as it reads an asked one — with the note it would have been asked with
+            if (existing is not null && existing.TryGetValue(key, out var held)) { lines[key] = held; continue; }
+            asked++;
             if (askLine(key, note) is { } said) lines[key] = said;
             else unanswered.Add(key);
         }
@@ -155,16 +147,7 @@ public static class MainPass
         // The words of names AFTER the texts, so that one Start goes to the end: they are asked shown what their names were just given (as a second launch of the
         // prototype would), and kept only where most of the names hold them. No text of this pass is asked with a word of names, so nothing is asked again for it.
         string? Answered(string text) => lines.TryGetValue(text, out var t) ? t : earlier(text);
-        int dropped = 0;
-        var nameWordIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var holder in holders.Where(h => h.Kind == TermKind.WordOfNames))
-        {
-            if (Decided(holder) is { } fromLines) { terms[holder.Id] = fromLines; nameWordIds.Add(holder.Id); continue; }
-            if (GlossaryQuestions.Ask(holder, targetLanguage, Answered, askTerm, syntax) is not { } word) continue;
-            int holding = holder.Texts.Count(n => Answered(n) is { } was && TextHolds.Holds(was, word));
-            if (holding * 2 <= holder.Texts.Count) dropped++;
-            else { terms[holder.Id] = word; nameWordIds.Add(holder.Id); }
-        }
+        var (dropped, nameWordIds) = termPass.AskWordsOfNames(targetLanguage, Answered, askTerm);
 
         Lap("words of names");
         // A TERM WRITTEN BARE: a text that writes a term, or a name, without asterisks, whose answer lacks its word, is asked again with the glossary. After the words of names (a name's last word is read in
@@ -275,6 +258,6 @@ public static class MainPass
         Lap("derived texts");
         return new MainPassResult(lines, terms, unanswered, asked, holders.Count, termAlone, followers.Count, dropped, markAsked, markKept, capsAsked, capsChanged, sourceAsked, noLine.Count, caseCounts.Asked, caseCounts.Kept,
             lexicon.Splits, lexicon.OneThing, lexicon.Unanswered, lexicon.Asked, lexicon.Kept, mixed.Lines, mixed.Asked, mixed.Kept, mixed.HadNote,
-            realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged, evidence.Values.ToList(), fromEvidence);
+            realigned.Odd, realigned.Answers.Count, bareCounts.Lines, bareCounts.Asked, bareCounts.Changed, givenBackAsked, givenBackChanged, termPass.Evidence, termPass.FromEvidence);
     }
 }

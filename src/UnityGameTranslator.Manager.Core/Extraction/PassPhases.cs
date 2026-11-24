@@ -15,7 +15,11 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Label">What the person reads.</param>
 /// <param name="Steps">The registers of the ledger (<see cref="PassStep.Id"/>) this phase's questions are kept in.</param>
 /// <param name="Kinds">The kinds of action (<see cref="Model.SmartKinds"/>) whose models this phase asks.</param>
-public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds);
+public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds)
+{
+    /// <summary>Whether this phase puts questions to a model at all. A phase that does not (reading a file, finding links) is said so where it is shown, and asks nothing of Smart defaults.</summary>
+    public bool AsksAModel => Kinds.Count > 0;
+}
 
 /// <summary>
 /// ONE OPERATION OF SMART, as the card, the phase records and the ledger know it: its phases in the order they run, the registers of the ledger they hold, the words a person reads for each,
@@ -75,7 +79,11 @@ public static class SmartOperations
 {
     public static readonly SmartOperation Extraction = new("extraction", PassPhases.All, null, "translation", PassPhases.TitleOf, PassPhases.LeftWords, PassPhases.LeftEffect, PassPhases.CountWords);
 
-    public static readonly IReadOnlyList<SmartOperation> All = new[] { Extraction };
+    /// <summary>The optimization of a translation a game already has (a file of the format 1 or 2): its answers live in the `optimization` folder below the game's pass folder.</summary>
+    public static readonly SmartOperation Optimization = new("optimization", OptimizationPhases.All, "optimization", null,
+        OptimizationPhases.TitleOf, OptimizationPhases.LeftWords, OptimizationPhases.LeftEffect, OptimizationPhases.CountWords);
+
+    public static readonly IReadOnlyList<SmartOperation> All = new[] { Extraction, Optimization };
 }
 
 /// <summary>The phases of the extraction, in the order the chain runs them, and the words a person reads for each. Read through <see cref="SmartOperations.Extraction"/> only.</summary>

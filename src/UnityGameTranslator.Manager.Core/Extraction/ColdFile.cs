@@ -138,8 +138,10 @@ public static class ColdFile
     /// <param name="lines">Every line with the fields of the format 2 it holds (`term`, `forms`, `use`, `class`, `oracle`).</param>
     /// <param name="lists">The lists the templates' slots read, by name.</param>
     /// <param name="skipped">What was left out before this step; the refusals are added to it.</param>
+    /// <param name="previous">A line as the file held it before, by its key, when the file is a translation being optimized: what the socle protects (a person's links and refusals, a person's text) is judged against it, so a link a person set stays writable as it was and the machine's other writes are still held to the rule. Null for a file nobody wrote before (the extraction).</param>
     public static ColdFileReading Compose(ColdFileHeader header, IReadOnlyList<KeyValuePair<string, TranslationLine>> lines, IReadOnlyDictionary<string, ColdList> lists,
-                                          IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables, List<ColdFileSkip> skipped, List<string> notes)
+                                          IReadOnlyList<string> tokens, IReadOnlyList<PlayerVariable> variables, List<ColdFileSkip> skipped, List<string> notes,
+                                          Func<string, TranslationLine?>? previous = null)
     {
         var canonical = GameTokenList.Canonical(tokens);
         if (GameTokenList.Refusal(canonical) is { } badTokens) throw new InvalidOperationException(badTokens.Words);
@@ -150,7 +152,7 @@ public static class ColdFile
         var kept = new List<KeyValuePair<string, TranslationLine>>();
         foreach (var p in lines)
         {
-            if (LineWrites.Refusal(p.Key, p.Value, format, k => byKey.TryGetValue(k, out var e) ? e : (TranslationLine?)null, lists.ContainsKey, true, null) is { } refusal)
+            if (LineWrites.Refusal(p.Key, p.Value, format, k => byKey.TryGetValue(k, out var e) ? e : (TranslationLine?)null, lists.ContainsKey, true, previous?.Invoke(p.Key)) is { } refusal)
             { skipped.Add(new ColdFileSkip(p.Key, refusal.Code + ": " + refusal.Words)); continue; }
             kept.Add(p);
         }
@@ -203,6 +205,8 @@ public static class ColdFile
                     + (u.Value.ByClass is { Count: > 0 } byClass ? Map(byClass, 6) : Q(u.Value.Form ?? "0"))))).Append("\n    }");
             if (line.Class is { Count: > 0 }) sb.Append(",\n    \"class\": ").Append(Map(line.Class));
             if (!string.IsNullOrEmpty(line.Oracle)) sb.Append(",\n    \"oracle\": ").Append(Q(line.Oracle!));
+            if (line.Links is { Count: > 0 } links) sb.Append(",\n    \"links\": [\n").Append(string.Join(",\n", links.Select(Link))).Append("\n    ]");
+            if (line.Unlinked is { Count: > 0 } refused) sb.Append(",\n    \"unlinked\": [\n").Append(string.Join(",\n", refused.Select(to => "      {\n        \"to\": " + Q(to) + "\n      }"))).Append("\n    ]");
             sb.Append("\n  },\n");
         }
         sb.Append("  \"_lists\": {\n    \"lists\": ");
@@ -225,6 +229,21 @@ public static class ColdFile
         if (tokens.Count > 0) sb.Append(",\n    \"tokens\": ").Append(Strings(tokens, 4));
         sb.Append("\n  }\n}\n");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// One link of a sentence as the file holds it (spec/translation-file/schema.json, `$defs/link`): the fields it has, in the order the hash writes them (to, form, case, by, was, own).
+    /// Its position in the line's list is the N of the `[!g*N]` of its text; nothing here decides it.
+    /// </summary>
+    private static string Link(LineLink link)
+    {
+        var fields = new List<string> { "        \"to\": " + Q(link.To!) };
+        if (link.Form is not null) fields.Add("        \"form\": " + Q(link.Form));
+        if (link.Case is not null) fields.Add("        \"case\": " + Q(link.Case));
+        if (link.By is not null) fields.Add("        \"by\": " + Q(link.By));
+        if (link.Was is not null) fields.Add("        \"was\": " + Q(link.Was));
+        if (link.Own is not null) fields.Add("        \"own\": " + Q(link.Own));
+        return "      {\n" + string.Join(",\n", fields) + "\n      }";
     }
 
     /// <summary>An object of strings with its keys in the ordinal order of their text (the order the content hash reads them in).</summary>

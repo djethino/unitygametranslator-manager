@@ -56,18 +56,27 @@ public static class SmartPassPlan
     /// <param name="kinds">The kinds of action the pass will ask a model: all of them for a whole pass, those of a phase for a phase run alone. A kind with no model chosen is a reason only if it is asked.</param>
     public static IReadOnlyList<SmartRefusal> Refusals(SmartPassInputs i, IReadOnlyCollection<string>? kinds = null)
     {
-        var refusals = new List<SmartRefusal>();
         if (WhyUnreadable(i.Runtime, i.GamePath) is { } unreadable) return new[] { new SmartRefusal(unreadable, SmartWayOut.None) };
         if (i.CannotApply is { } cannot) return new[] { new SmartRefusal(cannot, SmartWayOut.None) };
+        return SetupRefusals(i.From, i.Into, i.Server, i.ChoiceOf, PassSteps.All.Select(s => s.Kind), kinds);
+    }
 
-        if (Spaces.IsBlank(i.From)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
-        else if (Spaces.IsBlank(i.Into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
-        else if (Names.Equals(i.From, i.Into)) refusals.Add(new SmartRefusal("The game's language and the translation's are the same.", SmartWayOut.None));
+    /// <summary>
+    /// What every operation needs before it asks a model, said once: the two languages, a server, a model for each kind of action it asks. The same words for the extraction and the optimization.
+    /// </summary>
+    /// <param name="operationKinds">The kinds of action the operation asks.</param>
+    /// <param name="kinds">Those of them asked in this run (a phase run alone), or null for all.</param>
+    public static IReadOnlyList<SmartRefusal> SetupRefusals(string? from, string? into, SmartServer server, Func<string, SmartChoice> choiceOf, IEnumerable<string> operationKinds, IReadOnlyCollection<string>? kinds)
+    {
+        var refusals = new List<SmartRefusal>();
+        if (Spaces.IsBlank(from)) refusals.Add(new SmartRefusal("Choose the language this game is written in.", SmartWayOut.None));
+        else if (Spaces.IsBlank(into)) refusals.Add(new SmartRefusal("Choose the language to translate into.", SmartWayOut.None));
+        else if (Names.Equals(from, into)) refusals.Add(new SmartRefusal("The game's language and the translation's are the same.", SmartWayOut.None));
 
-        if (i.Server.Source == SmartServerSource.NotSet || Spaces.IsBlank(i.Server.Url))
-            refusals.Add(new SmartRefusal(i.Server.Source == SmartServerSource.NotSet ? "No AI server is set. Mod defaults has none yet." : "No AI server is set.", SmartWayOut.OpenModDefaults));
+        if (server.Source == SmartServerSource.NotSet || Spaces.IsBlank(server.Url))
+            refusals.Add(new SmartRefusal(server.Source == SmartServerSource.NotSet ? "No AI server is set. Mod defaults has none yet." : "No AI server is set.", SmartWayOut.OpenModDefaults));
 
-        var unset = PassSteps.All.Select(s => s.Kind).Distinct().Where(k => kinds is null || kinds.Contains(k)).Where(k => i.ChoiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();
+        var unset = operationKinds.Distinct().Where(k => kinds is null || kinds.Contains(k)).Where(k => choiceOf(k).Choice is null).Select(k => SmartKinds.Of(k)?.Label ?? k).ToList();
         if (unset.Count > 0) refusals.Add(new SmartRefusal($"No model is chosen for {string.Join(", ", unset)}.", SmartWayOut.OpenSmartDefaults));
         return refusals;
     }

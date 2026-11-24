@@ -22,11 +22,14 @@ internal static class PhaseChecks
 
         // 🔴 the invariant « register ↔ phase ↔ kind of action », on EVERY operation Smart knows: each register of the ledger belongs to exactly one phase of exactly one operation, a phase's registers
         // are asked with a model of one of its own kinds (the line breaks follow the shaping's model), and nothing is named twice (a phase, an operation, a folder)
-        var every = SmartOperations.All.SelectMany(o => o.Steps).ToList();
-        Program.Check(every.Count == PassSteps.All.Count && every.Distinct().Count() == every.Count && PassSteps.All.All(s => every.Contains(s.Id)),
-            "every register of the ledger belongs to exactly one phase of one operation", $"{every.Count} of {PassSteps.All.Count}");
+        // (an operation keeps its answers in a folder of its own, so two operations may ask the same register: each in ONE phase of its own)
+        var every = SmartOperations.All.SelectMany(o => o.Steps).Distinct().ToList();
+        Program.Check(every.Count == PassSteps.All.Count && PassSteps.All.All(s => every.Contains(s.Id)),
+            "every register of the ledger is asked by some operation", $"{every.Count} of {PassSteps.All.Count}");
         foreach (var operation in SmartOperations.All)
         {
+            Program.Check(operation.Steps.Distinct().Count() == operation.Steps.Count && operation.Steps.All(s => PassSteps.Of(s) is not null),
+                $"{operation.Id}: each register it asks belongs to exactly one of its phases", $"{operation.Steps.Count} registers");
             Program.Check(operation.Phases.All(p => p.Steps.All(s => p.Kinds.Contains(PassSteps.Of(s)!.Kind))),
                 $"{operation.Id}: the model asked for each of its registers is among the kinds of its phase", "");
             Program.Check(operation.Phases.Select(p => p.Id).Distinct().Count() == operation.Phases.Count && operation.Phases.All(p => operation.IndexOf(p.Id) >= 0 && operation.Of(p.Id) == p)

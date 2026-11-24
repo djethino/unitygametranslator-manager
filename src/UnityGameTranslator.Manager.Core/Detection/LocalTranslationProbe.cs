@@ -187,7 +187,12 @@ public static class LocalTranslationProbe
     public static (string? Uuid, List<KeyValuePair<string, TranslationLine>> Lines)? ReadFile(string text)
     {
         using var document = JsonDocument.Parse(text);
-        var root = document.RootElement;
+        return ReadFile(document.RootElement);
+    }
+
+    /// <summary>The same reading, of a file already parsed: whoever also needs its other sections (the optimization reads `_lists`, `_variables`, the header) parses it once.</summary>
+    public static (string? Uuid, List<KeyValuePair<string, TranslationLine>> Lines)? ReadFile(JsonElement root)
+    {
         if (root.ValueKind != JsonValueKind.Object) return null;
 
         string? uuid = null;

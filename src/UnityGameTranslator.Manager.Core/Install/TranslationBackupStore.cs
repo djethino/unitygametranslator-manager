@@ -588,6 +588,33 @@ public static class TranslationBackupStore
     /// current translation could not be backed up to close and reopen a window for nothing.
     /// </summary>
     /// <returns>Null when restored; otherwise why, and whether the game's files were partly written.</returns>
+    /// <summary>
+    /// A file put back that names no language states the pair its backup's description holds (user, 2026-11-24: « vu qu'on a l'info dans la sauvegarde »): a file downloaded
+    /// before it was ever played carries none, so it came back with no flags, and the game's setting — which follows the file (GameConfigWriter.FollowTheTranslation) — stayed
+    /// where it was. Only a key the file lacks, only a settled language: what the file says is never overwritten.
+    /// </summary>
+    private static void StateLanguages(string backupDirectory, string restored)
+    {
+        try
+        {
+            var about = Path.Combine(backupDirectory, Backups.AboutFileName);
+            if (!File.Exists(about) || JsonNode.Parse(File.ReadAllText(about)) is not JsonObject described) return;
+            string? from = described["source_language"]?.GetValue<string>(), into = described["target_language"]?.GetValue<string>();
+            if (!Languages.IsSettled(from) && !Languages.IsSettled(into)) return;
+            if (JsonNode.Parse(File.ReadAllText(restored), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) is not JsonObject file) return;
+            bool changed = false;
+            if (Languages.IsSettled(from) && file["_source_language"] is null) { file["_source_language"] = from; changed = true; }
+            if (Languages.IsSettled(into) && file["_target_language"] is null) { file["_target_language"] = into; changed = true; }
+            if (changed)
+                File.WriteAllText(restored, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        }
+        catch (Exception ex) when (Reading.Failed(ex))
+        {
+            // the file is back either way; it only goes without its languages — said
+            Faults.Say("TranslationBackupStore.StateLanguages", ex, Path.GetFileName(backupDirectory));
+        }
+    }
+
     public static Refusal? Restore(IPlatform? platform, string gamePath, LoaderDescriptor descriptor, string id)
     {
         if (GameWrites.WhyNotNow(platform, gamePath) is { } running) return new Refusal(running);
@@ -637,6 +664,7 @@ public static class TranslationBackupStore
 
             copying = true;
             File.Copy(source, target, overwrite: true);
+            StateLanguages(directory, target);
 
             var ancestorSource = Path.Combine(directory, AncestorFile);
             var ancestorTarget = Path.Combine(data, LocalTranslationProbe.AncestorFileName);

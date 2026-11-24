@@ -48,6 +48,7 @@ internal static class Program
         Run("UserDataChecks.WhichFilesAreTheModsInterface", UserDataChecks.WhichFilesAreTheModsInterface);
         Run("ConfigContractChecks.WhatAGamesConfigSays", ConfigContractChecks.WhatAGamesConfigSays);
         Run("ConfigContractChecks.WhatThisToolWritesStaysWhatWasAsked", ConfigContractChecks.WhatThisToolWritesStaysWhatWasAsked);
+        Run("ConfigContractChecks.TheModsAiTuning", ConfigContractChecks.TheModsAiTuning);
         Run("ConfigContractChecks.TheTargetChosenForAGameIsTheOneWritten", ConfigContractChecks.TheTargetChosenForAGameIsTheOneWritten);
         Run("ConfigContractChecks.TheSourceLanguageIsDeclaredNeverGuessed", ConfigContractChecks.TheSourceLanguageIsDeclaredNeverGuessed);
         Run("ConfigContractChecks.TheConfirmedGameRoundTrips", ConfigContractChecks.TheConfirmedGameRoundTrips);

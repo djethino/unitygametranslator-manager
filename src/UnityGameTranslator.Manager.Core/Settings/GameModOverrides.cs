@@ -76,6 +76,24 @@ public sealed class GameModOverrides
     [JsonPropertyName("deepl_use_free")] public bool? DeeplUseFree { get; set; }
 
     /// <summary>
+    /// How the mod asks its AI server for a line in THIS game (<see cref="ModAiTuning"/>), each held in its written form (<see cref="ModAiTuning.Warmth"/>,
+    /// <see cref="ModAiTuning.Count"/>, <see cref="ModAiTuning.SeedText"/>) so that an answer and what the game's file says compare as text. A seed of "" is the answer « no seed ».
+    /// </summary>
+    [JsonPropertyName("ai_temperature")] public string? AiTemperature { get; set; }
+    [JsonPropertyName("ai_temperature_repair")] public string? AiTemperatureRepair { get; set; }
+    [JsonPropertyName("ai_temperature_retranslate")] public string? AiTemperatureRetranslate { get; set; }
+    [JsonPropertyName("ai_seed")] public string? AiSeed { get; set; }
+    [JsonPropertyName("ai_seed_repair")] public string? AiSeedRepair { get; set; }
+    [JsonPropertyName("ai_seed_retranslate")] public string? AiSeedRetranslate { get; set; }
+    [JsonPropertyName("ai_max_attempts")] public string? AiMaxAttempts { get; set; }
+
+    /// <summary>How many of the seven tuning answers are given.</summary>
+    [JsonIgnore]
+    private int TuningCount =>
+        (AiTemperature is null ? 0 : 1) + (AiTemperatureRepair is null ? 0 : 1) + (AiTemperatureRetranslate is null ? 0 : 1)
+        + (AiSeed is null ? 0 : 1) + (AiSeedRepair is null ? 0 : 1) + (AiSeedRetranslate is null ? 0 : 1) + (AiMaxAttempts is null ? 0 : 1);
+
+    /// <summary>
     /// A panel shortcut chosen for THIS game, or null when none was.
     ///
     /// 🔴 **It belongs to the hotkey's own brick, never to the settings form.** The card gives the
@@ -170,7 +188,8 @@ public sealed class GameModOverrides
         && (Shortcuts is null || Shortcuts.Count == 0)
         && ModOnlineMode is null && TranslateModUi is null && AutoDownload is null
         && NotifyUpdates is null && CheckModUpdates is null && MergeStrategy is null
-        && NotificationsEnabled is null && NotificationPosition is null && Channel is null;
+        && NotificationsEnabled is null && NotificationPosition is null && Channel is null
+        && TuningCount == 0;
 
     /// <summary>
     /// How many settings this game answers on its own — the figure the settings form shows.
@@ -190,7 +209,8 @@ public sealed class GameModOverrides
         + (NotifyUpdates is null ? 0 : 1) + (CheckModUpdates is null ? 0 : 1)
         + (MergeStrategy is null ? 0 : 1) + (NotificationsEnabled is null ? 0 : 1)
         + (NotificationPosition is null ? 0 : 1) + (Channel is null ? 0 : 1)
-        + (Shortcuts?.Count ?? 0);
+        + (Shortcuts?.Count ?? 0)
+        + TuningCount;
 
     /// <summary>
     /// How many of these answers the game does not hold yet — the figure on the Apply button.
@@ -248,6 +268,13 @@ public sealed class GameModOverrides
         Text(MergeStrategy, held.MergeStrategy);
         Text(NotificationPosition, held.NotificationPosition);
         Text(Channel, held.Channel);
+        Text(AiTemperature, held.AiTemperature);
+        Text(AiTemperatureRepair, held.AiTemperatureRepair);
+        Text(AiTemperatureRetranslate, held.AiTemperatureRetranslate);
+        Text(AiSeed, held.AiSeed);
+        Text(AiSeedRepair, held.AiSeedRepair);
+        Text(AiSeedRetranslate, held.AiSeedRetranslate);
+        Text(AiMaxAttempts, held.AiMaxAttempts);
 
         Flag(DeeplUseFree, held.DeeplUseFree);
         Flag(ModOnlineMode, held.ModOnlineMode);
@@ -395,6 +422,30 @@ public sealed record GameConfigSnapshot(bool Exists, bool FirstRunCompleted, str
 /// </summary>
 public static class ModSettingsResolver
 {
+    /// <summary>The tuning a game is written with: each value this game's own answer, else what its file holds, else Mod defaults's — as every other setting.</summary>
+    public static ModAiTuning TuningOf(ModAiTuning defaults, GameModOverrides? own, GameModOverrides? inGame)
+    {
+        double Warmth(Func<GameModOverrides, string?> pick, double fallback) =>
+            ModAiTuning.ParseWarmth(own is null ? null : pick(own)) ?? ModAiTuning.ParseWarmth(inGame is null ? null : pick(inGame)) ?? fallback;
+        int? Seed(Func<GameModOverrides, string?> pick, int? fallback)
+        {
+            var mine = ModAiTuning.ParseSeed(own is null ? null : pick(own));
+            if (mine.Answered) return mine.Seed;
+            var held = ModAiTuning.ParseSeed(inGame is null ? null : pick(inGame));
+            return held.Answered ? held.Seed : fallback;
+        }
+        return new ModAiTuning
+        {
+            Temperature = Warmth(o => o.AiTemperature, defaults.Temperature),
+            RepairTemperature = Warmth(o => o.AiTemperatureRepair, defaults.RepairTemperature),
+            RetranslateTemperature = Warmth(o => o.AiTemperatureRetranslate, defaults.RetranslateTemperature),
+            Seed = Seed(o => o.AiSeed, defaults.Seed),
+            RepairSeed = Seed(o => o.AiSeedRepair, defaults.RepairSeed),
+            RetranslateSeed = Seed(o => o.AiSeedRetranslate, defaults.RetranslateSeed),
+            Attempts = ModAiTuning.ParseCount(own?.AiMaxAttempts) ?? ModAiTuning.ParseCount(inGame?.AiMaxAttempts) ?? defaults.Attempts,
+        };
+    }
+
     /// <summary>
     /// What would be written into this game, from the defaults, this game's own answers, and what
     /// the game already holds.
@@ -434,6 +485,7 @@ public static class ModSettingsResolver
         resolved.GoogleApiKey = own?.GoogleApiKey ?? inGame?.GoogleApiKey ?? defaults.GoogleApiKey;
         resolved.DeeplApiKey = own?.DeeplApiKey ?? inGame?.DeeplApiKey ?? defaults.DeeplApiKey;
         resolved.DeeplUseFree = own?.DeeplUseFree ?? inGame?.DeeplUseFree ?? defaults.DeeplUseFree;
+        resolved.AiTuning = TuningOf(defaults.AiTuning, own, inGame);
         // 🔴 **SettingsHotkey is deliberately absent from this chain**, and the Copy() above leaves
         // the defaults' key in place. Which key reaches a game is decided in ONE place —
         // GameConfigWriter.Intended — from the box, the key set for this game, and what the game

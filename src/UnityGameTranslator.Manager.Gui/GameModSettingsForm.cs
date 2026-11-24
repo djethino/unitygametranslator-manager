@@ -70,6 +70,8 @@ public sealed class GameModSettingsForm
     private TextBox _aiUrl = null!;
     private TextBox _aiKey = null!;
     private SearchPicker _aiModel = null!;
+    /// <summary>The tuning fields of the AI block, made anew each time the block is (a control has one parent).</summary>
+    private AiTuningFields _tuning = new();
     private SearchPicker _provider = null!;
     private TextBox _providerKey = null!;
     private CheckBox _deeplFree = null!;
@@ -283,6 +285,42 @@ public sealed class GameModSettingsForm
         RefreshApply();
 
         if (record) Record();
+    }
+
+    /// <summary>The tuning on screen, kept as this game's answers: each value that is not what the game would have anyway (its file's, else Mod defaults's) — as <see cref="Answer(Action{string?}, string?, string?, bool)"/> does for one field.</summary>
+    private void AnswerTuning()
+    {
+        if (_populating) return;
+        var anyway = ModSettingsResolver.TuningOf(_defaults.AiTuning, null, _inGame);
+        foreach (var (key, _, written) in _tuning.Written())
+            SetTuningAnswer(key, written == AiTuningFields.WrittenOf(anyway, key) ? null : written);
+        RefreshApply();
+        Record();
+    }
+
+    private static string? TuningAnswer(GameModOverrides o, string key) => key switch
+    {
+        ModAiTuning.TemperatureKey => o.AiTemperature,
+        ModAiTuning.RepairTemperatureKey => o.AiTemperatureRepair,
+        ModAiTuning.RetranslateTemperatureKey => o.AiTemperatureRetranslate,
+        ModAiTuning.SeedKey => o.AiSeed,
+        ModAiTuning.RepairSeedKey => o.AiSeedRepair,
+        ModAiTuning.RetranslateSeedKey => o.AiSeedRetranslate,
+        _ => o.AiMaxAttempts,
+    };
+
+    private void SetTuningAnswer(string key, string? value)
+    {
+        switch (key)
+        {
+            case ModAiTuning.TemperatureKey: _draft.AiTemperature = value; break;
+            case ModAiTuning.RepairTemperatureKey: _draft.AiTemperatureRepair = value; break;
+            case ModAiTuning.RetranslateTemperatureKey: _draft.AiTemperatureRetranslate = value; break;
+            case ModAiTuning.SeedKey: _draft.AiSeed = value; break;
+            case ModAiTuning.RepairSeedKey: _draft.AiSeedRepair = value; break;
+            case ModAiTuning.RetranslateSeedKey: _draft.AiSeedRetranslate = value; break;
+            default: _draft.AiMaxAttempts = value; break;
+        }
     }
 
     private void Answer(Action<bool?> set, bool value, bool wouldBeAnyway)
@@ -535,6 +573,14 @@ public sealed class GameModSettingsForm
 
         panel.Children.Add(Row("Model", _aiModel, refresh,
                                Origin(_draft.AiModel, _inGame.AiModel, () => _draft.AiModel = null)));
+
+        // how the mod asks its server for a line: the fields of Mod defaults (AiTuningFields), each with where its value comes from
+        _tuning = new AiTuningFields();
+        _populating = true;
+        _tuning.Load(ModSettingsResolver.TuningOf(_defaults.AiTuning, _draft, _inGame));
+        _populating = false;
+        _tuning.Changed += AnswerTuning;
+        panel.Children.Add(_tuning.Rows(key => Origin(TuningAnswer(_draft, key), TuningAnswer(_inGame, key), () => SetTuningAnswer(key, null))));
 
         _modelStatus = Note("");
         _modelStatus.IsVisible = false;

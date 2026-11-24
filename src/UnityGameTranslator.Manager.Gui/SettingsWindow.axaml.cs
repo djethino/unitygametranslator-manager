@@ -56,6 +56,7 @@ public sealed class SettingsWindow : Window
     /// </summary>
     private TextBlock _locality = null!;
     private SearchPicker _aiModel = null!;
+    private readonly AiTuningFields _tuning = new();
 
     /// <summary>The translation test of the AI card; reads the address, key and model on screen.</summary>
     private TranslationTestBlock _translationTest = null!;
@@ -151,6 +152,7 @@ public sealed class SettingsWindow : Window
             GoogleApiKey = current.GoogleApiKey,
             DeeplApiKey = current.DeeplApiKey,
             DeeplUseFree = current.DeeplUseFree,
+            AiTuning = current.AiTuning.Copy(),
             ModOnlineMode = current.ModOnlineMode,
             AutoDownload = current.AutoDownload,
             NotifyUpdates = current.NotifyUpdates,
@@ -654,6 +656,11 @@ public sealed class SettingsWindow : Window
         _aiPanel.Children.Add(_ollamaPanel);
 
         _aiPanel.Children.Add(Row("Model", _aiModel, _refreshModels));
+
+        // how the mod asks its server for a line: the same fields as a game's Set up (AiTuningFields), folded
+        _tuning.Load(_draft.AiTuning);
+        _tuning.Changed += RefreshApplyButton;
+        _aiPanel.Children.Add(_tuning.Rows());
 
         // 🔴 Said in this card whatever the address (user, 2026-11-23): a test sends dozens of requests,
         // and an online service bills each one. The line under the address says where THIS address
@@ -1807,6 +1814,7 @@ public sealed class SettingsWindow : Window
             _draft.AiUrl = _aiUrl.Text?.Trim() ?? "";
             _draft.AiModel = Tag(_aiModel) ?? "";
             _draft.AiApiKey = string.IsNullOrWhiteSpace(_apiKey.Text) ? null : _apiKey.Text.Trim();
+            _draft.AiTuning = _tuning.Read();
         }
 
         // "Google / DeepL" is one choice on screen and two values in the file, exactly as the mod
@@ -1862,6 +1870,7 @@ public sealed class SettingsWindow : Window
         stored.GoogleApiKey = _draft.GoogleApiKey;
         stored.DeeplApiKey = _draft.DeeplApiKey;
         stored.DeeplUseFree = _draft.DeeplUseFree;
+        stored.AiTuning = _draft.AiTuning.Copy();
         stored.EnableAi = _draft.EnableAi;
         stored.ModOnlineMode = _draft.ModOnlineMode;
         stored.AutoDownload = _draft.AutoDownload;
@@ -1918,6 +1927,8 @@ public sealed class SettingsWindow : Window
             Compare("AI server", _aiUrl.Text, saved.AiUrl);
             Compare("AI model", Tag(_aiModel), saved.AiModel);
             Compare("API key", _apiKey.Text, saved.AiApiKey);
+            foreach (var (key, label, written) in _tuning.Written())
+                Compare(label, written, AiTuningFields.WrittenOf(saved.AiTuning, key));
         }
         Compare("hotkey", _hotkey.Value, saved.SettingsHotkey);
 

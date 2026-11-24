@@ -102,6 +102,9 @@ public sealed class InstallerSettings
     /// <summary>DeepL's free tier uses a different host, so the mod needs telling which one.</summary>
     [JsonPropertyName("deepl_use_free")] public bool DeeplUseFree { get; set; } = true;
 
+    /// <summary>How the mod asks its AI server for a line: warmths, seeds, requests per line (<see cref="ModAiTuning"/>), written into a game set to AI.</summary>
+    [JsonPropertyName("ai_tuning")] public ModAiTuning AiTuning { get; set; } = new();
+
     /// <summary>
     /// Whether the MOD may reach the internet from inside a game. Separate from OnlineMode, which
     /// governs this tool.
@@ -401,7 +404,7 @@ public sealed class InstallerSettings
     /// field here is a string, a bool or an int, so a shallow clone IS a full copy, and it stays
     /// one as fields are added. That last part is the whole reason.
     ///
-    /// ⚠ **Except <see cref="Shortcuts"/>**, a map: it is copied apart, and a collection added later
+    /// ⚠ **Except <see cref="Shortcuts"/>**, a map, and <see cref="AiTuning"/>, an object: copied apart, and a reference added later
     /// must be too.
     ///
     /// ⚠ Never use it to SAVE: SettingsStore.Save says why, and says it at length. This produces a
@@ -411,6 +414,7 @@ public sealed class InstallerSettings
     {
         var copy = (InstallerSettings)MemberwiseClone();
         copy.Shortcuts = ModShortcuts.CopyOf(Shortcuts) ?? new Dictionary<string, string>();
+        copy.AiTuning = AiTuning.Copy();
         return copy;
     }
 }

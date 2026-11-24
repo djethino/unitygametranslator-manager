@@ -22,6 +22,53 @@ namespace UnityGameTranslator.Manager.Core.Checks;
 /// </summary>
 internal static class ConfigContractChecks
 {
+    /// <summary>
+    /// How the mod asks its AI server (ModAiTuning), written by Mod defaults and a game's Set up: numbers as numbers, a seed of none as no key, and a file the mod
+    /// wrote with its defaults (« 0.0 », « null ») found the same as Mod defaults's — no difference that is not one.
+    /// </summary>
+    internal static void TheModsAiTuning()
+    {
+        Program.Section("config.json: how the mod asks its AI server");
+        var descriptor = new LoaderDescriptor { Id = "bepinex5", UserDataDir = "BepInEx/plugins/UnityGameTranslator" };
+        var gamePath = Path.Combine(Path.GetTempPath(), "ugt-config-tuning-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var folder = Path.Combine(gamePath, "BepInEx", "plugins", "UnityGameTranslator");
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, LocalTranslationProbe.ConfigFileName);
+            // what the mod writes at its first load: its defaults, a float written with its point
+            File.WriteAllText(file, """{ "translation_backend": "llm", "ai_temperature": 0.0, "ai_temperature_repair": 0.3, "ai_temperature_retranslate": 0.8, "ai_seed": null, "ai_seed_repair": null, "ai_seed_retranslate": null, "ai_max_attempts": 3 }""");
+
+            var writer = new GameConfigWriter(null);
+            var defaults = new InstallerSettings { TranslationBackend = "llm", EnableAi = true };
+            var tuningLines = writer.Compare(gamePath, descriptor, defaults, "French").Where(d => d.Key.StartsWith("ai_temperature", StringComparison.Ordinal) || d.Key.StartsWith("ai_seed", StringComparison.Ordinal) || d.Key == "ai_max_attempts").ToList();
+            Program.Check(tuningLines.Count == 0, "the mod's own defaults in a game are no difference with Mod defaults's (0.0 is 0, null is no seed)",
+                string.Join(" | ", tuningLines.Select(d => d.Key)));
+
+            var read = GameConfigWriter.Read(gamePath, descriptor).Values;
+            Program.Check(read.AiTemperature == "0" && read.AiTemperatureRepair == "0.3" && read.AiSeed == "" && read.AiMaxAttempts == "3",
+                "read back in the written form of an answer: a seed of null is the answer « no seed »", $"{read.AiTemperature} {read.AiTemperatureRepair} [{read.AiSeed}] {read.AiMaxAttempts}");
+
+            defaults.AiTuning = new ModAiTuning { Temperature = 0.5, RepairTemperature = 0.3, RetranslateTemperature = 0.8, Seed = 42, Attempts = 5 };
+            Program.Check(writer.Compare(gamePath, descriptor, defaults, "French").Count(d => d.Writes && (d.Key == "ai_temperature" || d.Key == "ai_seed" || d.Key == "ai_max_attempts")) == 3,
+                "a temperature, a seed and a number of requests that differ are three differences", "");
+            writer.Apply(gamePath, descriptor, defaults, "French");
+            var written = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            Program.Check(written["ai_temperature"]!.GetValueKind() == System.Text.Json.JsonValueKind.Number && written["ai_temperature"]!.GetValue<double>() == 0.5
+                          && written["ai_seed"]!.GetValue<int>() == 42 && written["ai_max_attempts"]!.GetValue<int>() == 5,
+                "they are written as numbers, the way the mod reads them — never as text", written.ToJsonString());
+
+            // a game's own answers win over its file and Mod defaults, value by value
+            var tuned = ModSettingsResolver.TuningOf(new ModAiTuning(), new GameModOverrides { AiTemperature = "1.2", AiSeed = "" }, new GameModOverrides { AiSeed = "7", AiMaxAttempts = "4" });
+            Program.Check(tuned.Temperature == 1.2 && tuned.Seed is null && tuned.Attempts == 4 && tuned.RepairTemperature == 0.3,
+                "a game's own answer, then its file, then Mod defaults; « no seed » answered here wins over a seed in the file", $"{tuned.Temperature} {tuned.Seed} {tuned.Attempts}");
+        }
+        finally
+        {
+            try { Directory.Delete(gamePath, true); } catch (IOException) { }
+        }
+    }
+
     internal static void WhatAGamesConfigSays()
     {
         Program.Section("config.json against the spec's cases");

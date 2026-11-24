@@ -132,17 +132,14 @@ public sealed class SmartChoicesBlock : StackPanel
     private readonly TextBox _repairSeed = new() { Width = 120, Watermark = "None" };
     private readonly TextBlock _advancedHeader = new() { Text = "Advanced", FontSize = 12, Foreground = Palette.Of("TextSecondary") };
 
-    /// <summary>The warmths offered: the range the socle clamps to (0 to 2), finely where answers change most.</summary>
-    private static readonly double[] Warmths = { 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.5, 2 };
-
     /// <summary>
     /// « Advanced », folded: the warmth and seed of a line's first request and of its repairs, and how many requests a line may cost — the same for every action
     /// (user, 2026-11-24). Each list says which value is the measured one; « None » for a seed is no seed sent.
     /// </summary>
     private Control AdvancedRows()
     {
-        FillNumbers(_temperature, Warmths.Select(w => (w, w)), SmartTuning.Defaults.Temperature, null);
-        FillNumbers(_repairTemperature, Warmths.Select(w => (w, w)), SmartTuning.Defaults.RepairTemperature, null);
+        FillNumbers(_temperature, AiTuningFields.Warmths.Select(w => (w, w)), SmartTuning.Defaults.Temperature, null);
+        FillNumbers(_repairTemperature, AiTuningFields.Warmths.Select(w => (w, w)), SmartTuning.Defaults.RepairTemperature, null);
         FillNumbers(_attempts, Enumerable.Range(1, 10).Select(n => ((double)n, (double)n)), SmartTuning.Defaults.Attempts, null);
         _temperature.SelectionChanged += (_, _) => OnPicked();
         _repairTemperature.SelectionChanged += (_, _) => OnPicked();

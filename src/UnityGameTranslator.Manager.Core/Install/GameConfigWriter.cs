@@ -339,6 +339,14 @@ public sealed class GameConfigWriter
                 GoogleApiKey = Secret(root, "google_api_key"),
                 DeeplApiKey = Secret(root, "deepl_api_key"),
                 DeeplUseFree = Flag(root, null, "deepl_use_free"),
+                // in their written form (ModAiTuning): « 0.0 » in the file and « 0 » in an answer are one value
+                AiTemperature = Number(root, ModAiTuning.TemperatureKey) is { } t ? ModAiTuning.Warmth(t) : null,
+                AiTemperatureRepair = Number(root, ModAiTuning.RepairTemperatureKey) is { } tr ? ModAiTuning.Warmth(tr) : null,
+                AiTemperatureRetranslate = Number(root, ModAiTuning.RetranslateTemperatureKey) is { } tt ? ModAiTuning.Warmth(tt) : null,
+                AiSeed = SeedIn(root, ModAiTuning.SeedKey),
+                AiSeedRepair = SeedIn(root, ModAiTuning.RepairSeedKey),
+                AiSeedRetranslate = SeedIn(root, ModAiTuning.RetranslateSeedKey),
+                AiMaxAttempts = Whole(root, ModAiTuning.AttemptsKey) is { } n ? ModAiTuning.Count(n) : null,
                 ModOnlineMode = Flag(root, null, "online_mode"),
                 TranslateModUi = Flag(root, null, TranslateModUiKey),
                 AutoDownload = Flag(root, "sync", "auto_download"),
@@ -449,6 +457,10 @@ public sealed class GameConfigWriter
         At(root, null, key) is { } node && node.GetValueKind() == JsonValueKind.Number
             ? node.GetValue<JsonElement>().GetDouble()
             : null;
+
+    /// <summary>A seed as an answer: its number, "" when the key says null (the mod's « no seed »), null when the key is absent or holds something else.</summary>
+    private static string? SeedIn(JsonObject root, string key) =>
+        !root.ContainsKey(key) ? null : root[key] is null ? "" : Whole(root, key) is { } seed ? ModAiTuning.SeedText(seed) : null;
 
     /// <summary>A whole number under a top-level key, or null when it is absent, fractional or out of range.</summary>
     private static int? Whole(JsonObject root, string key) =>
@@ -805,6 +817,16 @@ public sealed class GameConfigWriter
             // path somebody chose are theirs (Endpoints.Canonical).
             intents.Add(new Intent(null, "ai_url", Endpoints.Canonical(settings.AiUrl), "AI server"));
             intents.Add(new Intent(null, "ai_model", settings.AiModel, "AI model"));
+
+            // how a line is asked (ModAiTuning): numbers written as numbers, a seed of none as no key — the mod reads both as its default
+            var tuning = settings.AiTuning;
+            intents.Add(new Intent(null, ModAiTuning.TemperatureKey, LineTranslation.ClampTemperature(tuning.Temperature), "AI temperature"));
+            intents.Add(new Intent(null, ModAiTuning.RepairTemperatureKey, LineTranslation.ClampTemperature(tuning.RepairTemperature), "AI repair temperature"));
+            intents.Add(new Intent(null, ModAiTuning.RetranslateTemperatureKey, LineTranslation.ClampTemperature(tuning.RetranslateTemperature), "AI retranslate temperature"));
+            intents.Add(new Intent(null, ModAiTuning.SeedKey, tuning.Seed, "AI seed"));
+            intents.Add(new Intent(null, ModAiTuning.RepairSeedKey, tuning.RepairSeed, "AI repair seed"));
+            intents.Add(new Intent(null, ModAiTuning.RetranslateSeedKey, tuning.RetranslateSeed, "AI retranslate seed"));
+            intents.Add(new Intent(null, ModAiTuning.AttemptsKey, LineTranslation.ClampAttempts(tuning.Attempts), "AI requests per line"));
 
             // Encrypted with the same scheme, the same constants and the same machine identity as
             // the mod's own TokenProtection — that mirror exists exactly so this line can work.
@@ -1224,6 +1246,14 @@ public sealed class GameConfigWriter
             // worded as absence rather than as a wrong value.
             var inGame = node is null ? null : Read(node, intent.Secret);
 
+            // A number compared as a number, in the written form of an answer: the mod writes « 0.0 », this writes « 0 », one value
+            if (node is not null && node.GetValueKind() == JsonValueKind.Number)
+            {
+                var held = node.GetValue<JsonElement>();
+                if (intent.Value is double) inGame = ModAiTuning.Warmth(held.GetDouble());
+                else if (intent.Value is int && held.TryGetInt32(out var whole)) inGame = whole.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
             // An empty shortcut is how the mod writes "none" — shown as not set, like an absent key.
             if (intent.FillsEmpty && string.IsNullOrEmpty(inGame)) inGame = null;
 
@@ -1308,6 +1338,9 @@ public sealed class GameConfigWriter
             null => "not set",
             bool flag => flag ? "true" : "false",
             string text => text,
+            // a number as the file's JSON writes it, whatever this machine's language (« 0,3 » is not a value the file holds)
+            double number => ModAiTuning.Warmth(number),
+            int whole => whole.ToString(System.Globalization.CultureInfo.InvariantCulture),
             _ => value.ToString() ?? "",
         };
     }
@@ -1369,6 +1402,9 @@ public sealed class GameConfigWriter
             null => null,
             bool flag => JsonValue.Create(flag),
             string text => JsonValue.Create(text),
+            // a number stays a number: the mod reads `ai_temperature` as one, and a string there is no value to it
+            double number => JsonValue.Create(number),
+            int whole => JsonValue.Create(whole),
             _ => JsonValue.Create(value.ToString()),
         };
 
@@ -1396,6 +1432,9 @@ public sealed class GameConfigWriter
             JsonNode node => node,
             bool flag => JsonValue.Create(flag),
             string text => JsonValue.Create(text),
+            // a number stays a number: the mod reads `ai_temperature` as one, and a string there is no value to it
+            double number => JsonValue.Create(number),
+            int whole => JsonValue.Create(whole),
             _ => JsonValue.Create(value.ToString()),
         };
 

@@ -45,7 +45,7 @@ internal static class FamiliesChecks
             "an answer that is no JSON of the schema's shape gives no family and says why, whole", bad.Unreadable ?? "");
 
         // the merge
-        var a = new RecordedFamily("A", new[] { "file:a", "file:b" }, "no", "how a", "", "tells a", null, "confirm");
+        var a = new RecordedFamily("A", new[] { "file:a", "file:b" }, "yes", "how a", "", "tells a", null, "confirm");
         var b = new RecordedFamily("B", new[] { "file:b", "file:c" }, "unsure", "how b", "where b", "", null, "");
         var c = new RecordedFamily("C", new[] { "file:d" }, "yes", "how a", "where b", "tells c", null, "confirm");
         var d = new RecordedFamily("D", new[] { "file:e" }, "no", "how d");
@@ -53,11 +53,16 @@ internal static class FamiliesChecks
         var merged = Families.Merge(list, "{\"groups\":[{\"name\":\"Same\",\"ids\":[\"F3\",\"F1\",\"F9\"]},{\"name\":\"Again\",\"ids\":[\"F1\",\"F2\"]},{\"name\":\"Nothing\",\"ids\":[\"F9\"]}]}", out var unreadable);
         Program.Check(unreadable is null && merged.Count == 3 && merged[0].Name == "Same" && merged[0].MergedFrom == 2 && merged[0].Parts!.SequenceEqual(new[] { c, a })
                       && merged[0].Members.SequenceEqual(new[] { "file:d", "file:a", "file:b" }) && merged[0].Holds == "yes",
-            "a group is one family holding its parts whole, in the group's order; its members are the parts' without repeats; it holds what the strongest part holds", string.Join(" | ", merged.Select(f => f.Name)));
+            "a group is one family holding its parts whole, in the group's order; its members are the parts' without repeats; it holds what its parts hold", string.Join(" | ", merged.Select(f => f.Name)));
         Program.Check(merged[0].How == "how a" && merged[0].Where == "where b" && merged[0].WhatTells == "tells c / tells a" && merged[0].Confirm == "confirm",
             "descriptions are joined with ' / ' without repeating, and an empty where or what-tells is left out", $"{merged[0].How} | {merged[0].Where} | {merged[0].WhatTells}");
         Program.Check(merged[1].Name == "Again" && merged[1].Parts!.SequenceEqual(new[] { b }) && merged[1].Holds == "unsure" && merged[2] == d,
             "a family already in a group stays there (the second group keeps only what is left), an id no family has is ignored, a group left with no part is dropped, and a family nobody named stays as it was, after the groups", string.Join(" | ", merged.Select(f => f.Name)));
+        // 🔴 a group whose parts disagree on holding a player's text is no family: its parts stay apart, each with its own answer, and it is named (§19)
+        var refused = new List<string>();
+        var apart = Families.Merge(list, "{\"groups\":[{\"name\":\"Standalone\",\"ids\":[\"F3\",\"F4\"]}]}", out var whyApart, refused);
+        Program.Check(whyApart is null && apart.Count == 4 && apart.Contains(c) && apart.Contains(d) && c.Holds == "yes" && d.Holds == "no" && refused.Count == 1 && refused[0].Contains("Standalone", StringComparison.Ordinal),
+            "a group of a family that holds a player's text and one that does not is refused: each keeps its own answer, and the refusal is named", string.Join(" | ", refused));
         var unchanged = Families.Merge(list, "oops", out var why);
         Program.Check(unchanged.SequenceEqual(list) && why is not null, "a merge that cannot be read leaves the families as found, and says so", why ?? "");
         string user = Families.MergeUser(new[] { new RecordedFamily("A", new[] { "x" }, "yes", "line one\nline two " + new string('z', 300)) });

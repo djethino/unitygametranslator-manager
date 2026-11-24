@@ -79,7 +79,7 @@ internal static class ReplyFormsChecks
         Program.Check(Spaced(window).All(f => PassReplies.Why("hypotheses", f) is null && Families.ReadWindow(f, nameOf) is { Unreadable: null } r && r.Families.Count == 1 && r.Families[0].Members.SequenceEqual(new[] { "first", "second" }) && r.Families[0].Holds == "yes"),
             "hypotheses: the families of a window read in every spacing, members mapped to the containers", "");
         string merge = "{\"groups\":[{\"name\":\"All\",\"ids\":[\"F1\",\"F2\"]}]}";
-        var two = new[] { new RecordedFamily("a", new[] { "x" }, "yes"), new RecordedFamily("b", new[] { "y" }, "no") };
+        var two = new[] { new RecordedFamily("a", new[] { "x" }, "yes"), new RecordedFamily("b", new[] { "y" }, "yes") };   // (two that say the same: a group of disagreeing parts is refused, FamiliesChecks)
         Program.Check(Spaced(merge).All(f => PassReplies.Why("hypotheses-merge", f) is null && Families.Merge(two, f, out var bad) is { Count: 1 } && bad is null),
             "hypotheses-merge: the groups read in every spacing", "");
 

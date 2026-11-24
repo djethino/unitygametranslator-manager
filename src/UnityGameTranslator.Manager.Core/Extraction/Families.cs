@@ -57,8 +57,14 @@ public static class Families
     /// <summary>
     /// The families joined as the merge's groups say: a group is ONE family holding each of its parts whole; a family the merge forgot stays as
     /// it was, after the groups. A family listed in two groups stays in the first; an id no family has is left out.
+    ///
+    /// 🔴 A merge joins families that STORE their texts the same way; it never changes what each says about holding a player's text. A group
+    /// whose parts disagree on it (one « yes », one « no ») is not one family: its parts stay apart, each with its own answer, and the refusal is
+    /// named. Measured on a real game (2026-11-24, analyse/smart-optimisation-conception.md §19): a model grouped six unrelated families under
+    /// « Standalone », and the localisation table's « yes » made the input mappings, the buttons' animation triggers and the build files
+    /// « yes » too — 35 339 texts kept where the prototype kept about 10 000.
     /// </summary>
-    public static IReadOnlyList<RecordedFamily> Merge(IReadOnlyList<RecordedFamily> families, string answer, out string? unreadable)
+    public static IReadOnlyList<RecordedFamily> Merge(IReadOnlyList<RecordedFamily> families, string answer, out string? unreadable, List<string>? refused = null)
     {
         unreadable = null;
         var byId = families.Select((f, i) => ("F" + (i + 1), f)).ToDictionary(p => p.Item1, p => p.f, StringComparer.Ordinal);
@@ -71,6 +77,13 @@ public static class Families
             {
                 var parts = g.GetProperty("ids").EnumerateArray().Select(x => x.GetString() ?? "").Where(id => byId.ContainsKey(id) && used.Add(id)).Select(id => byId[id]).ToList();
                 if (parts.Count == 0) continue;
+                if (parts.Select(p => p.Holds).Distinct(StringComparer.Ordinal).Count() > 1)
+                {
+                    // the parts keep their own answers: each stays a family of its own, in place of the group
+                    refused?.Add($"« {g.GetProperty("name").GetString()} » was not merged: its parts do not say the same about a player's text ({string.Join(", ", parts.Select(p => p.Name + ": " + p.Holds))})");
+                    result.AddRange(parts);
+                    continue;
+                }
                 string holds = parts.Any(p => p.Holds == "yes") ? "yes" : parts.Any(p => p.Holds == "unsure") ? "unsure" : "no";
                 string Joined(Func<RecordedFamily, string> of, bool skipEmpty) =>
                     string.Join(" / ", parts.Select(of).Where(w => !skipEmpty || w.Length > 0).Distinct());
@@ -162,7 +175,9 @@ public static class Families
         {
             try
             {
-                merged = Merge(families, merge.Get(MergeUser(families)), out string? unreadable);
+                var refusedMerges = new List<string>();
+                merged = Merge(families, merge.Get(MergeUser(families)), out string? unreadable, refusedMerges);
+                notes.AddRange(refusedMerges);
                 if (unreadable is not null) notes.Add("the merge could not be read, the families are kept as found: " + unreadable);
             }
             catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add("the merge was not answered: the families are kept as found"); }

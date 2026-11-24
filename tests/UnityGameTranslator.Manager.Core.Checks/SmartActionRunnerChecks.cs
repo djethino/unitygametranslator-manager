@@ -76,6 +76,13 @@ internal static class SmartActionRunnerChecks
             string.Join(", ", all.Select(a => a.Action + ":" + a.Verdict)) + " | " + string.Join(" | ", told.Where(r => !r.Right).Select(r => $"{r.Case.Step}/{r.Case.Name}: {r.Failure ?? r.Refusal}")));
 
         var routing = SmartActionCases.Build("English", "French").Where(c => c.Action == "routing").ToList();
+
+        // an empty first answer is drawn again, as a pass draws it: right, and the result says what it cost and why
+        int firstDraws = 0;
+        var redrawnTold = new List<SmartCaseResult>();
+        Run(new Server { Say = c => c.Question == routing[0].Question && firstDraws++ == 0 ? "" : c.RightReply }, OneModel(), routing, redrawnTold).GetAwaiter().GetResult();
+        Program.Check(redrawnTold[0].Right && redrawnTold[0].Requests == 2 && redrawnTold[0].Redrawn == "the first answer was empty" && redrawnTold.Skip(1).All(r => r.Requests == 1 && r.Redrawn is null),
+            "an answer right only on its second draw says it cost two requests and why, the others one", string.Join(" | ", redrawnTold.Select(r => $"{r.Requests} {r.Redrawn}")));
         var oneWrong = Run(new Server { Say = c => c.Question == routing[0].Question ? c.WrongReply : c.RightReply }, OneModel()).GetAwaiter().GetResult();
         Program.Check(oneWrong.Single(a => a.Action == "routing").Verdict == ActionVerdict.Almost && oneWrong.Single(a => a.Action == "holes").Verdict == ActionVerdict.Holds,
             "one case wrong is « almost », never « holds », and says nothing of the other actions", string.Join(", ", oneWrong.Select(a => a.Action + ":" + a.Verdict)));

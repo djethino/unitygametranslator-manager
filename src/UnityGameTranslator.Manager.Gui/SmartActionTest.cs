@@ -199,8 +199,13 @@ public sealed class SmartActionTest
                 : c.Case.Rating is { } rating ? $"{c.Case.Name}: {rating.Source} → {rating.TextOf(c.Reply ?? "")}, right shape ({c.Elapsed.TotalSeconds:F1}s)"
                     + (c.SelfAssessment is { } own ? $" · self-assessment: {own}/10" : "")
                 : $"{c.Case.Name}: right ({c.Elapsed.TotalSeconds:F1}s)";
+            // a right answer that needed the pass to ask again says so, beside the verdict (as the translation test does): two models with the same score are not equal when one needs a second draw
+            if (c.Refusal is null && c.Requests > 1)
+                line += c.Redrawn is { } why ? $" · after {c.Requests} requests: {why}" : $" · after {c.Requests} requests: the answer was fixed and asked again";
             body.Children.Add(new TextBlock { Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(c.Right ? "TextMuted" : "StatusError") });
         }
+        if (action.Cases.Count(c => c.Right && c.Requests > 1) is > 0 and var helped)
+            body.Children.Add(Note($"{Composition.Amount(helped, "answer", "answers")} right only after the pass asked again. A pass does the same, at the cost of more time and requests."));
         if (action.Cases.Any(c => c.Case.Rating is not null && c.Refusal is null))
             body.Children.Add(Note($"No one wrote the expected words in {action.Cases.First(c => c.Case.Rating is not null).Case.Context.TargetLanguage}: these answers are checked on their shape only. Read them. The self-assessment is the model's own opinion, not a test result."));
         if (action.Verdict == ActionVerdict.ServerRefused)

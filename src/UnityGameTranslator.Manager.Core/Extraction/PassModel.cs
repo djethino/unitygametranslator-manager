@@ -239,11 +239,22 @@ public sealed class PassModel
     /// <summary>One question of a step, put to the model chosen for it. Throws <see cref="PassRefused"/> when it cannot be asked.</summary>
     public string Ask(string step, string question) => AskWith(step, question, _ => null);
 
+    /// <summary>
+    /// How many requests the last question cost the model (its answer, the mod's repairs, another draw), and why it was asked again when the pass's own rule did it: read by the
+    /// tests after each case (<see cref="SmartActionRunner"/>), so a right answer that needed a second draw says so, as the translation test does. One question at a time per door.
+    /// </summary>
+    public int LastRequests { get; private set; }
+
+    /// <summary>Why the last question was asked again by another draw (an empty answer, one run past its length), or null.</summary>
+    public string? LastRedrawn { get; private set; }
+
     private string AskWith(string step, string question, Func<string, string?> earlier)
     {
         var spec = Known(step);
         if (!spec.IsAskable) throw Refusal(step, "its question is not written yet");
         var choice = Choice(step);
+        LastRequests = 0;
+        LastRedrawn = null;
 
         // 🔴 THE SAME QUESTION until the server answers: a pass that cannot reach it waits (PassWait) and asks again; nothing is recorded or marked unanswered meanwhile
         while (true)
@@ -267,12 +278,14 @@ public sealed class PassModel
                 {
                     PauseIfAGameRuns();
                     var current = Server;
+                    LastRequests++;
                     var answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
                     while (answer is null && _probe.LastFailure is { } failure && Waits(failure))
                     {
                         Hold(step, choice, failure, current);
                         PauseIfAGameRuns();
                         current = Server;
+                        LastRequests++;
                         answer = _probe.Chat(current.Url!, choice.Model, current.Key, _stop, FieldOf(step, choice), Heard)(messages, temperature, maxTokens, seed);
                     }
 
@@ -309,6 +322,7 @@ public sealed class PassModel
             // 🔴 The number of a draw names the answer in the ledger; it is no part of what the model reads. Sent with the question, it stood as one more line under the texts shown, and a
             // place of one text in the game's language was answered « some » or « none » (the prototype asks the same question again, word for word: `Languages.cs` Closed).
             string sent = AskedRoutes.Sent(question);
+            LastRequests++;
             var reply = _probe.AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), sent, spec.Schema!, FieldOf(step, choice), _stop, server.Key, Heard)
                 .GetAwaiter().GetResult();
             // ⚠ A stream carries `usage` only when the request asks for it (`stream_options.include_usage`, sent while the socle's Negotiation keeps it, given up when a server refuses it). A server that
@@ -326,6 +340,8 @@ public sealed class PassModel
                 var lines = _context.LineSettings;
                 PassJournal.Redrawn(step, choice.Model, choice.Effort, ran);
                 Heard?.Invoke("Asking again with another draw…");
+                LastRequests++;
+                LastRedrawn = ran.Kind == AiFailureKind.Truncated ? "the first answer ran past its length" : "the first answer was empty";
                 reply = _probe.AskStructuredAsync(server.Url!, choice.Model, spec.Instruction!(_context), sent, spec.Schema!, FieldOf(step, choice), _stop, server.Key, Heard,
                         Math.Max(lines.RepairTemperature, AiServerProbe.StructuredTemperature), lines.RepairSeed)
                     .GetAwaiter().GetResult();

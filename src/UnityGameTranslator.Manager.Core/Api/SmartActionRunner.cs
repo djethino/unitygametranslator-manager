@@ -7,7 +7,9 @@ namespace UnityGameTranslator.Manager.Core.Api;
 /// <param name="Failure">Null when the reply is right; what is wrong with it otherwise. Null too when <see cref="Refusal"/> is set: nothing was judged.</param>
 /// <param name="Refusal">Why the server gave nothing: it refused our request (the schema, a parameter), or said nothing. Null when it replied.</param>
 /// <param name="SelfAssessment">For a case judged on its shape only (<see cref="SmartActionCase.Rating"/>): the model's own mark of its answer, out of 10, or null. Never a verdict.</param>
-public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null)
+/// <param name="Requests">What the answer cost: one request, or more when the pass's own rules asked again (the mod's repairs of a line, another draw of an empty answer). Said beside the verdict.</param>
+/// <param name="Redrawn">Why another draw was asked, when it was.</param>
+public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null, int Requests = 1, string? Redrawn = null)
 {
     public bool Right => Refusal is null && Failure is null;
 }
@@ -96,11 +98,14 @@ public static class SmartActionRunner
         try
         {
             string reply = model.Ask(c.Step, c.Question);
+            int requests = model.LastRequests;
+            string? redrawn = model.LastRedrawn;
             string? failure = c.Judge(reply);
             // an answer nobody wrote the right words for is marked by the model, as the translation test marks its lines — only an answer of the right shape: a wrong shape needs no mark
             int? mark = failure is null && c.Rating is { } rating && rating.TextOf(reply) is { } text
                 ? model.Rate(c.Step, rating.SourceLanguage, c.Context.TargetLanguage, rating.Source, text) : null;
-            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark);
+            // read right after the answer and before the mark (which asks again): what THIS answer cost
+            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn);
         }
         catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero); }
         // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows

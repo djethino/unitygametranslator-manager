@@ -40,9 +40,15 @@ internal static class SmartActionCasesChecks
             // a target with facts: judged on them, no mark; one with none: terms and names asked all the same, on their shape, marked by the model; the lexicon only where lines are written
             var writing = all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").ToList();
             if (written && (writing.Count == 0 || writing.Any(c => c.Rating is not null))) faults.Add($"{source}>{target}: a target with facts is not judged on them");
-            if (!written && (!writing.Any(c => c.Step == "glossary") || !writing.Any(c => c.Step == "wholes") || writing.Any(c => c.Step == "lexicon") || writing.Any(c => c.Rating is null)))
-                faults.Add($"{source}>{target}: a target with no facts does not get its terms and names checked on their shape, marked, and no lexicon");
-            if (!written && writing.Any(c => c.Rating!.TextOf(c.RightReply) is null || c.Rating.TextOf(c.WrongReply) is not null)) faults.Add($"{source}>{target}: what is marked is not the answer of the right shape");
+            var shaped = writing.Where(c => c.Step != "lexicon").ToList();
+            var lexicon = writing.Where(c => c.Step == "lexicon").ToList();
+            if (!written && (!shaped.Any(c => c.Step == "glossary") || !shaped.Any(c => c.Step == "wholes") || shaped.Any(c => c.Rating is null || c.Context.TargetLanguage != target)))
+                faults.Add($"{source}>{target}: a target with no facts does not get its terms and names asked in it, checked on their shape and marked");
+            if (!written && shaped.Any(c => c.Rating!.TextOf(c.RightReply) is null || c.Rating.TextOf(c.WrongReply) is not null)) faults.Add($"{source}>{target}: what is marked is not the answer of the right shape");
+            // …and its lexicon in a target whose lines are written, never the source of the question, the language named in the case
+            if (!written && (lexicon.Count != 2 || lexicon.Any(c => c.Context.TargetLanguage == target || c.Context.TargetLanguage == c.Context.SourceLanguage || SmartActionPhrases.TargetOf(c.Context.TargetLanguage) is null
+                                                                    || !c.Name.Contains("asked in " + c.Context.TargetLanguage, StringComparison.Ordinal))))
+                faults.Add($"{source}>{target}: a target with no facts does not get its lexicon asked in a written target, named");
             if (all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").Any(c => c.Context.SourceLanguage != (target == "English" ? "French" : "English"))) faults.Add($"{source}>{target}: a case that writes in the target is not asked from English (from French into English)");
             if (all.Where(c => c.Step is not ("glossary" or "wholes" or "lexicon")).Any(c => c.Context.SourceLanguage != source)) faults.Add($"{source}>{target}: a case that reads the game is not asked in its language");
         }

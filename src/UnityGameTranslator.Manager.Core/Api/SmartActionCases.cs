@@ -338,6 +338,13 @@ public static class SmartActionCases
             $"«{t1}» and «{t2}» are two names of one thing of the game", $"«{t1}» and «{t2}» are two different senses of «{word}», not two names of a thing");
     }
 
+    /// <summary>
+    /// The target whose written lines the lexicon is asked in when the chosen target has none: the first written one that is not the language its cases are asked from (English),
+    /// so the model is never shown its source as the translation. Named on the screen and in the case.
+    /// </summary>
+    public static TargetFacts LexiconStandIn =>
+        SmartActionPhrases.Targets.First(t => !string.Equals(t.Language, SourceWords.English.Language, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The source asked when a game's language has no phrasebook: English, said on the screen.</summary>
     public const string FallbackSource = "English";
 
@@ -461,14 +468,20 @@ public static class SmartActionCases
         else
         {
             // 🔴 A TARGET NOBODY WROTE FACTS FOR (user, 2026-11-24: « le but est que l'utilisateur sache si ça va marcher dans sa langue »): the same questions, in THAT language, judged on their
-            // shape — a word, a name, not the source given back — and the answer shown with the model's own mark, as the translation test does. The lexicon cannot be: its question shows
-            // lines already written in the target, and nobody wrote them (said on the screen, SmartChoicesBlock).
+            // shape — a word, a name, not the source given back — and the answer shown with the model's own mark, as the translation test does.
             var from = SourceWords.English;
             var write = ContextOf(from.Language, target);
             cases.Add(WholeShape(write, "a name written from a material and an item", from.SilverKey, from.Silver, from.Key));
             cases.Add(WholeShape(write, "a second name written from a material and an item", from.IronSword, from.Iron, from.Sword));
             cases.Add(TermShape(write, "a term with one translation", from.Iron, from.IronLines));
             cases.Add(TermShape(write, "a second term with one translation", from.Silver, from.SilverLines));
+
+            // the lexicon shows lines already written in the target: asked in a target whose lines ARE written, other than the source, and the name says which (user, 2026-11-24) —
+            // it says whether the model tells two names of a thing from two senses of a word, not how it does in the chosen language
+            var stand = LexiconStandIn;
+            var standIn = ContextOf(stand.Asked.Language, stand.Language);
+            cases.Add(Lexicon(standIn, $"two names for one object (asked in {stand.Language}: no sentences are written in {target})", true, stand.Asked.LampWord, stand.Lamp.One, stand.Lamp.Other, stand.Lamp.Lines));
+            cases.Add(Lexicon(standIn, $"two senses of an ordinary word (asked in {stand.Language}: no sentences are written in {target})", false, stand.Asked.RightWord, stand.Right.Side, stand.Right.Correct, stand.Right.Lines));
         }
 
         return cases;

@@ -202,7 +202,7 @@ public sealed class SmartChoicesBlock : StackPanel
         void SayUnwritten()
         {
             unwritten.Text = SmartActionPhrases.TargetOf(tests.Target) is null
-                ? $"No one wrote the expected words in {tests.Target}: terms and names are checked on their shape, with the model's self-assessment. Read the answers. Two words for one thing cannot be tested: it needs sentences written in {tests.Target}."
+                ? $"No one wrote the expected words in {tests.Target}: terms and names are checked on their shape, with the model's self-assessment. Read the answers. Two words for one thing is tested in {SmartActionCases.LexiconStandIn.Language} instead: it needs sentences written in the target language."
                 : "";
             unwritten.IsVisible = unwritten.Text.Length > 0;
         }

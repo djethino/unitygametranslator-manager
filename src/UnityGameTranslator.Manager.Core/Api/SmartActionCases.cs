@@ -480,8 +480,10 @@ public static class SmartActionCases
             // it says whether the model tells two names of a thing from two senses of a word, not how it does in the chosen language
             var stand = LexiconStandIn;
             var standIn = ContextOf(stand.Asked.Language, stand.Language);
-            cases.Add(Lexicon(standIn, $"two names for one object (asked in {stand.Language}: no sentences are written in {target})", true, stand.Asked.LampWord, stand.Lamp.One, stand.Lamp.Other, stand.Lamp.Lines));
-            cases.Add(Lexicon(standIn, $"two senses of an ordinary word (asked in {stand.Language}: no sentences are written in {target})", false, stand.Asked.RightWord, stand.Right.Side, stand.Right.Correct, stand.Right.Lines));
+            // the WHY is said where the person reads it (user, 2026-11-24): the answer can only be checked against a right answer, and that is written for some languages only
+            string why = $" — asked in {stand.Language}, not {target}: to check the answer, the right one must be known, and it is written only for some languages";
+            cases.Add(Lexicon(standIn, "two names for one object" + why, true, stand.Asked.LampWord, stand.Lamp.One, stand.Lamp.Other, stand.Lamp.Lines));
+            cases.Add(Lexicon(standIn, "two senses of an ordinary word" + why, false, stand.Asked.RightWord, stand.Right.Side, stand.Right.Correct, stand.Right.Lines));
         }
 
         return cases;

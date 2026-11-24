@@ -66,6 +66,8 @@ public sealed class SmartChoicesBlock : StackPanel
         Spacing = 10;
 
         Children.Add(Card(title, null, AllRows(modelRowExtra)));
+        // how a line is asked, for every action: right under what every action uses, folded (user, 2026-11-25: it sat at the very bottom, after the tests)
+        Children.Add(AdvancedRows());
 
         var body = new StackPanel { Spacing = 10 };
         foreach (var kind in SmartKinds.All)
@@ -102,7 +104,6 @@ public sealed class SmartChoicesBlock : StackPanel
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Children.Add(_perAction);
-        Children.Add(AdvancedRows());
 
         _allModel.SelectionChanged += (_, _) => OnPicked();
         _allEffort.SelectionChanged += (_, _) => OnPicked();

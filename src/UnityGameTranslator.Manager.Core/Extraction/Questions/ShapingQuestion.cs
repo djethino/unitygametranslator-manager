@@ -52,7 +52,10 @@ public static class ShapingQuestion
 
     /// <summary>The second question: the transforms that make the stored form the shown one.</summary>
     public static string TransformsQuestion(string facts) =>
-        facts + "\nWrite the transforms that turn ONE stored text into exactly what the player reads on screen: remove what is not shown, split what is shown as separate texts. Use only regex_replace (pattern, with), drop_if_matches (pattern: a stored text that shows nothing), split (pattern), trim, unescape (\\n written out becomes a line break). .NET regular expressions.";
+        // 🔴 « a line break inside it stays a line break in that same text » (2026-11-24): « split what is shown as separate texts » alone had every model tried cut a dialogue line stored with
+        // `\n` written out into two texts (0 of 6 answers right, 3 of 6 with this sentence; speaker tags 5/6 both ways, a list of choices joined by `|` 4/6 → 5/6, three models, two draws each —
+        // analyse/smart-optimisation-conception.md §14). A text cut in two matches nothing the mod meets in a game, where the line arrives whole with its break.
+        facts + "\nWrite the transforms that turn ONE stored text into exactly what the player reads on screen. A stored text is one text on screen: a line break inside it stays a line break in that same text. Remove what is not shown. Split only when the game shows the parts in different places (separate buttons, separate entries of a list). Use only regex_replace (pattern, with), drop_if_matches (pattern: a stored text that shows nothing), split (pattern), trim, unescape (\\n written out becomes a line break). .NET regular expressions.";
 
     /// <summary>What is added to the second question when a first answer cannot run.</summary>
     public static string CouldNotRun(string failure) => $"\n\nYour transforms failed: {failure}. Write them again.";

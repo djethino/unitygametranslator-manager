@@ -230,7 +230,7 @@ public partial class MainWindow
         // View shows a RESULT: one the step's own record gave, with something in it (a file with no line is not a result), never one a file left from a pass that did not record its steps
         PhaseResult? result = record is { Given.Length: > 0 } ? operation == SmartOperations.Extraction && phase.Id == operation.Last.Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
         if (result is { Rows.Count: 0 }) result = null;
-        if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result, operation));
+        if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result, operation, folder));
         head.Children.Add(gestures);
 
         var title = new TextBlock { Text = $"{step.Number}  {step.Title}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(step.Tone == CardTone.Muted ? "TextMuted" : "TextPrimary") };
@@ -419,7 +419,10 @@ public partial class MainWindow
         return panel;
     }
 
-    private Button ViewButton(PassPhase phase, PhaseStatus status, IReadOnlyList<PhaseStatus> phases, PhaseRecord? record, PhaseResult result, SmartOperation operation)
+    /// <summary>The result windows open now, by the game's pass folder, the operation and the step: one each.</summary>
+    private readonly Dictionary<string, Window> _stepResults = new(StringComparer.Ordinal);
+
+    private Button ViewButton(PassPhase phase, PhaseStatus status, IReadOnlyList<PhaseStatus> phases, PhaseRecord? record, PhaseResult result, SmartOperation operation, string folder)
     {
         var view = new Button { Content = "View", FontSize = 12 };
         ToolTip.SetTip(view, "Shows what this step left, beside this window.");
@@ -432,8 +435,14 @@ public partial class MainWindow
                 PhaseState.Failed => $"The last run failed: {record!.Failure} This is the last good result ({made}).",
                 _ => record is null ? null : $"Made by {made}.",
             };
-            var window = new StepResultWindow($"{phase.Label} — result", said, status.State is PhaseState.OutOfDate or PhaseState.Failed ? Tone.Warning : Tone.Neutral, result,
+            // one window per step's result: a second click brings the open one to the front (user, 2026-11-24, panels opened twice)
+            string title = $"{phase.Label} — result";
+            string key = folder + "\u0001" + operation.Id + "\u0001" + phase.Id;
+            if (_stepResults.TryGetValue(key, out var shown)) { shown.Activate(); return; }
+            var window = new StepResultWindow(title, said, status.State is PhaseState.OutOfDate or PhaseState.Failed ? Tone.Warning : Tone.Neutral, result,
                 phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: operation == SmartOperations.Extraction && phase.Id == operation.Last.Id);
+            _stepResults[key] = window;
+            window.Closed += (_, _) => _stepResults.Remove(key);
             window.Show(this);
         };
         return view;

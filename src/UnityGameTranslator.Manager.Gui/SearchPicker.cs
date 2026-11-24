@@ -71,6 +71,9 @@ public sealed class SearchPicker : UserControl
     public SearchPicker()
     {
         _face.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        // 🔴 The face fills the width it is given (user, 2026-11-24: « le refresh des modèles se retrouve décalé »): a Button sits at its content's width by default, so a
+        // short model name drew a short box inside a wide slot, and the button after it stood apart from it. As wide as given, whatever the name.
+        _face.HorizontalAlignment = HorizontalAlignment.Stretch;
         _face.Padding = new Thickness(12, 6);
 
         // The chevron says "this opens" — the one thing the face borrows from a dropdown, because

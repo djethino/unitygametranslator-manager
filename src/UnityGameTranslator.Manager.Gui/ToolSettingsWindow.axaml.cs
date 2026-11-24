@@ -1069,7 +1069,7 @@ public sealed class ToolSettingsWindow : Window
                 keep.Click += async (_, _) =>
                 {
                     var window = new SelfInstallWindow(_platform, installer, plan);
-                    await window.ShowDialog(this);
+                    if (!await Ui.ShowOneDialogAsync(this, window)) return;
 
                     // Redrawn where it stands: the card has just become the other half of itself.
                     if (window.Installed is not null) Rebuild();
@@ -1107,7 +1107,7 @@ public sealed class ToolSettingsWindow : Window
             repair.Click += async (_, _) =>
             {
                 var window = new SelfInstallWindow(_platform, installer, installer.Plan());
-                await window.ShowDialog(this);
+                if (!await Ui.ShowOneDialogAsync(this, window)) return;
                 if (window.Installed is not null) Rebuild();
             };
 
@@ -1118,7 +1118,7 @@ public sealed class ToolSettingsWindow : Window
         remove.Click += async (_, _) =>
         {
             var window = new SelfRemoveWindow(_platform, installer);
-            await window.ShowDialog(this);
+            if (!await Ui.ShowOneDialogAsync(this, window)) return;
             if (window.Removed) Rebuild();
         };
 

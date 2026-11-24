@@ -101,6 +101,31 @@ internal static class Ui
         line.IsVisible = text.Length > 0;
     }
 
+    /// <summary>
+    /// The dialog each window shows now, or none. 🔴 One at a time per window (user, 2026-11-24: « j'ai clické … et ça a ouvert 2 fois le panel »): a window takes a
+    /// moment to build (Smart defaults reads the server's models), and a second click in that moment, before the dialog took its owner's input, opened a second one.
+    /// A question or a message the program asks is never held by this (it is answered, never skipped): only the panels a click opens.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, Window> OpenDialogs = new();
+
+    /// <summary>Whether <paramref name="owner"/> shows a dialog now; it is brought to the front.</summary>
+    public static bool DialogAlreadyOpen(Window owner)
+    {
+        if (!OpenDialogs.TryGetValue(owner, out var open)) return false;
+        open.Activate();
+        return true;
+    }
+
+    /// <summary>Shows <paramref name="dialog"/> as <paramref name="owner"/>'s dialog, unless one is already open: then that one comes to the front, and false says nothing was shown.</summary>
+    public static async Task<bool> ShowOneDialogAsync(Window owner, Window dialog)
+    {
+        if (DialogAlreadyOpen(owner)) return false;
+        OpenDialogs.AddOrUpdate(owner, dialog);
+        try { await dialog.ShowDialog(owner); }
+        finally { OpenDialogs.Remove(owner); }
+        return true;
+    }
+
     /// <summary>A labelled row of a form: the label in a fixed column, then the controls.</summary>
     public static Control Row(string label, params Control[] controls)
     {

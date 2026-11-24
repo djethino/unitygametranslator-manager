@@ -267,8 +267,9 @@ public sealed class SmartDefaultsWindow : Window
     private async Task OpenModDefaultsAsync()
     {
         // ⚠ On top of this window, not instead of it: what waits here is still waiting when it is closed.
+        if (Ui.DialogAlreadyOpen(this)) return;
         var window = new SettingsWindow(_platform, _store, _aiServers);
-        await window.ShowDialog(this);
+        if (!await Ui.ShowOneDialogAsync(this, window)) return;
 
         ShowServer();
         RefreshApply();

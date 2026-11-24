@@ -253,7 +253,7 @@ public partial class MainWindow : Window
         SettingsButton.Click += async (_, _) => await OpenSettingsAsync();
         SmartDefaultsButton.Click += async (_, _) => await OpenSmartDefaultsAsync();
         ToolSettingsButton.Click += async (_, _) => await OpenToolSettingsAsync();
-        AboutButton.Click += async (_, _) => await new AboutWindow().ShowDialog(this);
+        AboutButton.Click += async (_, _) => { if (!DialogAlreadyOpen()) await ShowOneDialogAsync(new AboutWindow()); };
 
         AdornToolbar();
 
@@ -1150,10 +1150,17 @@ public partial class MainWindow : Window
     /// </summary>
     private readonly AiServerMemory _aiServers = new();
 
+    /// <summary>One dialog of this window at a time (<see cref="Ui.ShowOneDialogAsync"/>): a click while one is open brings it to the front.</summary>
+    private Task<bool> ShowOneDialogAsync(Window window) => Ui.ShowOneDialogAsync(this, window);
+
+    /// <summary>Whether a dialog of this window is open: then the click that would open another brings it to the front, and nothing is built.</summary>
+    private bool DialogAlreadyOpen() => Ui.DialogAlreadyOpen(this);
+
     private async Task OpenSettingsAsync()
     {
+        if (DialogAlreadyOpen()) return;
         var window = new SettingsWindow(_platform, _settings, _aiServers);
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         if (!window.Saved) return;
 
@@ -1167,8 +1174,8 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OpenSmartDefaultsAsync()
     {
-        var window = new SmartDefaultsWindow(_platform, _settings, _aiServers, SmartTestsNotNow);
-        await window.ShowDialog(this);
+        if (DialogAlreadyOpen()) return;
+        await ShowOneDialogAsync(new SmartDefaultsWindow(_platform, _settings, _aiServers, SmartTestsNotNow));
     }
 
     /// <summary>
@@ -1334,7 +1341,7 @@ public partial class MainWindow : Window
 
         var window = new TranslationsWindow(report, descriptor, _settings, _lineages,
                                             ChosenTranslation(report.Game.Path), anyLanguage, openWith);
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         // Only when a choice was actually made: re-reading the game on every close would rescan for
         // nothing each time somebody just looked.
@@ -1474,8 +1481,9 @@ public partial class MainWindow : Window
         //
         // Same defect as the notice below, one door further in, and the same cure: keep the state,
         // render from it.
+        if (DialogAlreadyOpen()) return;
         var window = new ToolSettingsWindow(_platform, _settings, found ?? _lastToolCheck, _catalog);
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         // 🔴 **The update notice is RECONCILED from the last answer, not left where startup put it.**
         //
@@ -1727,7 +1735,7 @@ public partial class MainWindow : Window
     private async Task OpenFoldersAsync()
     {
         var window = new FoldersWindow(_inventory.Folders, _games);
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         if (!window.Changed) return;
 
@@ -3667,7 +3675,7 @@ public partial class MainWindow : Window
     public void OpenRemovalWhenReady() => Loaded += async (_, _) =>
     {
         var window = new SelfRemoveWindow(_platform, new SelfInstaller(_platform));
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         // Removed means the files are gone, including quite possibly the one we are running from.
         // Staying open would be a window belonging to a program that no longer exists.
@@ -3677,7 +3685,7 @@ public partial class MainWindow : Window
     private async Task OfferSelfInstallAsync(SelfInstaller installer, SelfInstallPlan plan)
     {
         var window = new SelfInstallWindow(_platform, installer, plan);
-        await window.ShowDialog(this);
+        if (!await ShowOneDialogAsync(window)) return;
 
         if (window.Installed is not { } installed) return;
 
@@ -15009,9 +15017,10 @@ public partial class MainWindow : Window
 
     private async Task ShowBackupsAsync(GameReport report, LoaderDescriptor descriptor)
     {
+        if (DialogAlreadyOpen()) return;
         var window = new BackupsWindow(report.Game, descriptor, _platform, _running.IsRunning(report.Game));
         _openBackups = (report.Game, window);
-        try { await window.ShowDialog(this); }
+        try { if (!await ShowOneDialogAsync(window)) return; }
         finally { _openBackups = null; }
 
         // Only when something was written. The card behind shows the line count and the sync
@@ -15624,6 +15633,7 @@ public partial class MainWindow : Window
         confirm.Click += (_, _) => { result = true; dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
 
+        // a question or a message is ANSWERED, never skipped: not held by the one-panel guard (ShowOneDialogAsync), which is for the panels a click opens
         await dialog.ShowDialog(this);
         return result;
     }

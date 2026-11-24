@@ -150,6 +150,8 @@ public sealed class SpinningGear : StackPanel
             IsVisible = !string.IsNullOrEmpty(message),
 
             HorizontalAlignment = HorizontalAlignment.Center,
+            // written from its left edge inside the width it keeps (Message): a change of words never moves the start of the line
+            TextAlignment = TextAlignment.Left,
         };
 
         _detail = new TextBlock
@@ -187,6 +189,14 @@ public sealed class SpinningGear : StackPanel
         {
             _label.Text = value;
             _label.IsVisible = !string.IsNullOrEmpty(value);
+            // 🔴 The caption only ever GROWS while the gear lives (user, 2026-11-24: « la ligne d'avancement change de taille et du coup ça fait que trembler vu que c'est centré »).
+            // A centred block whose text changes width at every step (« Question 9 of 12 », then 10, a streamed count) moves the gear and the words left and right; held at the widest
+            // it has been, and the text written from its left edge, only the words that change move.
+            if (_label.IsVisible)
+            {
+                _label.Measure(Size.Infinity);
+                if (_label.DesiredSize.Width > _label.MinWidth) _label.MinWidth = _label.DesiredSize.Width;
+            }
         }
     }
 

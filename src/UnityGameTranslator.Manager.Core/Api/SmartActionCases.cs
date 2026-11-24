@@ -78,9 +78,13 @@ public static class SmartActionCases
         Id = "field:UnityEngine.UI.Text:m_Text", Location = location, Texts = texts.ToList(), Paths = texts.Select((_, i) => "Texts[" + i + "]").ToList(),
     };
 
-    private static SmartActionCase Routing(PassContext ctx, string name, string expected, string wrong, params string[] texts)
+    private static SmartActionCase Routing(PassContext ctx, string name, string expected, string wrong, params string[] texts) =>
+        RoutingIn(ctx, name, "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", expected, wrong, texts);
+
+    /// <summary>A routing case of a place named as the chain names it (a component's field, a library's strings).</summary>
+    private static SmartActionCase RoutingIn(PassContext ctx, string name, string location, string expected, string wrong, params string[] texts)
     {
-        string question = RoutingQuestion.Of(ctx.SourceLanguage, Place("component: UnityEngine.UI.Text, field: m_Text, on 8 objects", texts));
+        string question = RoutingQuestion.Of(ctx.SourceLanguage, Place(location, texts));
         return new SmartActionCase("routing", name, question,
             reply => AnswerOf(reply) is var a && a.Readable && a.Word == expected ? null : $"answered {(a.Readable ? "\"" + a.Word + "\"" : "something that is not the object asked for")}, the place holds {expected}",
             Reply(expected), Reply(wrong), ctx);
@@ -373,6 +377,11 @@ public static class SmartActionCases
                 src.Sentences[0], other.Short[0], src.Sentences[2], src.Short[1], other.Short[1], src.Sentences[5], other.Short[2], src.Sentences[6]),
             Routing(read, $"{src.Language} mixed with file names and {other.Language}", "some", "all",
                 src.Short[0], "UI/Icons/lantern_01.png", other.Sentences[1], src.Short[1], "scene_cellar_02", src.Short[2], "OnLanternLit", other.Short[2]),
+            // a library's strings that are only the engine's names — property names, shader parameters, a component's own label: no player reads one. Measured on a real
+            // game (2026-11-24, analyse/smart-optimisation-conception.md §19): asked this very shape, qwen3.5:4b answered « some » every time and the pass kept
+            // thousands of such strings; qwen3.5:9b and qwen3.8:27b answered « none », and kept every place of real lines
+            RoutingIn(read, "code strings that are only the engine's names", "string literals of the code: Plugins.dll, used by: no call", "none", "some",
+                "Fade Controller", "lightProbeUsage", "weight0", "startSize3D", "_DetailTex_TextureScale", "_Mask_TextureOffset", "remapYMultiplier", "startFrameMultiplier"),
 
             // HOLES — « copy the pieces the game replaces with a number »
             Holes(read, "pieces replaced by numbers", src.Holes, new[] { "[value1]", "[value2]" }, src.HolesWord),

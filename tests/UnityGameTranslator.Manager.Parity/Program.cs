@@ -24,11 +24,24 @@ internal static class Program
         // --witness-proof <our file> <the prototype's file>: what ours holds against the prototype's, line by line (files only, no game read)
         if (args.Length > 0 && args[0] == "--witness-proof") return WitnessProof(args[1], args[2]);
         if (args.Length > 0 && args[0] == "--replay-pass") return ReplayPass(args);
+        // --routing-sample <smart folder> <server url> <model> <place>...: recorded language-detection questions asked again of a model, through the pass's door
+        if (args.Length > 4 && args[0] == "--routing-sample") return RoutingSample.Run(args);
         // --smart-case <source> <target> <case name> <out json>: one test case of Smart defaults as it is sent (instruction, question, schema), to ask a server by hand and read its answer
         if (args.Length > 4 && args[0] == "--smart-case")
         {
             var c = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(args[1], args[2]).Single(x => x.Name == args[3]);
             File.WriteAllText(args[4], System.Text.Json.JsonSerializer.Serialize(new { instruction = c.Instruction, question = c.Question, schema = c.Schema, right = c.RightReply }));
+            return 0;
+        }
+        // --smart-case-run <source> <target> <case name> <server url> <model>: one test case of Smart defaults run as the screen runs it (SmartActionRunner), its verdict
+        if (args.Length > 5 && args[0] == "--smart-case-run")
+        {
+            var c = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(args[1], args[2]).Single(x => x.Name == args[3]);
+            var server = new UnityGameTranslator.Manager.Core.Model.SmartServer(args[4], null, UnityGameTranslator.Manager.Core.Model.SmartServerSource.Own);
+            var choice = new UnityGameTranslator.Manager.Core.Model.SmartChoice(new UnityGameTranslator.Manager.Core.Model.SmartKindChoice { Model = args[5] }, UnityGameTranslator.Manager.Core.Model.SmartChoiceSource.AllActions);
+            var probe = new UnityGameTranslator.Manager.Core.Api.AiServerProbe();
+            var results = UnityGameTranslator.Manager.Core.Api.SmartActionRunner.RunAsync(ctx => new PassModel(probe, server, _ => choice, ctx), probe, new[] { c }).GetAwaiter().GetResult();
+            foreach (var r in results) foreach (var k in r.Cases) Console.WriteLine((k.Right ? "RIGHT" : "WRONG") + "  reply " + (k.Reply ?? "").Replace('\n', ' ') + "  " + (k.Failure ?? k.Refusal));
             return 0;
         }
         // --smart-judge <source> <target> <case name> <reply file>: the case's own verdict on a reply a server gave

@@ -98,7 +98,8 @@ public static class OptimizationChain
         var toRead = pass.ToRead.ToList();
         var lines = pass.Lines.ToList();
         var retired = new List<string>();
-        var validatedTouched = new Dictionary<string, string>(StringComparer.Ordinal);
+        // the person's lines the repasses brought in line, then those the templates take out (§18)
+        var validatedTouched = new Dictionary<string, string>(pass.Validated ?? new Dictionary<string, string>(), StringComparer.Ordinal);
         var at = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < lines.Count; i++) at[lines[i].Key] = i;
         // a line a template reproduces word for word, or one brought in line with a validated template, leaves the file — a person's too (user, 2026-11-24, §18): the display shows
@@ -110,7 +111,8 @@ public static class OptimizationChain
                 var covered = lines[place].Value;
                 string tag = string.IsNullOrEmpty(covered.Tag) ? "A" : covered.Tag!;
                 if (covered.Term || !Merge.IsGameLine(tag) || tag == "S" || retired.Contains(key, StringComparer.Ordinal)) continue;
-                if (Merge.IsByHand(tag, covered.Value ?? "")) validatedTouched[key] = covered.Value ?? "";
+                // the words the FILE held: a line a repass already brought in line keeps the words it was read with
+                if (Merge.IsByHand(tag, covered.Value ?? "")) validatedTouched.TryAdd(key, covered.Value ?? "");
                 retired.Add(key);
             }
 

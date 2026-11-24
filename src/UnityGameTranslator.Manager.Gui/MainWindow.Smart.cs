@@ -773,7 +773,8 @@ public partial class MainWindow
             });
             button.IsEnabled = true;
             if (changes.Item1 is not { } c) { await MessageAsync("Changes", "The two files could not be compared. " + (changes.Item2 ?? "")); return; }
-            string said = $"Lines taken out: {c.TakenOut:N0}. A template shows each one word for word.\nLines added: {c.Added:N0}.\nLines that change: {c.Changed.Count:N0}.";
+            // the validated lines first, and said apart: a person's work is what they read before anything else (§18)
+            string said = $"Lines taken out: {c.TakenOut:N0}. A template shows each one.\nLines added: {c.Added:N0}.\nLines that change: {c.Changed.Count:N0}, {c.ValidatedChanged:N0} of them validated (listed first).";
             var window = new StepResultWindow($"{report.Game.Name} — changes", said, Tone.Neutral, c.Table(), wrap: true);
             _stepResults[key] = window;
             window.Closed += (_, _) => _stepResults.Remove(key);

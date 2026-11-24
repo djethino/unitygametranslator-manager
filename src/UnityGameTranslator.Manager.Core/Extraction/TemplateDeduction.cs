@@ -124,9 +124,13 @@ public static class TemplateDeduction
             var disagree = instances.Select(i => i.Key).Where(k => !filled.ContainsKey(k) && !taken.Contains(k)).Distinct(StringComparer.Ordinal).ToList();
             // (a) brought in line: with a validated template, a line of the frame that says otherwise (a person's included) leaves the file and the template shows it its way
             var harmonized = new List<string>();
+            // ONLY a line whose own sentence writes the text that fills it exactly as that text's line does (it gave a vote, for another frame): then only the frame changes, and
+            // what the player reads of the text is still the line's own words. A line that wrote the text otherwise would be given another line's words for it — never.
             if (validated)
-                foreach (var (key, filler) in instances)
-                    if (!filled.ContainsKey(key) && !taken.Contains(key) && !harmonized.Contains(key, StringComparer.Ordinal)) { harmonized.Add(key); filled[key] = filler; taken.Add(key); }
+                foreach (var (frameOf, ballots) in votes)
+                    if (frameOf != best.Key)
+                        foreach (var (key, filler) in ballots)
+                            if (!filled.ContainsKey(key) && !taken.Contains(key) && !harmonized.Contains(key, StringComparer.Ordinal)) { harmonized.Add(key); filled[key] = filler; taken.Add(key); }
             if (validated) disagree.Clear();
 
             // 4. the lines that fit the frame with a text no line holds: its translation read in the sentence's, by the template's

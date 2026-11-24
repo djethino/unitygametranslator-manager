@@ -75,7 +75,8 @@ public static class LexiconRepass
     /// <param name="oneThing">The model's answer to a question of <see cref="LexiconQuestion"/>: yes, no, or null when nobody could say (counted, and the word is left as it is).</param>
     /// <param name="ask">A text and its note to the answer, or null.</param>
     public static Counts Run(IReadOnlyList<string> keys, Func<string, bool> isDerived, IReadOnlyCollection<string> wholeNames, Dictionary<string, string> lines, string sourceLanguage, string targetLanguage,
-                             Func<string, bool?> oneThing, Func<string, string, string?> ask)
+                             Func<string, bool?> oneThing, Func<string, string, string?> ask,
+                             Func<string, string, string?>? askHarmonize = null, Func<string, bool>? byHand = null)
     {
         var lexLines = keys.Where(k => !isDerived(k) && lines.TryGetValue(k, out var l) && l != k).Select(k => (Key: k, Line: lines[k])).ToList();
         // the words of the whole names each line cites (any case): the names' business, never counted as the word's use
@@ -129,6 +130,25 @@ public static class LexiconRepass
             int ForHeadT1(LexiconSplits.Split s) => LexiconSplits.SameWord(s.T1, head.T1) ? s.C1 : s.C2;
             int ForHeadT2(LexiconSplits.Split s) => LexiconSplits.SameWord(s.T1, head.T1) ? s.C2 : s.C1;
             bool headT1Wins = family.Sum(ForHeadT1) >= family.Sum(ForHeadT2);
+            // a person's lines first (§18): the word a clear majority of their lines write (more than half of those writing either, at least two) is the game's, and then their lines that write
+            // the other are brought in line too; otherwise the count of all lines decides, and a person's line stays as written
+            bool decidedByHand = false;
+            if (byHand is not null)
+            {
+                int handT1 = 0, handT2 = 0;
+                for (int li = 0; li < lexLines.Count; li++)
+                {
+                    if (!byHand(lexLines[li].Key)) continue;
+                    var words = lineWords[li] ??= LexiconSplits.Words(lexLines[li].Line);
+                    // each form's two words, on the side of the head's first word or of its second
+                    bool writesFirst = family.Any(f => words.Contains(LexiconSplits.SameWord(f.T1, head.T1) ? f.T1 : f.T2));
+                    bool writesSecond = family.Any(f => words.Contains(LexiconSplits.SameWord(f.T1, head.T1) ? f.T2 : f.T1));
+                    if (writesFirst && !writesSecond) handT1++;
+                    else if (writesSecond && !writesFirst) handT2++;
+                }
+                if (handT1 >= 2 && handT1 * 2 > handT1 + handT2) { headT1Wins = true; decidedByHand = askHarmonize is not null; }
+                else if (handT2 >= 2 && handT2 * 2 > handT1 + handT2) { headT1Wins = false; decidedByHand = askHarmonize is not null; }
+            }
             foreach (var form in family)
             {
                 bool formT1IsHeadT1 = LexiconSplits.SameWord(form.T1, head.T1);
@@ -144,7 +164,7 @@ public static class LexiconRepass
                     var wasWords = LexiconSplits.Words(was);
                     if (!wasWords.Contains(s.T2) || wasWords.Contains(s.T1)) continue;
                     asked++;
-                    string? now = ask(key, note);
+                    string? now = (decidedByHand ? askHarmonize! : ask)(key, note);
                     if (now is not null && Kept(was, now, s)) { lines[key] = now.TrimSpaces(); kept++; }
                 }
             }

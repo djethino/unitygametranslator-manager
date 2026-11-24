@@ -74,6 +74,27 @@ internal static class LexiconRepassChecks
         var follows = LexiconRepass.Run(keys, k => k.EndsWith("1", StringComparison.Ordinal) || k.EndsWith("2", StringComparison.Ordinal) || k.EndsWith("3", StringComparison.Ordinal), Array.Empty<string>(), new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
         Program.Check(follows.Asked < 5, "a text that follows another's is left out of the count and of the questions", follows.ToString());
 
+        // a person's lines first (§18): three of them write « pierre », one « joyau », and the machine's eight « joyau » — their word is the game's, and their own odd line is brought in line too
+        var handKeys = new List<string>();
+        var handLines = new Dictionary<string, string>();
+        var byHand = new HashSet<string>();
+        for (int i = 0; i < 12; i++)
+        {
+            handKeys.Add(Key(i));
+            bool person = i < 4;
+            handLines[handKeys[^1]] = i < 3 ? $"Gardez la pierre numéro {i}" : $"Gardez le joyau numéro {i}";
+            if (person) byHand.Add(handKeys[^1]);
+        }
+        var harmonizedAsked = new List<string>();
+        var plainAsked = new List<string>();
+        var handPlayed = new Dictionary<string, string>(handLines);
+        LexiconRepass.Run(handKeys, _ => false, Array.Empty<string>(), handPlayed, "English", "French", Thing,
+            (k, note) => { plainAsked.Add(k); return null; },
+            (k, note) => { harmonizedAsked.Add(note); return handLines[k].Replace("le joyau", "la pierre"); }, byHand.Contains);
+        Program.Check(plainAsked.Count == 0 && harmonizedAsked.Count == 9 && harmonizedAsked.All(n => n.Contains("written «pierre»", StringComparison.Ordinal))
+                      && handPlayed[Key(3)] == "Gardez la pierre numéro 3" && handPlayed[Key(11)] == "Gardez la pierre numéro 11",
+            "the word most of a person's lines write is the game's, over the machine's count, and their own odd line is asked again with it", $"{plainAsked.Count} plain, {harmonizedAsked.Count} harmonizing");
+
         // the forms of one source word are one decision: asked once, the word most lines write over the forms is the game's
         var formKeys = new List<string>();
         var formLines = new Dictionary<string, string>();

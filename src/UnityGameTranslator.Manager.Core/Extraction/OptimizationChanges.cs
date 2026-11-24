@@ -6,7 +6,8 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Key">The game's text.</param>
 /// <param name="Before">What the game's file shows for it now (empty when it held no translation).</param>
 /// <param name="Now">What it shows after Apply.</param>
-public sealed record ChangedLine(string Key, string Before, string Now);
+/// <param name="Validated">The line was a person's (H, V): what they read first (§18).</param>
+public sealed record ChangedLine(string Key, string Before, string Now, bool Validated = false);
 
 /// <summary>What Apply would change, read from the two files: the lines it takes out, the lines it adds, and the lines whose text changes — the only ones to read.</summary>
 /// <param name="TakenOut">Lines of the game's file the applied file no longer holds (the optimization's: each reproduced word for word by a template, TemplateDeduction's step 5).</param>
@@ -14,7 +15,10 @@ public sealed record ChangedLine(string Key, string Before, string Now);
 public sealed record OptimizationChanges(IReadOnlyList<ChangedLine> Changed, int TakenOut, int Added)
 {
     /// <summary>The table the Manager shows (the shape of a step's result).</summary>
-    public PhaseResult Table() => new(new[] { "Text", "Before", "After" }, Changed.Select(c => (IReadOnlyList<string>)new[] { c.Key, c.Before, c.Now }).ToList());
+    public PhaseResult Table() => new(new[] { "Validated", "Text", "Before", "After" }, Changed.Select(c => (IReadOnlyList<string>)new[] { c.Validated ? "yes" : "", c.Key, c.Before, c.Now }).ToList());
+
+    /// <summary>How many of the lines that change were a person's.</summary>
+    public int ValidatedChanged => Changed.Count(c => c.Validated);
 
     /// <summary>
     /// WHAT APPLY CHANGES, so that nobody reads ten thousand lines to know (user, 2026-11-24: « comment je sais si le résultat est probant sans avoir à relire 10000 lignes ? »).
@@ -31,14 +35,31 @@ public sealed record OptimizationChanges(IReadOnlyList<ChangedLine> Changed, int
 
         var was = Shown(before);
         var now = Shown(after);
+        var persons = before.Given;
         var changed = new List<ChangedLine>();
         int added = 0;
         foreach (var (key, text) in now)
         {
             if (!was.TryGetValue(key, out var old)) { added++; continue; }
-            if (!string.Equals(old, text, StringComparison.Ordinal)) changed.Add(new ChangedLine(key, old, text));
+            if (!string.Equals(old, text, StringComparison.Ordinal)) changed.Add(new ChangedLine(key, old, text, persons.ContainsKey(key)));
         }
         int takenOut = was.Keys.Count(k => !now.ContainsKey(k));
+        // a person's line taken out is listed too, with what a template of the file now shows for it: their work is read before anything else
+        var templates = after.Lines.Where(p => p.Key.Contains(TemplateDeduction.Slot, StringComparison.Ordinal) && !string.IsNullOrEmpty(p.Value.Value)).ToList();
+        foreach (var (key, old) in was)
+        {
+            if (now.ContainsKey(key) || !persons.ContainsKey(key)) continue;
+            string? shown = null;
+            foreach (var (frame, line) in templates)
+            {
+                int at = frame.IndexOf(TemplateDeduction.Slot, StringComparison.Ordinal);
+                string start = frame.Substring(0, at), end = frame.Substring(at + TemplateDeduction.Slot.Length);
+                if (key.Length <= start.Length + end.Length || !key.StartsWith(start, StringComparison.Ordinal) || !key.EndsWith(end, StringComparison.Ordinal)) continue;
+                if (now.TryGetValue(key.Substring(start.Length, key.Length - start.Length - end.Length), out var hole)) { shown = line.Value!.Replace(TemplateDeduction.Slot, hole, StringComparison.Ordinal); break; }
+            }
+            if (!string.Equals(shown, old, StringComparison.Ordinal)) changed.Add(new ChangedLine(key, old, shown ?? "(shown by a template)", true));
+        }
+        changed = changed.OrderByDescending(c => c.Validated).ToList();
         return new OptimizationChanges(changed, takenOut, added);
     }
 

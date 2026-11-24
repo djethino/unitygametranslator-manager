@@ -55,13 +55,16 @@ public static class MainPass
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
     /// <param name="termsKnown">Told the terms the game writes between its own delimiters once each has its word (before any text is asked): where an operation that runs the terms as a step of its own says it ended.</param>
+    /// <param name="askHarmonize">The optimization's: a text and its note asked even when a person stands behind it, for a repass that brings their lines in line with the clear majority of their own (analyse/smart-optimisation-conception.md §18). Null: none (the extraction).</param>
+    /// <param name="byHand">Whether a text's line is a person's (H, V): what decides the majority a repass brings lines in line with.</param>
     /// <param name="existing">The translations the texts ALREADY have (a translation file being optimized), by text: such a text is not asked, its line is the answer, and the checks that follow read it like any other. Null: every text is asked (the extraction).</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
                                      Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null,
                                      Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null,
-                                     IReadOnlyDictionary<string, string>? existing = null, Action<IReadOnlyDictionary<string, string>>? termsKnown = null)
+                                     IReadOnlyDictionary<string, string>? existing = null, Action<IReadOnlyDictionary<string, string>>? termsKnown = null,
+                                     Func<string, string?, string?>? askHarmonize = null, Func<string, bool>? byHand = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -226,7 +229,8 @@ public static class MainPass
         var lexicon = new LexiconRepass.Counts(0, 0, 0, 0, 0);
         if (askAgain is not null && oneThing is not null)
         {
-            lexicon = LexiconRepass.Run(keys, derived.IsDerived, wholeNames, lines, string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage, targetLanguage, oneThing, askLine);
+            lexicon = LexiconRepass.Run(keys, derived.IsDerived, wholeNames, lines, string.IsNullOrEmpty(sourceLanguage) ? "the language of the text" : sourceLanguage, targetLanguage, oneThing, askLine,
+                                        askHarmonize, byHand);
         }
 
         Lap("words split two ways");

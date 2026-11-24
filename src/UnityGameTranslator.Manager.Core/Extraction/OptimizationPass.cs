@@ -17,8 +17,10 @@ public sealed record OptimizationAsk(Func<string, string?, string?> Line, Func<s
 /// <param name="TermsFromFile">Terms the file already holds a line for, taken as the word: no question.</param>
 /// <param name="TermsAsked">Terms put to the model: the questions that remain.</param>
 /// <param name="Rewritten">Lines the machine had written that a check or a term changed.</param>
+/// <param name="Validated">A person's lines (H, V) a repass brought in line with the clear majority of their own, each with the words they held (§18): rewritten, they stay validated, and Apply checks the words first.</param>
 public sealed record OptimizationPassResult(MainPassResult Main, IReadOnlyList<KeyValuePair<string, TranslationLine>> Lines, IReadOnlyList<GlossaryTerm> Terms, IReadOnlyList<ToReadLine> ToRead,
-                                            int TermsByPeople, int TermsByMachineLines, int TermsFromFile, int TermsAsked, int Rewritten);
+                                            int TermsByPeople, int TermsByMachineLines, int TermsFromFile, int TermsAsked, int Rewritten,
+                                            IReadOnlyDictionary<string, string>? Validated = null);
 
 /// <summary>
 /// THE TERMS AND THE CHECKS OF AN OPTIMIZATION, over a translation file that exists: the extraction's own main pass (<see cref="MainPass.Run"/>, its <c>existing</c> mode) with what the file already says —
@@ -86,9 +88,18 @@ public static class OptimizationPass
             return ask.Term(term, note);
         }
 
+        // a person's line a repass brings in line with the clear majority of their own (§18): asked through the door that does not spare it, and remembered
+        var harmonizing = new HashSet<string>(StringComparer.Ordinal);
+        string? AskHarmonize(string key, string? note)
+        {
+            if (given.ContainsKey(key)) harmonizing.Add(key);
+            return ask.Line(key, note);
+        }
+
         var pass = MainPass.Run(keys, targetLanguage, tokens, _ => null,
             GivenLines.Line(given, ask.Line, Touched), AskTerm, GivenLines.Again(given, ask.Again, Touched), sourceLanguage, ask.OneThing, gameName, syntax,
-            terms => TermEvidence.OfAll(terms, input.Lines, machineLines: true), null, lap, checking, existing, termsKnown);
+            terms => TermEvidence.OfAll(terms, input.Lines, machineLines: true), null, lap, checking, existing, termsKnown,
+            AskHarmonize, given.ContainsKey);
 
         var glossary = GameGlossary.Of(keys, id => pass.Glossary.TryGetValue(id, out var word) ? word : null, syntax);
         int byPeople = pass.Evidence?.Count(e => e.Verdict == TermEvidenceVerdict.Word && !e.FromMachine) ?? 0;
@@ -96,12 +107,25 @@ public static class OptimizationPass
 
         // the lines as the file will hold them: what the machine wrote changes where the pass changed it, what a person wrote never
         int rewritten = 0;
+        var validatedTouched = new Dictionary<string, string>(StringComparer.Ordinal);
         var made = new List<KeyValuePair<string, TranslationLine>>(input.Lines.Count);
         var at = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var pair in input.Lines)
         {
             var (key, line) = (pair.Key, pair.Value);
             at[key] = made.Count;
+            // a person's line brought in line by a repass: the new words, their tag kept (it stays validated), the words it held remembered for Apply
+            if (harmonizing.Contains(key) && pass.Lines.TryGetValue(key, out var brought) && existing.TryGetValue(key, out var was) && !string.Equals(brought, was, StringComparison.Ordinal))
+            {
+                var kept = line;
+                kept.Value = brought;
+                kept.BareString = false;
+                kept.Links = null;
+                validatedTouched[key] = line.Value ?? "";
+                rewritten++;
+                made.Add(new KeyValuePair<string, TranslationLine>(key, kept));
+                continue;
+            }
             if (!keySet.Contains(key) || given.ContainsKey(key) || !pass.Lines.TryGetValue(key, out var now)) { made.Add(pair); continue; }
             bool wasEmpty = string.IsNullOrEmpty(line.Value);
             if (!wasEmpty && string.Equals(now, existing[key], StringComparison.Ordinal)) { made.Add(pair); continue; }
@@ -149,6 +173,6 @@ public static class OptimizationPass
             }
         }
 
-        return new OptimizationPassResult(pass, made, glossary.Terms, toRead, byPeople, byMachine, fromFile, asked, rewritten);
+        return new OptimizationPassResult(pass, made, glossary.Terms, toRead, byPeople, byMachine, fromFile, asked, rewritten, validatedTouched);
     }
 }

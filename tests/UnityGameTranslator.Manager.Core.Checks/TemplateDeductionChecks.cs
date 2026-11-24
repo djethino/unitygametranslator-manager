@@ -76,6 +76,14 @@ internal static class TemplateDeductionChecks
         Program.Check(changes is not null && changes.Changed.Count == 1 && changes.Changed[0] == new ChangedLine("Go", "Partir", "Aller"),
             "a line whose text changes is listed with its text before and after; a line that only gained a link reads the same and is not", changes is null ? "null" : string.Join(" | ", changes.Changed));
         Program.Check(changes is { TakenOut: 1, Added: 1 }, "a line the applied file no longer holds is counted taken out, one it holds anew counted added", changes is null ? "" : $"{changes.TakenOut} / {changes.Added}");
+
+        // a person's lines first (§18): one brought in line, one taken out that a template now shows their way
+        const string theirs = """{ "Go": { "v": "Partir", "t": "A" }, "Hi": { "v": "Hej", "t": "H" }, "Rope": { "v": "Rep", "t": "A" }, "Give (Rope)": { "v": "Lämna (Rep)", "t": "V" } }""";
+        const string brought = """{ "_engine_version": 2, "Go": { "v": "Aller", "t": "A" }, "Hi": { "v": "Hallå", "t": "H" }, "Rope": { "v": "Rep", "t": "A" }, "Give ([!T*0])": { "v": "Ge ([!T*0])", "t": "H" } }""";
+        var first = OptimizationChanges.Of(theirs, brought);
+        Program.Check(first is not null && first.ValidatedChanged == 2 && first.Changed[0].Validated && first.Changed[1].Validated && !first.Changed[2].Validated
+                      && first.Changed.Any(c => c.Key == "Give (Rope)" && c.Now == "Ge (Rep)"),
+            "a person's lines that change come first: one rewritten, and one taken out with what its template now shows", first is null ? "null" : string.Join(" | ", first.Changed));
     }
 
     /// <summary>

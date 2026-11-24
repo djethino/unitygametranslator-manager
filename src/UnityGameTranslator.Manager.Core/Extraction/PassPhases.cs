@@ -17,10 +17,71 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Kinds">The kinds of action (<see cref="Model.SmartKinds"/>) whose models this phase asks.</param>
 public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds);
 
-/// <summary>The phases, in the order the chain runs them: the one list.</summary>
+/// <summary>
+/// ONE OPERATION OF SMART, as the card, the phase records and the ledger know it: its phases in the order they run, the registers of the ledger they hold, the words a person reads for each,
+/// and the folder its answers are kept in (a subfolder of the game's pass folder, or the folder itself). The extraction is the first one; nothing that draws or keeps a pass names its phases
+/// but through the operation it is given.
+/// </summary>
+public sealed class SmartOperation
+{
+    /// <param name="subfolder">Where this operation keeps its answers, below the game's pass folder; null: the pass folder itself (the extraction, whose files are where they have always been).</param>
+    /// <param name="startPhase">The phase from which the way the pass was started matters (<see cref="PhaseState.OtherStart"/>), or null when the way it starts changes nothing of it.</param>
+    public SmartOperation(string id, IReadOnlyList<PassPhase> phases, string? subfolder, string? startPhase,
+                          Func<string, string> titleOf, Func<string, int, string> leftWords, Func<string, string> leftEffect, Func<string, int, string> countWords)
+    {
+        Id = id; Phases = phases; Subfolder = subfolder; StartPhase = startPhase;
+        TitleOf = titleOf; LeftWords = leftWords; LeftEffect = leftEffect; CountWords = countWords;
+    }
+
+    public string Id { get; }
+
+    /// <summary>The phases, in the order the operation runs them: the one list.</summary>
+    public IReadOnlyList<PassPhase> Phases { get; }
+
+    public string? Subfolder { get; }
+
+    public string? StartPhase { get; }
+
+    /// <summary>The short sentence an interface shows for what a phase does.</summary>
+    public Func<string, string> TitleOf { get; }
+
+    /// <summary>What a phase left that the model could not answer, said on its « Finished » line.</summary>
+    public Func<string, int, string> LeftWords { get; }
+
+    /// <summary>What that changes in the game, in one sentence.</summary>
+    public Func<string, string> LeftEffect { get; }
+
+    /// <summary>What a phase's figure counts, as its row says it.</summary>
+    public Func<string, int, string> CountWords { get; }
+
+    /// <summary>The registers of the ledger this operation asks, in the order of its phases.</summary>
+    public IReadOnlyList<string> Steps => Phases.SelectMany(p => p.Steps).ToList();
+
+    public PassPhase Last => Phases[^1];
+
+    public PassPhase? Of(string id) => Phases.FirstOrDefault(p => p.Id == id);
+
+    /// <summary>The phase whose register holds this step's answers.</summary>
+    public PassPhase OfStep(string step) => Phases.First(p => p.Steps.Contains(step));
+
+    public int IndexOf(string id) => Phases.ToList().FindIndex(p => p.Id == id);
+
+    /// <summary>The folder this operation keeps its answers and its file in, given the game's pass folder.</summary>
+    public string FolderIn(string gamePassFolder) => Subfolder is null ? gamePassFolder : Path.Combine(gamePassFolder, Subfolder);
+}
+
+/// <summary>The operations of Smart, the one list.</summary>
+public static class SmartOperations
+{
+    public static readonly SmartOperation Extraction = new("extraction", PassPhases.All, null, "translation", PassPhases.TitleOf, PassPhases.LeftWords, PassPhases.LeftEffect, PassPhases.CountWords);
+
+    public static readonly IReadOnlyList<SmartOperation> All = new[] { Extraction };
+}
+
+/// <summary>The phases of the extraction, in the order the chain runs them, and the words a person reads for each. Read through <see cref="SmartOperations.Extraction"/> only.</summary>
 public static class PassPhases
 {
-    public static readonly IReadOnlyList<PassPhase> All = new[]
+    internal static readonly IReadOnlyList<PassPhase> All = new[]
     {
         new PassPhase("families", "Text files", new[] { "hypotheses", "hypotheses-merge", "hypotheses-code" }, new[] { "hypotheses" }),
         new PassPhase("filter", "Text filter", new[] { "routing", "selection" }, new[] { "routing", "selection" }),
@@ -33,19 +94,46 @@ public static class PassPhases
         new PassPhase("check", "Translation check", new[] { "lexicon", "wholes" }, new[] { "translation", "glossary" }),
     };
 
-    public static PassPhase? Of(string id) => All.FirstOrDefault(p => p.Id == id);
+    /// <summary>The short sentence an interface shows for what a step does: what it finds, not the name of the kind of action.</summary>
+    internal static string TitleOf(string phaseId) => phaseId switch
+    {
+        "families" => "Find the files that hold text",
+        "filter" => "Keep the texts in the game's language",
+        "formatting" => "Find what the player really sees",
+        "placeholders" => "Find the numbers and names inside texts",
+        "translation" => "Translate the texts",
+        "check" => "Check the translation",
+        _ => phaseId,
+    };
 
-    /// <summary>The phase whose register holds this step's answers.</summary>
-    public static PassPhase OfStep(string step) => All.First(p => p.Steps.Contains(step));
+    /// <summary>What a step left that the model could not answer, said on its « Finished » line: « 2 texts not translated ».</summary>
+    internal static string LeftWords(string phaseId, int count) => phaseId switch
+    {
+        "translation" => Composition.Amount(count, "text", "texts") + " not translated",
+        "check" => Composition.Amount(count, "check", "checks") + " the model could not answer",
+        "placeholders" => Composition.Amount(count, "group", "groups") + " without placeholders",
+        "filter" => Composition.Amount(count, "place", "places") + " the model could not judge",
+        "formatting" => Composition.Amount(count, "place", "places") + " without a shown form",
+        _ => Composition.Amount(count, "question", "questions") + " the model could not answer",
+    };
 
-    public static int IndexOf(string id) => All.ToList().FindIndex(p => p.Id == id);
+    /// <summary>What it changes in the game, in one sentence.</summary>
+    internal static string LeftEffect(string phaseId) => phaseId switch
+    {
+        "translation" => "They stay untranslated in the game.",
+        "check" => "Those texts keep the translation of step 5.",
+        "placeholders" => "Their numbers were translated as written.",
+        "filter" => "Those places were set aside: their texts are not translated.",
+        "formatting" => "Those places are translated as they are stored.",
+        _ => "Those files were counted as holding no text.",
+    };
 
     /// <summary>Whether a row of the Text filter's result is something the step LEFT OUT (not in the game's language, a copy, no answer): what a person looks at to judge it.</summary>
     public static bool LeftOut(IReadOnlyList<string> row) =>
         row.Count > 1 && !(row[1] is "kept" or "mixed" || row[1].EndsWith(": kept", StringComparison.Ordinal) || row[1].EndsWith(": mixed", StringComparison.Ordinal));
 
     /// <summary>What a phase's figure counts, as the row says it: « 168 families », « 104 places kept », « 2,365 lines ».</summary>
-    public static string CountWords(string id, int count) => id switch
+    internal static string CountWords(string id, int count) => id switch
     {
         "families" => Composition.Amount(count, "family", "families"),
         "filter" => Composition.Amount(count, "place kept", "places kept"),
@@ -167,19 +255,19 @@ public static class PhaseStore
         return found;
     }
 
-    public static void Write(string folder, IEnumerable<PhaseRecord> records)
+    public static void Write(string folder, SmartOperation operation, IEnumerable<PhaseRecord> records)
     {
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, RecordsFile), temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(records.OrderBy(r => PassPhases.IndexOf(r.Id)).ToList(), new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(temp, JsonSerializer.Serialize(records.OrderBy(r => operation.IndexOf(r.Id)).ToList(), new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>Makes a phase read as NOT RUN again — its record and its result gone — and keeps every answer: the next run asks only what the ledger does not hold.</summary>
-    public static void Forget(string folder, string phase)
+    public static void Forget(string folder, SmartOperation operation, string phase)
     {
         var records = Read(folder);
-        if (records.ContainsKey(phase)) Write(folder, records.Values.Where(r => r.Id != phase));
+        if (records.ContainsKey(phase)) Write(folder, operation, records.Values.Where(r => r.Id != phase));
         string result = ResultFile(folder, phase);
         if (File.Exists(result)) File.Delete(result);
     }
@@ -205,12 +293,12 @@ public static class PhaseStore
     }
 
     /// <summary>Removes every record and every result: what depends on the answers goes with them.</summary>
-    public static void DeleteAll(string folder)
+    public static void DeleteAll(string folder, SmartOperation operation)
     {
         string records = Path.Combine(folder, RecordsFile);
         if (File.Exists(records)) File.Delete(records);
         // the facts of the reading are no answer: they stay
-        foreach (var phase in PassPhases.All)
+        foreach (var phase in operation.Phases)
             if (File.Exists(ResultFile(folder, phase.Id))) File.Delete(ResultFile(folder, phase.Id));
     }
 }
@@ -222,6 +310,7 @@ public static class PhaseStore
 public sealed class PhaseWriter : IPhaseSink
 {
     private readonly string _folder;
+    private readonly SmartOperation _operation;
     private readonly Func<string, string> _modelOf;
     private int _reached;
     private readonly List<(string Phase, int Unanswered)> _incomplete = new();
@@ -230,14 +319,14 @@ public sealed class PhaseWriter : IPhaseSink
     public IReadOnlyList<(string Phase, int Unanswered)> Incomplete => _incomplete;
 
     /// <param name="modelOf">What is asked for a kind of action now, as « model/level »: written with the phase, so a person can tell which model gave a result.</param>
-    public PhaseWriter(string folder, Func<string, string> modelOf) { _folder = folder; _modelOf = modelOf; }
+    public PhaseWriter(string folder, SmartOperation operation, Func<string, string> modelOf) { _folder = folder; _operation = operation; _modelOf = modelOf; }
 
     public void Read(TimeSpan took, int sources, IReadOnlyList<string> notRead) =>
         PhaseStore.WriteFacts(_folder, new ReadingFacts(DateTimeOffset.Now, Math.Round(took.TotalSeconds, 1), sources, notRead));
 
     public void Reached(PhaseReport report)
     {
-        var phase = PassPhases.Of(report.Id)!;
+        var phase = _operation.Of(report.Id)!;
         var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
         // 🔴 a phase with questions that have no answer is not done: it keeps its last good result and says what is missing. The pass goes on to the next phase (the prototype did: a window it could
@@ -248,7 +337,7 @@ public sealed class PhaseWriter : IPhaseSink
             records[report.Id] = records.TryGetValue(report.Id, out var last)
                 ? last with { Failure = fact, FailedAt = DateTimeOffset.Now, Left = report.Left }
                 : new PhaseRecord(report.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now, report.Left);
-            PhaseStore.Write(_folder, records.Values);
+            PhaseStore.Write(_folder, _operation, records.Values);
             _reached++;
             _incomplete.Add((report.Id, report.Unanswered));
             return;
@@ -257,7 +346,7 @@ public sealed class PhaseWriter : IPhaseSink
         // the date is the date of what was given: a phase replayed from the answers, with the same models and the same result, is not made again
         var at = records.TryGetValue(report.Id, out var before) && before.Taken == report.Taken && before.Given == report.Given && before.Models.SequenceEqual(models) ? before.At : DateTimeOffset.Now;
         records[report.Id] = new PhaseRecord(report.Id, at, report.Taken, report.Given, report.Count, report.Summary, models, Left: report.Left is { Count: > 0 } left ? left : null);
-        PhaseStore.Write(_folder, records.Values);
+        PhaseStore.Write(_folder, _operation, records.Values);
         if (report.Result is { } result) PhaseStore.WriteResult(_folder, report.Id, result);
         _reached++;
     }
@@ -265,14 +354,14 @@ public sealed class PhaseWriter : IPhaseSink
     /// <summary>A run that stopped on a fact: the phase it was in, the first one the chain had not reached, says so, and keeps the result of the run before.</summary>
     public void Failed(string fact)
     {
-        if (_reached >= PassPhases.All.Count) return;
-        var phase = PassPhases.All[_reached];
+        if (_reached >= _operation.Phases.Count) return;
+        var phase = _operation.Phases[_reached];
         var records = PhaseStore.Read(_folder).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var models = phase.Kinds.Select(k => $"{k}={_modelOf(k)}").ToList();
         records[phase.Id] = records.TryGetValue(phase.Id, out var last)
             ? last with { Failure = fact, FailedAt = DateTimeOffset.Now }
             : new PhaseRecord(phase.Id, DateTimeOffset.MinValue, "", "", 0, "", models, fact, DateTimeOffset.Now);
-        PhaseStore.Write(_folder, records.Values);
+        PhaseStore.Write(_folder, _operation, records.Values);
     }
 }
 
@@ -290,12 +379,13 @@ public sealed record PhaseStatus(PassPhase Phase, PhaseState State, PhaseRecord?
 public static class PhaseStates
 {
     /// <param name="chosen">The way the pass is to start NOW (null when the game has no translation to start from): a translation step made for another one is not finished.</param>
-    public static IReadOnlyList<PhaseStatus> Of(string folder, Install.SmartStart? chosen = null)
+    public static IReadOnlyList<PhaseStatus> Of(SmartOperation operation, string folder, Install.SmartStart? chosen = null)
     {
         var records = PhaseStore.Read(folder);
         var statuses = new List<PhaseStatus>();
         PhaseStatus? before = null;
-        foreach (var phase in PassPhases.All)
+        int startAt = operation.StartPhase is { } startPhase ? operation.IndexOf(startPhase) : -1;
+        foreach (var phase in operation.Phases)
         {
             records.TryGetValue(phase.Id, out var record);
             var state = record is null ? PhaseState.NotRun
@@ -304,7 +394,7 @@ public static class PhaseStates
                 : before is not null && before.Record is null ? PhaseState.OutOfDate
                 : PhaseState.Done;
             // the translation and what checks it are made from the start chosen: both are made again for another
-            if (state == PhaseState.Done && chosen is { } start && PassPhases.IndexOf(phase.Id) >= PassPhases.IndexOf("translation") && Install.SmartStarts.Recorded(folder) != start) state = PhaseState.OtherStart;
+            if (state == PhaseState.Done && chosen is { } start && startAt >= 0 && operation.IndexOf(phase.Id) >= startAt && Install.SmartStarts.Recorded(folder) != start) state = PhaseState.OtherStart;
             string? why = before is null ? null
                 : before.State == PhaseState.Done ? null
                 : before.State == PhaseState.OutOfDate ? $"{before.Phase.Label} is out of date. Run it again first."

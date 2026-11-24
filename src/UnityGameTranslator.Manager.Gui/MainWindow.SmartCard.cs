@@ -24,14 +24,15 @@ public partial class MainWindow
     private Control PassCard(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, SmartRun? run, string folder)
     {
         string path = report.Game.Path;
+        var operation = SmartOperations.Extraction;
         var inputs = SmartInputs(report, decided, held);
         var refusals = SmartPassPlan.Refusals(inputs);
         string? refusal = refusals.Count > 0 ? refusals[0].Text : null;
-        var phases = PhaseStates.Of(folder, HeldTranslation(report) is null ? null : SmartStartOf(path));
+        var phases = PhaseStates.Of(operation, folder, HeldTranslation(report) is null ? null : SmartStartOf(path));
         bool known = !Spaces.IsBlank(inputs.From) && !Spaces.IsBlank(inputs.Into);
         var context = known ? new PassContext(report.Game.Name, inputs.From!, inputs.Into!) : null;
         var kept = new Dictionary<string, SmartReuse?>();
-        foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, context, inputs.ChoiceOf, status.Phase.Steps);
+        foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, operation, context, inputs.ChoiceOf, status.Phase.Steps);
         var withAnswers = phases.Where(p => kept[p.Phase.Id] is { Usable: > 0 }).ToDictionary(p => p.Phase.Id, p => kept[p.Phase.Id]!.Usable, StringComparer.Ordinal);
 
         bool running = run is { Running: true };
@@ -40,8 +41,8 @@ public partial class MainWindow
         if (run is not null) run.DrawnPhase = hereNow;
         // a game running greys every gesture that starts a pass, with the reason; the window draws the page again, in place, when the game closes
         string? gameNow = RunningGameNameNow();
-        var head = SmartCard.Head(phases, state.Answers, scope, hereNow, refusal, gameNow);
-        var steps = SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal, gameNow);
+        var head = SmartCard.Head(operation, phases, state.Answers, scope, hereNow, refusal, gameNow);
+        var steps = SmartCard.Steps(operation, phases, withAnswers, scope, hereNow, refusal, gameNow);
 
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(HeadBlock(report, state, folder, run, head, inputs));
@@ -74,7 +75,7 @@ public partial class MainWindow
             if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
             else if (!forThisStart) { }
             else if (outcome.PhaseDone is { } doneId && PhaseStore.Read(folder).TryGetValue(doneId, out var doneRecord))
-                panel.Children.Add(Callout($"{SmartCard.TitleOf(doneId)}: finished. {PassPhases.CountWords(doneId, doneRecord.Count)}.", Tone.Success));
+                panel.Children.Add(Callout($"{operation.TitleOf(doneId)}: finished. {operation.CountWords(doneId, doneRecord.Count)}.", Tone.Success));
             else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));
         }
 
@@ -174,7 +175,7 @@ public partial class MainWindow
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
         var body = $"{Composition.Amount(state.Answers, "answer", "answers")} ({size}) will be deleted, whichever model gave them. The game and its translation are not touched. The next run asks every question again.";
         if (!await ConfirmAsync("Reset every step?", body, "Reset")) return;
-        SmartGameState.DeleteAnswers(folder);
+        SmartGameState.DeleteAnswers(folder, SmartOperations.Extraction);
         _smartRuns.Remove(report.Game.Path);
         RedrawSmart(report);
     }
@@ -210,7 +211,7 @@ public partial class MainWindow
         }
 
         // View shows a RESULT: one the step's own record gave, with something in it (a file with no line is not a result), never one a file left from a pass that did not record its steps
-        PhaseResult? result = record is { Given.Length: > 0 } ? phase.Id == PassPhases.All[^1].Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
+        PhaseResult? result = record is { Given.Length: > 0 } ? phase.Id == SmartOperations.Extraction.Last.Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
         if (result is { Rows.Count: 0 }) result = null;
         if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result));
         head.Children.Add(gestures);
@@ -221,7 +222,7 @@ public partial class MainWindow
         header.Children.Add(head);
 
         string tone = step.Tone switch { CardTone.Good => "TextPrimary", CardTone.Warning => "StatusWarning", CardTone.Muted => "TextMuted", _ => "TextSecondary" };
-        string said = step.State + (status.State == PhaseState.Done && record is not null ? $" · {PassPhases.CountWords(phase.Id, record.Count)}" : "");
+        string said = step.State + (status.State == PhaseState.Done && record is not null ? $" · {SmartOperations.Extraction.CountWords(phase.Id, record.Count)}" : "");
         header.Children.Add(new TextBlock { Text = said, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush(tone) });
         if (step.Why is { } why) header.Children.Add(Note(why, Tone.Warning));
 
@@ -255,7 +256,7 @@ public partial class MainWindow
         var needs = phase.Kinds.SelectMany(k => SmartKinds.Of(k)?.Needs ?? Array.Empty<string>()).Distinct().ToList();
         if (needs.Count > 0) details.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", needs), FontSize = 11, Foreground = Brush("TextMuted") });
         if (status.State == PhaseState.Done && record is not null) details.Children.Add(Note($"Made by {ModelWords(record)}, {WhenWords(record.At)}."));
-        if (status.State == PhaseState.Failed && record is { Given.Length: > 0 }) details.Children.Add(Note($"Last good result: {ModelWords(record)}, {WhenWords(record.At)}, {PassPhases.CountWords(phase.Id, record.Count)}."));
+        if (status.State == PhaseState.Failed && record is { Given.Length: > 0 }) details.Children.Add(Note($"Last good result: {ModelWords(record)}, {WhenWords(record.At)}, {SmartOperations.Extraction.CountWords(phase.Id, record.Count)}."));
         if (kept is { } reuse && (reuse.Usable > 0 || reuse.Other > 0)) details.Children.Add(Note(reuse.Line));
 
         if (step.CanReset && kept is { Usable: > 0 } erasable && context is not null)
@@ -264,7 +265,7 @@ public partial class MainWindow
             ToolTip.SetTip(reset, "Deletes the answers kept for this step and these models. The steps after it stay, out of date.");
             reset.Click += async (_, _) =>
             {
-                string body = $"{Composition.Amount(erasable.Usable, "answer", "answers")} of step {step.Number} ({step.Title}) for {models} will be deleted. {SmartCard.ResetWarning(phases, phase.Id)} The game and its translation are not touched.";
+                string body = $"{Composition.Amount(erasable.Usable, "answer", "answers")} of step {step.Number} ({step.Title}) for {models} will be deleted. {SmartCard.ResetWarning(SmartOperations.Extraction, phases, phase.Id)} The game and its translation are not touched.";
                 if (!await ConfirmAsync($"Reset step {step.Number}?", body.Replace("  ", " "), "Reset")) return;
                 SmartGameState.DeletePhaseAnswers(folder, phase, context, inputs.ChoiceOf);
                 RedrawSmart(report);
@@ -377,12 +378,12 @@ public partial class MainWindow
             string made = record is null ? "" : $"{ModelWords(record)}, {WhenWords(record.At)}";
             string? said = status.State switch
             {
-                PhaseState.OutOfDate => $"Out of date: {phases[PassPhases.IndexOf(phase.Id) - 1].Phase.Label} was run again after this result was made ({made}).",
+                PhaseState.OutOfDate => $"Out of date: {phases[SmartOperations.Extraction.IndexOf(phase.Id) - 1].Phase.Label} was run again after this result was made ({made}).",
                 PhaseState.Failed => $"The last run failed: {record!.Failure} This is the last good result ({made}).",
                 _ => record is null ? null : $"Made by {made}.",
             };
             var window = new StepResultWindow($"{phase.Label} — result", said, status.State is PhaseState.OutOfDate or PhaseState.Failed ? Tone.Warning : Tone.Neutral, result,
-                phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: phase.Id == PassPhases.All[^1].Id);
+                phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: phase.Id == SmartOperations.Extraction.Last.Id);
             window.Show(this);
         };
         return view;

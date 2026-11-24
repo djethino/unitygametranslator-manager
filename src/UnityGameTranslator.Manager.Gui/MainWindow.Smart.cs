@@ -144,8 +144,8 @@ public partial class MainWindow
         string path = report.Game.Path;
         var held = HeldSmart(path);
         var decided = _preferences.Read(path);
-        string folder = SmartGameState.Folder(_platform, path);
-        var state = SmartGameState.Read(folder);
+        string folder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
+        var state = SmartGameState.Read(folder, SmartOperations.Extraction);
         _smartRuns.TryGetValue(path, out var run);
         bool running = run is { Running: true };
         string? unreadable = SmartPassPlan.WhyUnreadable(report.Game.Runtime, path);
@@ -429,7 +429,7 @@ public partial class MainWindow
         var decided = _preferences.Read(path);
         var held = HeldSmart(path);
         var inputs = SmartInputs(report, decided, held);
-        if (SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList()).Count > 0) return;
+        if (SmartPassPlan.Refusals(inputs, through is null ? null : SmartOperations.Extraction.Of(through)!.Kinds.ToList()).Count > 0) return;
 
         var run = new SmartRun { Running = true, Through = through, ResumedNote = resumedNote };
         _smartRuns[path] = run;
@@ -439,7 +439,7 @@ public partial class MainWindow
         // starting from zero gives it nothing. A game with no translation has no choice and is given nothing.
         var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
         var mineLines = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Lines(File.ReadAllText(mineFile)) : null;
-        string smartFolder = SmartGameState.Folder(_platform, path);
+        string smartFolder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
         SmartStarts.Begin(smartFolder, start);
 
         var request = new SmartPassRequest(path, SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
@@ -610,7 +610,7 @@ public partial class MainWindow
             body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of this game's translation were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
 
         // where their own lines disagree about a term: said, never rewritten to agree (a validated line is not touched; the word the pass wrote is a line nobody validated yet)
-        var disagreements = (SmartGameState.Read(folder).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
+        var disagreements = (SmartGameState.Read(folder, SmartOperations.Extraction).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
         if (hasLines && start == SmartStart.FromTranslation && disagreements.Count > 0)
         {
             body.Children.Add(new TextBlock { Text = "The validated lines of this translation write these terms in more than one way. They are kept as they are.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });

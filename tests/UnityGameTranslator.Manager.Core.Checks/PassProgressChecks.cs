@@ -83,7 +83,7 @@ internal static class PassProgressChecks
             Program.Check(PassTimes.At(t0.AddDays(-1), t0).Contains(' '), "another day is said with its date", PassTimes.At(t0.AddDays(-1), t0));
 
             // the whole Reset begins the pass again from nothing, and its clock with it
-            SmartGameState.DeleteAnswers(folder);
+            SmartGameState.DeleteAnswers(folder, SmartOperations.Extraction);
             Program.Check(PassTimes.Read(folder) is null, "deleting every answer deletes the clock: the next run is a new pass", File.Exists(Path.Combine(folder, PassTimes.FileName)) ? "still there" : "");
         }
         finally

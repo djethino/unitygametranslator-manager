@@ -1088,11 +1088,11 @@ public static class CommandLine
         var server = SmartServers.For(settings.Smart, settings.AiUrl, settings.AiApiKey);
         string from = ValueOf(args, "--from") ?? "English", into = ValueOf(args, "--into") ?? "French";
         string? through = ValueOf(args, "--through");
-        if (through is not null && PassPhases.Of(through) is null) { Console.WriteLine($"No such phase: {through}."); return 1; }
+        if (through is not null && SmartOperations.Extraction.Of(through) is null) { Console.WriteLine($"No such phase: {through}."); return 1; }
 
         string? data = SmartPassPlan.DataFolder(game.Path);
         var inputs = new SmartPassInputs(report.Game.Runtime, game.Path, data is null ? 0 : PassEstimate.Peak(data), UnityGameTranslator.Manager.Core.GameFiles.GameInventory.MemoryFree(), server, choiceOf, from, into);
-        var refusals = SmartPassPlan.Refusals(inputs, through is null ? null : PassPhases.Of(through)!.Kinds.ToList());
+        var refusals = SmartPassPlan.Refusals(inputs, through is null ? null : SmartOperations.Extraction.Of(through)!.Kinds.ToList());
         if (refusals.Count > 0)
         {
             foreach (var refusal in refusals) Console.WriteLine(refusal.Text);

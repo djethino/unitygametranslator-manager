@@ -151,7 +151,7 @@ internal static class FamiliesChecks
                 "a second pass over a game that gained a container asks ONE window, read from the kept files", $"{secondPass.Asked.Count} windows, {secondCode.Asked.Count} code questions");
             Program.Check(KeptFamilies.Read(folder, "model-b/none", "English") is null && KeptFamilies.Read(folder, "model-a/none", "French") is null,
                 "families found for another model, or for another language, are not taken up", "");
-            SmartGameState.DeleteAnswers(folder);
+            SmartGameState.DeleteAnswers(folder, SmartOperations.Extraction);
             Program.Check(KeptFamilies.Read(folder, "model-a/none", "English") is null && !File.Exists(KeptFamilies.PathIn(folder)), "Reset of the game's answers deletes the kept families: the next pass asks every container", "");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

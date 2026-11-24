@@ -28,7 +28,7 @@ internal static class SmartScreenChecks
 
         // 🔴 the wiring the pure checks cannot see: the card of the pass reads the phases WITH the start chosen now, the pass is started through the one door that records it and undoes what depended on it,
         // and the file is applied the way it was started. Without the first, a pass that is finished stays « finished » whatever the person ticks (an impasse seen on the screen, 2026-11-15).
-        Program.Check(File.ReadAllText(files[4]).Contains("PhaseStates.Of(folder, HeldTranslation(report) is null ? null : SmartStartOf(path))", StringComparison.Ordinal)
+        Program.Check(File.ReadAllText(files[4]).Contains("PhaseStates.Of(operation, folder, HeldTranslation(report) is null ? null : SmartStartOf(path))", StringComparison.Ordinal)
                       && File.ReadAllText(files[0]).Contains("SmartStarts.Begin(smartFolder, start)", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Recorded(folder)", StringComparison.Ordinal),
             "the card reads the steps with the start chosen now; a pass is started through Begin; the file is applied the way it was started", "");
 
@@ -56,8 +56,8 @@ internal static class SmartScreenChecks
             "the Smart card has no language of its own for a pass, and its pickers are greyed by the same rule as Set up's", "");
 
         // jamais d'impasse: the control that starts is enabled by the absence of refusals and says the first one when it is not
-        Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(phases, withAnswers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal)
-                      && page.Contains("SmartCard.Head(phases, state.Answers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal),
+        Program.Check(page.Contains("string? refusal = refusals.Count > 0 ? refusals[0].Text : null;", StringComparison.Ordinal) && page.Contains("SmartCard.Steps(operation, phases, withAnswers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal)
+                      && page.Contains("SmartCard.Head(operation, phases, state.Answers, scope, hereNow, refusal, gameNow)", StringComparison.Ordinal),
             "no gesture that starts is offered while a refusal stands, and the first reason is written under the head and the step", "");
 
         // rule 3: an act on the card replaces the page in place, never the whole card with its arrival

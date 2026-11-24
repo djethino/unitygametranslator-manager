@@ -123,13 +123,15 @@ public static class SmartPassRunner
         }
 
         var ledger = new QuestionLedger(request.Folder);
-        var state = SmartGameState.Read(request.Folder);
+        // the extraction: the chain this runner runs is the one over a game's files
+        var operation = SmartOperations.Extraction;
+        var state = SmartGameState.Read(request.Folder, operation);
         // a pass finished before leaves its number behind; one that was stopped is taken up again under its own
         int last = state.Steps.Select(s => s.LastPass).DefaultIfEmpty(0).Max();
         int pass = state.LastReading is not null ? last + 1 : Math.Max(1, last);
 
-        if (request.Through is { } through && PassPhases.Of(through) is { } target
-            && PhaseStates.Of(request.Folder).First(s => s.Phase.Id == target.Id).WhyNotNow is { } cannot)
+        if (request.Through is { } through && operation.Of(through) is { } target
+            && PhaseStates.Of(operation, request.Folder).First(s => s.Phase.Id == target.Id).WhyNotNow is { } cannot)
         {
             PassJournal.Ended($"pass {pass} did not start: {target.Label} is not ready", cannot);
             return new SmartPassOutcome(null, cannot, false, none, null);
@@ -153,7 +155,7 @@ public static class SmartPassRunner
         model.Heard = text => { request.Progress?.Doing(where, text); progress?.Invoke(StageLine(where, answers, request.Progress) + " · " + text); };
         answers = ColdChainAnswers.Asked(model.Askers(ledger, pass, guard), askFamilies: true, mainPass: true, tokensFound: tokens => model.Tokens = tokens, syntaxFound: syntax => model.TermSyntax = syntax, progress: request.Progress);
         using var lowered = PassGuard.Lowered(out _);
-        var phases = new PhaseWriter(request.Folder, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
+        var phases = new PhaseWriter(request.Folder, operation, kind => request.ChoiceOf(kind).Choice is { } chosen ? $"{chosen.Model}/{chosen.Effort ?? "recommended"}" : "none");
         // the clock of the pass: its start kept across pauses, this run's start now, the time added when it ends however it ends
         request.Progress?.Clock(PassTimes.Begin(request.Folder, DateTimeOffset.Now));
 
@@ -188,7 +190,7 @@ public static class SmartPassRunner
             // a phase run alone: its record and its result are written, the file of the whole pass is not
             if (Gaps(phases, request) is { } gaps)
             {
-                PassJournal.Ended($"pass {pass} ended {PassPhases.Of(reached.Phase)!.Label} with gaps", gaps);
+                PassJournal.Ended($"pass {pass} ended {operation.Of(reached.Phase)!.Label} with gaps", gaps);
                 return new SmartPassOutcome(null, gaps, true, answers.Counts(), null);
             }
 
@@ -240,7 +242,7 @@ public static class SmartPassRunner
     private static string? Gaps(PhaseWriter phases, SmartPassRequest request)
     {
         if (phases.Incomplete.Count == 0) return null;
-        var parts = phases.Incomplete.Select(i => $"{PassPhases.Of(i.Phase)!.Label}: the AI server did not answer {Composition.Amount(i.Unanswered, "question", "questions")}").ToList();
+        var parts = phases.Incomplete.Select(i => $"{SmartOperations.Extraction.Of(i.Phase)!.Label}: the AI server did not answer {Composition.Amount(i.Unanswered, "question", "questions")}").ToList();
         return $"{string.Join("; ", parts)}. What was answered is kept: Ask again asks only those.";
     }
 

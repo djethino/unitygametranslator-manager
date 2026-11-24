@@ -101,7 +101,7 @@ internal static class ColdChainAnswersChecks
                     Program.Check(real.Ask("Hello") == "real answer" && real.Reused == 0 && realCalls == 1,
                         $"a pass with another model, level or instruction than the bench's is answered nothing from a bench ledger ({modelName} / {effort})", $"reused {real.Reused}");
                 }
-                Program.Check(!SmartGameState.Folder(new SmartSettingsChecks.FolderPlatform(folder), Path.Combine(bench, "Game")).StartsWith(bench, StringComparison.Ordinal),
+                Program.Check(!SmartGameState.Folder(new SmartSettingsChecks.FolderPlatform(folder), Path.Combine(bench, "Game"), SmartOperations.Extraction).StartsWith(bench, StringComparison.Ordinal),
                     "and the product keeps its answers in the Manager's own folder, never where a bench left its ledgers", "");
             }
             finally { if (Directory.Exists(bench)) Directory.Delete(bench, true); }
@@ -128,12 +128,12 @@ internal static class ColdChainAnswersChecks
         try
         {
             var platform = new SmartSettingsChecks.FolderPlatform(data);
-            string one = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Some Game")), same = SmartGameState.Folder(platform, Path.Combine(data, "GAMES", "Some Game") + Path.DirectorySeparatorChar);
-            string other = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Other Game"));
+            string one = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Some Game"), SmartOperations.Extraction), same = SmartGameState.Folder(platform, Path.Combine(data, "GAMES", "Some Game") + Path.DirectorySeparatorChar, SmartOperations.Extraction);
+            string other = SmartGameState.Folder(platform, Path.Combine(data, "Games", "Other Game"), SmartOperations.Extraction);
             Program.Check(one == same && one != other && one.StartsWith(data, StringComparison.Ordinal) && !one.Contains("Games\\"),
                 "a game's folder is the Manager's own, the same for the same game however its path is spelled, and another for another game", one);
 
-            Program.Check(!SmartGameState.Read(one).Started && SmartGameState.Read(one).Answers == 0 && SmartGameState.Read(one).Steps.Count == SmartGameState.AskedSteps.Count,
+            Program.Check(!SmartGameState.Read(one, SmartOperations.Extraction).Started && SmartGameState.Read(one, SmartOperations.Extraction).Answers == 0 && SmartGameState.Read(one, SmartOperations.Extraction).Steps.Count == SmartOperations.Extraction.Steps.Count,
                 "a game nothing was kept for has every step at zero and has not started", "");
 
             var ledger = new QuestionLedger(one);
@@ -144,7 +144,7 @@ internal static class ColdChainAnswersChecks
             File.AppendAllText(ledger.PathOf("holes"), "not a ledger line\n");
             SmartGameState.WriteReading(one, new[] { "game: 8 sources", "routing: 2 units asked" }, new DateTimeOffset(2026, 11, 14, 9, 0, 0, TimeSpan.Zero));
 
-            var state = SmartGameState.Read(one);
+            var state = SmartGameState.Read(one, SmartOperations.Extraction);
             var routing = state.Steps.Single(s => s.Step == "routing");
             Program.Check(state.Started && routing.Answers == 3 && routing.Questions == 2 && routing.LastPass == 2 && routing.Bytes > 0 && routing.Label == "Language detection"
                           && state.Steps.Single(s => s.Step == "translation").Answers == 1 && state.Answers == 4,
@@ -156,8 +156,8 @@ internal static class ColdChainAnswersChecks
 
             long before = state.Bytes;
             new StoredCalibration(StoredCalibration.PathIn(one), "m").Observe(0.3);
-            var (answers, bytes) = SmartGameState.DeleteAnswers(one);
-            var after = SmartGameState.Read(one);
+            var (answers, bytes) = SmartGameState.DeleteAnswers(one, SmartOperations.Extraction);
+            var after = SmartGameState.Read(one, SmartOperations.Extraction);
             Program.Check(!File.Exists(StoredCalibration.PathIn(one)), "the figure a server gave for the prompts goes with the answers it cut the questions of", "");
             Program.Check(answers == 4 && bytes == before && after.Answers == 0 && after.LastReading is not null && after.Steps.All(s => s.Unreadable.Count == 0),
                 "deleting the answers says how many and how big, removes all of them and keeps the reading of the files (it is no answer)", $"{answers} {bytes} {before}");

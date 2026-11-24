@@ -190,7 +190,7 @@ public static class ColdChain
             left ??= Array.Empty<LeftQuestion>();
             input.Phases?.Reached(new PhaseReport(id, taken, given, count, summary, input.Phases is null ? null : result(), left.Count(l => !l.Final), left));
             taken = given;
-            if (input.StopAfter == id && id != PassPhases.All[^1].Id) throw new PhaseReachedStop(id, steps.ToList());
+            if (input.StopAfter == id && id != SmartOperations.Extraction.Last.Id) throw new PhaseReachedStop(id, steps.ToList());
         }
 
         Took("reading the game");

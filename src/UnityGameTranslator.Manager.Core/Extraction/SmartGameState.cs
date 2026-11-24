@@ -66,25 +66,25 @@ public sealed class SmartGameState
     /// <summary>Whether a pass has begun in this game: some answer is kept, or the files were read.</summary>
     public bool Started => Answers > 0 || LastReading is not null;
 
-    /// <summary>The steps that ask a model, as the ledger names them: the ids of <see cref="SmartKinds"/> the chain uses today.</summary>
-    public static readonly IReadOnlyList<string> AskedSteps = PassSteps.All.Select(s => s.Id).ToList();
-
-    /// <summary>The folder a game's answers and last reading are kept in: the Manager's data folder, a name the game's folder gives and a hash that tells two apart.</summary>
-    public static string Folder(IPlatform platform, string gamePath)
+    /// <summary>
+    /// The folder a game's answers and last reading are kept in, for one operation: the Manager's data folder, a name the game's folder gives and a hash that tells two apart, and the operation's
+    /// own subfolder below it when it has one (<see cref="SmartOperation.Subfolder"/>; the extraction's is the game's folder itself).
+    /// </summary>
+    public static string Folder(IPlatform platform, string gamePath, SmartOperation operation)
     {
         string full = Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), key = Casing.Lower(full)!;
         string hash = UnityGameTranslator.Common.Ascii.Lower(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))).Substring(0, 12));
         string name = new string(Path.GetFileName(full)
             .Select(c => UnityGameTranslator.Common.UnicodeCategories.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-        return Path.Combine(platform.UserDataDirectory, "smart", (name.Length == 0 ? "game" : name) + "-" + hash);
+        return operation.FolderIn(Path.Combine(platform.UserDataDirectory, "smart", (name.Length == 0 ? "game" : name) + "-" + hash));
     }
 
-    public static SmartGameState Read(string folder)
+    public static SmartGameState Read(string folder, SmartOperation operation)
     {
         var ledger = new QuestionLedger(folder);
         var reading = ReadingOf(folder);
         var steps = new List<SmartStepState>();
-        foreach (var step in AskedSteps)
+        foreach (var step in operation.Steps)
         {
             var entries = ledger.Read(step, out var unreadable);
             string path = ledger.PathOf(step);
@@ -104,11 +104,11 @@ public sealed class SmartGameState
     /// How much of what is kept the models chosen now can use (<see cref="SmartReuse"/>): by step, the answers kept under the model, the level and the fingerprint of the instruction that
     /// step would ask with now, and the rest. A kind with no model chosen uses nothing.
     /// </summary>
-    public static SmartReuse ReuseFor(string folder, PassContext context, Func<string, SmartChoice> choiceOf, IEnumerable<string>? onlySteps = null)
+    public static SmartReuse ReuseFor(string folder, SmartOperation operation, PassContext context, Func<string, SmartChoice> choiceOf, IEnumerable<string>? onlySteps = null)
     {
         var ledger = new QuestionLedger(folder);
         int usable = 0, other = 0;
-        foreach (var step in onlySteps ?? AskedSteps)
+        foreach (var step in onlySteps ?? operation.Steps)
         {
             var spec = PassSteps.Of(step)!;
             var chosen = choiceOf(spec.Kind).Choice;
@@ -202,11 +202,11 @@ public sealed class SmartGameState
     /// Removes every answer kept for the game — the only act that does. What was read of its files stays (it is no answer). Returns how many
     /// answers and how many bytes went, the figures the confirmation named.
     /// </summary>
-    public static (int Answers, long Bytes) DeleteAnswers(string folder)
+    public static (int Answers, long Bytes) DeleteAnswers(string folder, SmartOperation operation)
     {
-        var state = Read(folder);
+        var state = Read(folder, operation);
         var ledger = new QuestionLedger(folder);
-        foreach (var step in AskedSteps)
+        foreach (var step in operation.Steps)
         {
             if (File.Exists(ledger.PathOf(step))) File.Delete(ledger.PathOf(step));
             // what the model could not answer goes with the answers: asked again from nothing
@@ -218,7 +218,7 @@ public sealed class SmartGameState
         // the pass begins again from nothing: so does its clock
         PassTimes.Delete(folder);
         // what the phases made of those answers goes with them
-        PhaseStore.DeleteAll(folder);
+        PhaseStore.DeleteAll(folder, operation);
         return (state.Answers, state.Bytes);
     }
 

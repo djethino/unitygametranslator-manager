@@ -58,7 +58,7 @@ internal static class SmartStartChecks
         try
         {
             Directory.CreateDirectory(started);
-            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(started, new[]
+            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(started, UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction, new[]
             {
                 new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord("placeholders", DateTimeOffset.Now, "a", "b", 1, "x", Array.Empty<string>()),
                 new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord("translation", DateTimeOffset.Now, "b", "c", 1, "x", Array.Empty<string>()),
@@ -83,18 +83,18 @@ internal static class SmartStartChecks
         {
             var chain = new List<UnityGameTranslator.Manager.Core.Extraction.PhaseRecord>();
             string passed = "start";
-            foreach (var phase in UnityGameTranslator.Manager.Core.Extraction.PassPhases.All)
+            foreach (var phase in UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction.Phases)
             {
                 chain.Add(new UnityGameTranslator.Manager.Core.Extraction.PhaseRecord(phase.Id, DateTimeOffset.Now, passed, phase.Id + "!", 1, "x", Array.Empty<string>()));
                 passed = phase.Id + "!";
             }
 
-            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(phased, chain);
+            UnityGameTranslator.Manager.Core.Extraction.PhaseStore.Write(phased, UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction, chain);
             SmartStarts.Remember(phased, SmartStart.FromTranslation);
-            Program.Check(UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased, SmartStart.FromTranslation)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done
-                          && UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done,
+            Program.Check(UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction, phased, SmartStart.FromTranslation)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done
+                          && UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction, phased)[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done,
                 "the same start as the pass's, or none chosen (a game with no translation): the last step is finished", "");
-            var changed = UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(phased, SmartStart.ZeroEverything);
+            var changed = UnityGameTranslator.Manager.Core.Extraction.PhaseStates.Of(UnityGameTranslator.Manager.Core.Extraction.SmartOperations.Extraction, phased, SmartStart.ZeroEverything);
             Program.Check(changed[^1].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed[^2].State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.OtherStart && changed.Take(changed.Count - 2).All(p => p.State == UnityGameTranslator.Manager.Core.Extraction.PhaseState.Done),
                 "another start chosen: only the translation and its check are no longer finished", changed[^1].State.ToString());
         }

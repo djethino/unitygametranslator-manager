@@ -29,18 +29,6 @@ public sealed record CardStep(PassPhase Phase, int Number, string Title, string 
 /// </summary>
 public static class SmartCard
 {
-    /// <summary>The short sentence an interface shows for what a step does: what it finds, not the name of the kind of action.</summary>
-    public static string TitleOf(string phaseId) => phaseId switch
-    {
-        "families" => "Find the files that hold text",
-        "filter" => "Keep the texts in the game's language",
-        "formatting" => "Find what the player really sees",
-        "placeholders" => "Find the numbers and names inside texts",
-        "translation" => "Translate the texts",
-        "check" => "Check the translation",
-        _ => phaseId,
-    };
-
     /// <summary>How far the step in hand is: « 22 of 104 (21 %) » when the step knows its total, « 12 questions so far » when it cannot say.</summary>
     public static string CountLine(ProgressSnapshot snap) =>
         Rereading(snap) ? (snap.Total is { } all && all > 0 ? $"Already answered: {snap.Done:N0} of {all:N0} answers read back ({Math.Min(100, snap.Done * 100 / all)} %)" : $"Already answered: {snap.Done:N0} answers read back")
@@ -97,28 +85,6 @@ public static class SmartCard
 
     public static string AskAgainScope(int count) => $"Asks only {(count == 1 ? "this question" : $"these {count:N0} questions")} again. Nothing else is redone.";
 
-    /// <summary>What a step left that the model could not answer, said on its « Finished » line: « 2 texts not translated ».</summary>
-    public static string LeftWords(string phaseId, int count) => phaseId switch
-    {
-        "translation" => Composition.Amount(count, "text", "texts") + " not translated",
-        "check" => Composition.Amount(count, "check", "checks") + " the model could not answer",
-        "placeholders" => Composition.Amount(count, "group", "groups") + " without placeholders",
-        "filter" => Composition.Amount(count, "place", "places") + " the model could not judge",
-        "formatting" => Composition.Amount(count, "place", "places") + " without a shown form",
-        _ => Composition.Amount(count, "question", "questions") + " the model could not answer",
-    };
-
-    /// <summary>What it changes in the game, in one sentence.</summary>
-    public static string LeftEffect(string phaseId) => phaseId switch
-    {
-        "translation" => "They stay untranslated in the game.",
-        "check" => "Those texts keep the translation of step 5.",
-        "placeholders" => "Their numbers were translated as written.",
-        "filter" => "Those places were set aside: their texts are not translated.",
-        "formatting" => "Those places are translated as they are stored.",
-        _ => "Those files were counted as holding no text.",
-    };
-
     private static string PauseScope(RunScope scope) => scope == RunScope.Whole
         ? "Pauses the pass: the question in hand is cut and asked again when you go on."
         : "Pauses this step: the question in hand is cut and asked again when you go on.";
@@ -135,15 +101,15 @@ public static class SmartCard
     /// <param name="runningPhase">The step in hand while something runs.</param>
     /// <param name="refusal">Why a run cannot start (no server, no model, a language not chosen), or null: said once, under the head.</param>
     /// <param name="runningGame">The name of a game running now, or null: the gestures that start a pass stay in place, greyed, with the reason (<see cref="GameRunningReason"/>).</param>
-    public static CardHead Head(IReadOnlyList<PhaseStatus> phases, int answersKept, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
+    public static CardHead Head(SmartOperation operation, IReadOnlyList<PhaseStatus> phases, int answersKept, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
     {
         int done = phases.Count(p => p.State == PhaseState.Done);
         if (scope != RunScope.None)
         {
             // before the first step answers, the pass is reading the game's files: there is no step 0, and it is said as what it is
-            int at = runningPhase is null ? 0 : PassPhases.IndexOf(runningPhase) + 1;
+            int at = runningPhase is null ? 0 : operation.IndexOf(runningPhase) + 1;
             // 🔴 the head carries the step in hand BY NAME, where the eye lands (user, 2026-11-15: « je n'ai aucun indicateur d'avancée, rien qui me dit à quelle étape je suis »)
-            string state = runningPhase is null ? ReadingFiles : scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count} — {TitleOf(runningPhase)}" : $"Running step {at} only — {TitleOf(runningPhase)}";
+            string state = runningPhase is null ? ReadingFiles : scope == RunScope.Whole ? $"Running the whole pass: step {at} of {phases.Count} — {operation.TitleOf(runningPhase)}" : $"Running step {at} only — {operation.TitleOf(runningPhase)}";
             return new CardHead(state, new[] { new CardGesture("Pause", PauseScope(scope)) }, answersKept > 0 ? "Reset is off while a step runs. Pause it first." : null);
         }
 
@@ -157,7 +123,7 @@ public static class SmartCard
 
     /// <param name="answers">How many answers each phase keeps for the models chosen now (a phase not in it keeps none).</param>
     /// <param name="runningGame">As for <see cref="Head"/>: the steps' Start and Continue stay in place, greyed, with the reason.</param>
-    public static IReadOnlyList<CardStep> Steps(IReadOnlyList<PhaseStatus> phases, IReadOnlyDictionary<string, int> answers, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
+    public static IReadOnlyList<CardStep> Steps(SmartOperation operation, IReadOnlyList<PhaseStatus> phases, IReadOnlyDictionary<string, int> answers, RunScope scope, string? runningPhase, string? refusal, string? runningGame = null)
     {
         string? blocked = runningGame is null ? null : GameRunningReason(runningGame);
         var cards = new List<CardStep>();
@@ -171,7 +137,7 @@ public static class SmartCard
             int kept = answers.GetValueOrDefault(phase.Id);
             bool hasAnswers = kept > 0;
             bool hereNow = running && phase.Id == runningPhase;
-            int runningAt = runningPhase is null ? -1 : PassPhases.IndexOf(runningPhase);
+            int runningAt = runningPhase is null ? -1 : operation.IndexOf(runningPhase);
 
             // what the step's last run left: the model's (the step is finished with them said) and the server's (the step is not done)
             var left = status.Record?.Left ?? Array.Empty<LeftQuestion>();
@@ -184,11 +150,11 @@ public static class SmartCard
             else
                 switch (status.State)
                 {
-                    case PhaseState.Done when modelLeft > 0: state = "Finished · " + LeftWords(phase.Id, modelLeft); tone = CardTone.Warning; break;
+                    case PhaseState.Done when modelLeft > 0: state = "Finished · " + operation.LeftWords(phase.Id, modelLeft); tone = CardTone.Warning; break;
                     case PhaseState.Done: state = "Finished"; tone = CardTone.Good; break;
                     case PhaseState.Failed: state = "Failed: " + status.Record?.Failure; tone = CardTone.Warning; break;
                     case PhaseState.OtherStart: state = hasAnswers ? $"Made for another start · {Composition.Amount(kept, "answer", "answers")} kept" : "Made for another start"; tone = CardTone.Warning; break;
-                    case PhaseState.OutOfDate: state = $"Out of date: step {i} ({TitleOf(phases[i - 1].Phase.Id)}) was run again after it"; tone = CardTone.Warning; break;
+                    case PhaseState.OutOfDate: state = $"Out of date: step {i} ({operation.TitleOf(phases[i - 1].Phase.Id)}) was run again after it"; tone = CardTone.Warning; break;
                     default:
                         // answers kept and no record that the step ended: whether a question is missing is known only by reading them, so the card says what it keeps and no more
                         state = !previousDone ? $"Needs step {i}" : hasAnswers ? $"Not finished · {Composition.Amount(kept, "answer", "answers")} kept" : "Not run";
@@ -220,17 +186,17 @@ public static class SmartCard
             string? whyNotReset = running ? "Reset is off while a step runs. Pause it first." : null;
             bool canReset = !running && hasAnswers;
             bool open = hereNow || status.State is PhaseState.Failed or PhaseState.OutOfDate or PhaseState.OtherStart || (!running && isNext);
-            cards.Add(new CardStep(phase, i + 1, TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset,
-                left, left.Count == 0 ? null : modelLeft == left.Count ? LeftEffect(phase.Id) : "The AI server gave no answer to some: Ask again asks them."));
+            cards.Add(new CardStep(phase, i + 1, operation.TitleOf(phase.Id), state, tone, open, gestures, why, canReset, canReset ? null : whyNotReset,
+                left, left.Count == 0 ? null : modelLeft == left.Count ? operation.LeftEffect(phase.Id) : "The AI server gave no answer to some: Ask again asks them."));
         }
 
         return cards;
     }
 
     /// <summary>What a Reset of a step says it will do to the steps after it: they stay, and they are out of date.</summary>
-    public static string ResetWarning(IReadOnlyList<PhaseStatus> phases, string phaseId)
+    public static string ResetWarning(SmartOperation operation, IReadOnlyList<PhaseStatus> phases, string phaseId)
     {
-        int at = PassPhases.IndexOf(phaseId);
+        int at = operation.IndexOf(phaseId);
         int after = phases.Count - at - 1;
         if (after <= 0) return "";
         string which = after == 1 ? $"Step {phases.Count}" : $"Steps {at + 2} to {phases.Count}";

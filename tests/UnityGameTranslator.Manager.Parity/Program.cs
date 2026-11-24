@@ -1426,14 +1426,14 @@ internal static class Program
         var guard = new PassGuard();
         var answers = ColdChainAnswers.Asked(step => new PassAsker(ledger, step, model, "recommended", PassSteps.RuleOf(PassSteps.Of(step)!, context), 1, guard,
             question => throw new QuestionNotRecorded(question, "the kept answers", null, 0, "replay: the ledger does not hold it")), askFamilies: true, mainPass: true);
-        var phases = new PhaseWriter(folder, kind => model + "/recommended");
+        var phases = new PhaseWriter(folder, SmartOperations.Extraction, kind => model + "/recommended");
         ColdChainResult result;
         try { result = ColdChain.Run(new ColdChainInput(game, new PrototypeRecord(folder), name, null, source, target, Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: args.Length > 7 ? args[7] : null)); }
         catch (PhaseReachedStop reached)
         {
             foreach (var line in reached.Steps) Console.WriteLine("CHAIN   " + (line.Length > 300 ? line.Substring(0, 300) + "…" : line));
             Console.WriteLine("STOPPED at the end of " + reached.Phase);
-            foreach (var st in PhaseStates.Of(folder)) Console.WriteLine($"PHASE   {st.Phase.Id}: {st.State}{(st.Record is { } r ? $" · {r.Count} · taken {r.Taken} given {r.Given} · {r.Summary.Substring(0, Math.Min(70, r.Summary.Length))}" : "")}{(st.WhyNotNow is { } w ? " · " + w : "")}");
+            foreach (var st in PhaseStates.Of(SmartOperations.Extraction, folder)) Console.WriteLine($"PHASE   {st.Phase.Id}: {st.State}{(st.Record is { } r ? $" · {r.Count} · taken {r.Taken} given {r.Given} · {r.Summary.Substring(0, Math.Min(70, r.Summary.Length))}" : "")}{(st.WhyNotNow is { } w ? " · " + w : "")}");
             return 0;
         }
 

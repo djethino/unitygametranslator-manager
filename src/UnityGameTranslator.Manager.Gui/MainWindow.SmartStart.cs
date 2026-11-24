@@ -36,7 +36,7 @@ public partial class MainWindow
         string path = report.Game.Path;
         var chosen = SmartStartOf(path);
         var panel = new StackPanel { Spacing = 6 };
-        string folder = SmartGameState.Folder(_platform, path);
+        string folder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
         bool reached = SmartStarts.Reached(folder);
         panel.Children.Add(Intro("This game already has a translation. Choose how the pass starts."));
         // a pass already past the translation step: changing the start asks for that step again, and nothing answered is lost

@@ -29,15 +29,15 @@ internal static class SmartReuseChecks
             ledger.Append(new LedgerEntry("holes", 1, "old-model", "recommended", holesRule, "q3", "a"));
             ledger.Append(new LedgerEntry("holes", 1, "new-model", "recommended", holesRule, "q4", "a"));
 
-            var same = SmartGameState.ReuseFor(folder, Context, Choosing("old-model"));
+            var same = SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context, Choosing("old-model"));
             Program.Check(same.Usable == 3 && same.Other == 1, "the answers of the models chosen now are usable, counted by question (a question asked twice counts once)", $"{same.Usable} usable, {same.Other} other");
-            var changed = SmartGameState.ReuseFor(folder, Context, Choosing("another-model"));
+            var changed = SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context, Choosing("another-model"));
             Program.Check(changed.Usable == 0 && changed.Other == 4, "after a change of model, none of what is kept is for the models now chosen", $"{changed.Usable} usable, {changed.Other} other");
-            Program.Check(SmartGameState.ReuseFor(folder, Context, Choosing("old-model", "low")).Usable == 0, "another level of reasoning is another question: nothing is usable", "");
-            Program.Check(SmartGameState.ReuseFor(folder, Context with { TargetLanguage = "German" }, Choosing("old-model")).Usable == 1, "another instruction is another question: the language to translate into changes the routing's, not the placeholders'", "");
-            var some = SmartGameState.ReuseFor(folder, Context, kind => kind == "holes" ? new SmartChoice(new SmartKindChoice { Model = "new-model" }, SmartChoiceSource.AllActions) : new SmartChoice(new SmartKindChoice { Model = "old-model" }, SmartChoiceSource.AllActions));
+            Program.Check(SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context, Choosing("old-model", "low")).Usable == 0, "another level of reasoning is another question: nothing is usable", "");
+            Program.Check(SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context with { TargetLanguage = "German" }, Choosing("old-model")).Usable == 1, "another instruction is another question: the language to translate into changes the routing's, not the placeholders'", "");
+            var some = SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context, kind => kind == "holes" ? new SmartChoice(new SmartKindChoice { Model = "new-model" }, SmartChoiceSource.AllActions) : new SmartChoice(new SmartKindChoice { Model = "old-model" }, SmartChoiceSource.AllActions));
             Program.Check(some.Usable == 3 && some.Other == 1, "the kinds are told apart: one kind changed, the others still use what they kept", $"{some.Usable} usable, {some.Other} other");
-            var unset = SmartGameState.ReuseFor(folder, Context, _ => new SmartChoice(null, SmartChoiceSource.NotSet));
+            var unset = SmartGameState.ReuseFor(folder, SmartOperations.Extraction, Context, _ => new SmartChoice(null, SmartChoiceSource.NotSet));
             Program.Check(unset.Usable == 0 && unset.Other == 4, "a kind with no model chosen uses nothing", $"{unset.Usable} usable, {unset.Other} other");
 
             Program.Check(same.Line == "3 answers kept for these models can be reused. Other models: 1 kept, not used.", "the line under the button says how many can be reused, and how many of other models stay kept unused", same.Line);

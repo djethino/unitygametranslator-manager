@@ -186,7 +186,7 @@ public static class SmartStarts
         bool changed = Recorded(folder) != start && PhaseStore.Read(folder).ContainsKey(TranslationPhase);
         if (changed)
         {
-            PhaseStore.Forget(folder, TranslationPhase);
+            PhaseStore.Forget(folder, SmartOperations.Extraction, TranslationPhase);
             string made = Path.Combine(folder, "translation.json");
             if (File.Exists(made)) File.Delete(made);
         }

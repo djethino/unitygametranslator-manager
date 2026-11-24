@@ -52,12 +52,38 @@ internal static class OptimizationPlanChecks
         Program.Section("Optimization: its phases");
 
         var operation = SmartOperations.Optimization;
+
+        // « Ask again » on the checks forgets the texts the checks asked again (kept in the captured keys' register), and nothing of the captured keys' own
+        string folder = Path.Combine(Path.GetTempPath(), "ugt-forget-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            void Fill()
+            {
+                var ledger = new QuestionLedger(folder);
+                ledger.Remove(QuestionLedger.LeftOf("translation"), _ => true);
+                ledger.Append(new LedgerEntry(QuestionLedger.LeftOf("translation"), 1, "m", "recommended", "r", "Plain text", ""));
+                ledger.Append(new LedgerEntry(QuestionLedger.LeftOf("translation"), 1, "m", "recommended", "r", LineQuestion.RepassKey("small", "Asked again"), ""));
+                ledger.Settle();
+            }
+            Fill();
+            int checks = SmartGameState.ForgetLeft(folder, operation.Phases.Single(p => p.Id == "controls"), operation.Phases);
+            var left = new QuestionLedger(folder).Read(QuestionLedger.LeftOf("translation"), out _);
+            Program.Check(checks == 1 && left.Count == 1 && left[0].Question == "Plain text",
+                "Ask again on Checks forgets the texts the checks asked again, never a captured key's own question", $"{checks} forgotten, left: {string.Join(" | ", left.Select(e => e.Question))}");
+            Fill();
+            int captured = SmartGameState.ForgetLeft(folder, operation.Phases.Single(p => p.Id == OptimizationPhases.Captured), operation.Phases);
+            left = new QuestionLedger(folder).Read(QuestionLedger.LeftOf("translation"), out _);
+            Program.Check(captured == 1 && left.Count == 1 && LineQuestion.IsRepass(left[0].Question, out _, out _),
+                "…and Ask again on Captured keys forgets its own, never the checks'", $"{captured} forgotten");
+        }
+        finally { Directory.Delete(folder, true); }
         Program.Check(operation.Subfolder == "optimization" && operation.FolderIn("pass") == Path.Combine("pass", "optimization") && operation.StartPhase is null,
             "its answers live in the `optimization` folder below the game's, and the way a pass starts changes nothing of it", operation.Subfolder ?? "");
-        Program.Check(operation.Phases.Select(p => p.Id).SequenceEqual(new[] { "reading", "captured", "terms", "controls", "templates", "links" }),
-            "its phases, in order: the file, the captured keys, the terms, the checks, the templates, the links last (they are found in the text the lines end with)", string.Join(", ", operation.Phases.Select(p => p.Id)));
-        Program.Check(operation.Phases.Where(p => !p.AsksAModel).Select(p => p.Id).SequenceEqual(new[] { "reading", "links" }) && operation.Phases.All(p => p.AsksAModel == (p.Steps.Count > 0)),
-            "a phase that asks no model is marked so (reading, links) and holds no register of the ledger; every other holds some", "");
+        Program.Check(operation.Phases.Select(p => p.Id).SequenceEqual(new[] { "reading", "terms", "captured", "controls", "templates", "links" }),
+            "its phases, in order: the file, the terms, the captured keys (asked with the terms' words), the checks, the templates, the links last (they are found in the text the lines end with)", string.Join(", ", operation.Phases.Select(p => p.Id)));
+        Program.Check(operation.Phases.Where(p => !p.AsksAModel).Select(p => p.Id).SequenceEqual(new[] { "reading", "templates", "links" }) && operation.Phases.All(p => p.AsksAModel == (p.Steps.Count > 0)),
+            "a phase that asks no model is marked so (reading, templates, links) and holds no register of the ledger; every other holds some", "");
         Program.Check(SmartOperations.Extraction.Phases.All(p => p.AsksAModel), "every phase of the extraction asks a model", "");
         Program.Check(operation.Steps.All(s => PassSteps.Of(s) is not null) && operation.Steps.Distinct().Count() == operation.Steps.Count, "its registers are registers of the ledger, each in one phase", string.Join(", ", operation.Steps));
     }

@@ -38,7 +38,7 @@ public static class CommandLine
     private static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
         "scan", "report", "catalog", "diagnose", "install", "update", "uninstall",
-        "restore", "forget", "ai", "smart-pass", "urls", "self-update", "help", "-h", "--help",
+        "restore", "forget", "ai", "smart-pass", "optimize", "urls", "self-update", "help", "-h", "--help",
     };
 
     /// <summary>
@@ -95,6 +95,7 @@ public static class CommandLine
                 "forget" => await ForgetAsync(args),
                 "ai" => await AiAsync(args),
                 "smart-pass" => await SmartPassAsync(args),
+                "optimize" => await OptimizeAsync(args),
                 "urls" => Urls(args),
                 "self-update" => await SelfUpdateAsync(args),
                 "-h" or "--help" or "help" => Help(),
@@ -125,6 +126,9 @@ public static class CommandLine
               smart-pass <game> --work F   Run the Smart pass on a game, in the folder F (never the game's own)
                   [--from English] [--into French] [--through <phase>] [--model M] [--model kind=M] [--no-wait]
                   [--mine <copy of the game's translation file> [--complete-to <file>]]
+              optimize <game> --work F     Optimize the game's translation (terms, checks, templates, links), in the folder F (never the game's own)
+                  [--from English] [--into French] [--through <phase>] [--model M] [--model kind=M] [--no-wait] [--captured]
+                  [--mine <copy of the game's translation file>] [--complete-to <file>]
               ai --compare a,b,c            Score several models on the job UGT Mod asks of them
               ai --suite --model M          Put one model through UGT Mod's instructions, hardest last
                   [--context "..."]         ...with the game description UGT Mod would send
@@ -1045,6 +1049,34 @@ public static class CommandLine
     }
 
     /// <summary>
+    /// The model of each kind of action a pass asks, from the command line: <c>--model M</c> asks every kind of M, <c>--model kind=M</c> (as many as wanted) that one kind of M, the others keeping <c>--model M</c> or Smart defaults.
+    /// False, said, when a kind named is none.
+    /// </summary>
+    private static bool TryChoiceOf(string[] args, SmartSettings smart, out Func<string, SmartChoice> choiceOf)
+    {
+        string? only = null;
+        var perKind = new Dictionary<string, string>(StringComparer.Ordinal);
+        choiceOf = _ => new SmartChoice(null, SmartChoiceSource.NotSet);
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            if (!string.Equals(args[i], "--model", StringComparison.OrdinalIgnoreCase)) continue;
+            string value = args[i + 1];
+            int equals = value.IndexOf('=');
+            if (equals < 0) { only = value; continue; }
+            string named = value[..equals];
+            if (SmartKinds.Of(named) is null) { Console.WriteLine($"No such kind of action: {named}."); return false; }
+            perKind[named] = value[(equals + 1)..];
+        }
+
+        choiceOf = kind => perKind.TryGetValue(kind, out var forKind)
+            ? new SmartChoice(new SmartKindChoice { Model = forKind }, SmartChoiceSource.AllActions)
+            : only is not null
+                ? new SmartChoice(new SmartKindChoice { Model = only }, SmartChoiceSource.AllActions)
+                : SmartResolver.For(kind, smart, true, null, null);
+        return true;
+    }
+
+    /// <summary>
     /// THE SMART PASS, from the command line, by the same engine as the button (<see cref="SmartPassRunner"/>: the same guards, the same answers kept, the same journal). The pass works in a folder
     /// the caller gives (<c>--work</c>, a copy of a game's <c>smart</c> folder to begin from what is already answered), never in the game's own, and writes nothing into the game: the file it makes
     /// stays in that folder. The server and the models are those of Smart defaults and Mod defaults, read and never changed; <c>--model M</c> asks every kind of one model instead, <c>--model kind=M</c> one kind only.
@@ -1067,24 +1099,7 @@ public static class CommandLine
 
         var report = inventory.BuildReport(game);
         var settings = new SettingsStore(platform).Current;
-        // --model M asks every kind of action of M; --model kind=M (as many as wanted) asks that one kind of M, the others keeping --model M or Smart defaults
-        string? only = null;
-        var perKind = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (int i = 0; i + 1 < args.Length; i++)
-        {
-            if (!string.Equals(args[i], "--model", StringComparison.OrdinalIgnoreCase)) continue;
-            string value = args[i + 1];
-            int equals = value.IndexOf('=');
-            if (equals < 0) { only = value; continue; }
-            string named = value[..equals];
-            if (SmartKinds.Of(named) is null) { Console.WriteLine($"No such kind of action: {named}."); return 1; }
-            perKind[named] = value[(equals + 1)..];
-        }
-        Func<string, SmartChoice> choiceOf = kind => perKind.TryGetValue(kind, out var forKind)
-            ? new SmartChoice(new SmartKindChoice { Model = forKind }, SmartChoiceSource.AllActions)
-            : only is not null
-                ? new SmartChoice(new SmartKindChoice { Model = only }, SmartChoiceSource.AllActions)
-                : SmartResolver.For(kind, settings.Smart, true, null, null);
+        if (!TryChoiceOf(args, settings.Smart, out var choiceOf)) return 1;
         var server = SmartServers.For(settings.Smart, settings.AiUrl, settings.AiApiKey);
         string from = ValueOf(args, "--from") ?? "English", into = ValueOf(args, "--into") ?? "French";
         string? through = ValueOf(args, "--through");
@@ -1150,6 +1165,98 @@ public static class CommandLine
             }
         }
         if (PassTimes.Read(work) is { } time) Console.WriteLine("TIME " + PassTimes.Line(time, DateTimeOffset.Now, running: false));
+        Console.WriteLine(Journal.DetailsIn);
+        return outcome.Said is null ? 0 : 4;
+    }
+
+    /// <summary>
+    /// THE OPTIMIZATION of a game's translation, from the command line, by the same engine as the button (<see cref="OptimizationRunner"/>: the same guards, the same answers kept, the same journal). As <c>smart-pass</c>: it works in
+    /// the folder the caller gives (<c>--work</c>, the `optimization` folder below it) and writes nothing into the game. It reads the game's translation (read only), or <c>--mine</c>, a copy of it.
+    /// </summary>
+    private static async Task<int> OptimizeAsync(string[] args)
+    {
+        if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal) || ValueOf(args, "--work") is not { } work)
+        {
+            Console.WriteLine("Usage: optimize <game path or name> --work <folder> [--from English] [--into French] [--through <phase>] [--model M] [--captured] [--mine <copy of the translation>] [--complete-to <file>]");
+            return 1;
+        }
+
+        var platform = PlatformFactory.Create();
+        var catalog = new CatalogProvider(platform).Get(true);
+        var inventory = new GameInventory(platform, catalog.Document, null);
+        var games = inventory.ScanAll();
+        var game = games.FirstOrDefault(g => string.Equals(g.Path, args[1], StringComparison.OrdinalIgnoreCase))
+                   ?? games.FirstOrDefault(g => g.Name.Contains(args[1], StringComparison.OrdinalIgnoreCase));
+        if (game is null) { Console.WriteLine($"No Unity game found for '{args[1]}'."); return 1; }
+
+        var report = inventory.BuildReport(game);
+        var settings = new SettingsStore(platform).Current;
+        if (!TryChoiceOf(args, settings.Smart, out var choiceOf)) return 1;
+        var server = SmartServers.For(settings.Smart, settings.AiUrl, settings.AiApiKey);
+        string from = ValueOf(args, "--from") ?? "English", into = ValueOf(args, "--into") ?? "French";
+        string? through = ValueOf(args, "--through");
+        var operation = SmartOperations.Optimization;
+        if (through is not null && operation.Of(through) is null) { Console.WriteLine($"No such phase: {through}. The phases: {string.Join(", ", operation.Phases.Select(p => p.Id))}."); return 1; }
+
+        // the translation: a copy given, or the game's own, read and never written
+        string? mine = ValueOf(args, "--mine");
+        string? translation = mine ?? report.LocalTranslation?.Path;
+        if (mine is not null && !File.Exists(mine)) { Console.WriteLine($"No such file: {mine}."); return 1; }
+        var reading = translation is not null && File.Exists(translation) ? OptimizationFile.ReadPath(translation) : null;
+        var inputs = new OptimizationPassInputs(reading, from, into, server, choiceOf, report.ModReadsFormat);
+        var refusals = OptimizationPlan.Refusals(inputs, through is null ? null : operation.Of(through)!.Kinds.ToList());
+        if (refusals.Count > 0)
+        {
+            foreach (var refusal in refusals) Console.WriteLine(refusal.Text);
+            return 3;
+        }
+
+        string folder = operation.FolderIn(work);
+        Directory.CreateDirectory(folder);
+        Console.WriteLine($"{game.Name}: {from} to {into}, server {server.Url}, work folder {folder}");
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        string last = "";
+        // a server that is not there is waited for (every 20 s, until Ctrl+C), said on this output; --no-wait: the pass stops and says so
+        PassWait? wait = args.Contains("--no-wait", StringComparer.OrdinalIgnoreCase) ? null : new PassWait();
+        string lastFact = "";
+        if (wait is not null)
+            wait.Changed = attention =>
+            {
+                if (attention is null) { Console.WriteLine($"  {DateTime.Now:HH:mm:ss} the server answers again"); lastFact = ""; return; }
+                if (attention.Fact == lastFact && attention.SecondsLeft != (int)PassWait.Every.TotalSeconds) return;
+                lastFact = attention.Fact;
+                Console.WriteLine($"  {DateTime.Now:HH:mm:ss} WAITING {attention.Fact}{(attention.SecondsLeft is { } seconds ? $" Trying again in {seconds} s." : " Waiting for you: stop with Ctrl+C.")}");
+            };
+        var request = new OptimizationRequest(SmartPassRequest.NameOf(game), game.SteamAppId, from, into, folder, translation!, args.Contains("--captured", StringComparer.OrdinalIgnoreCase), new AiServerProbe(), server, choiceOf,
+            Through: through, Progress: new PassProgress(), Wait: wait, ServerNow: () => { var now = new SettingsStore(platform).Current; return SmartServers.For(now.Smart, now.AiUrl, now.AiApiKey); });
+        var outcome = await Task.Run(() => OptimizationRunner.Run(request, line =>
+        {
+            // « N characters received » moves at every fragment: the line is told once per question, not per fragment
+            string said = line.EndsWith("characters received", StringComparison.Ordinal) && line.LastIndexOf(" · ", StringComparison.Ordinal) is > 0 and var cut ? line[..cut] : line;
+            if (said == last) return;
+            last = said;
+            Console.WriteLine($"  {DateTime.Now:HH:mm:ss} {said}");
+        }, stop.Token));
+
+        foreach (var (step, asked, reused, unanswered) in outcome.Asked)
+            Console.WriteLine($"STEP {step}: {asked} asked, {reused} already answered, {unanswered} unanswered");
+        if (outcome.Said is { } said2) Console.WriteLine((outcome.Stopped ? "STOPPED " : "FAILED ") + said2);
+        else if (outcome.PhaseDone is { } done) Console.WriteLine($"PHASE DONE {done}");
+        else if (outcome.Done is { } finished)
+        {
+            Console.WriteLine($"{finished} File {outcome.FileWritten}");
+            foreach (var item in OptimizationFiles.ReadToReview(folder).Take(20)) Console.WriteLine($"TO REVIEW {item.Kind}: {item.Key.Replace('\n', ' ')} - {item.Why}");
+            // --complete-to <file>: what Apply would write, put HERE and nowhere else (the translation read is the one it would complete)
+            if (ValueOf(args, "--complete-to") is { } completeTo && outcome.FileWritten is { } passFile && translation is not null)
+            {
+                var completed = SmartCompletion.Of(File.ReadAllText(translation), File.ReadAllText(passFile), false, OptimizationFiles.ReadRetired(folder));
+                if (completed.Json is null) Console.WriteLine("NOT COMPLETED " + completed.Failure);
+                else { File.WriteAllText(completeTo, completed.Json); Console.WriteLine("COMPLETED " + completed.Announcement + "; file " + completeTo); }
+            }
+        }
+
+        if (PassTimes.Read(folder) is { } time) Console.WriteLine("TIME " + PassTimes.Line(time, DateTimeOffset.Now, running: false));
         Console.WriteLine(Journal.DetailsIn);
         return outcome.Said is null ? 0 : 4;
     }

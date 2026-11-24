@@ -43,7 +43,8 @@ public static class OptimizationPass
 
     /// <param name="translateCaptured">Whether the keys captured with no translation are translated (the option the person ticked); otherwise they are left as they are.</param>
     public static OptimizationPassResult Run(OptimizationInput input, string sourceLanguage, string targetLanguage, string gameName, OptimizationAsk ask, bool translateCaptured,
-                                             Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null)
+                                             Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null,
+                                             Action<IReadOnlyList<string>>? tokensFound = null, Action<TermSyntax>? syntaxFound = null, Action<IReadOnlyDictionary<string, string>>? termsKnown = null)
     {
         var byKey = new Dictionary<string, TranslationLine>(StringComparer.Ordinal);
         foreach (var p in input.Lines) byKey[p.Key] = p.Value;
@@ -52,7 +53,7 @@ public static class OptimizationPass
 
         // what is a text of the pass: a line of the game that is not a template (its key holds a slot: the templates have their own phase), and not a captured key nobody asked to translate
         var without = new HashSet<string>(input.WithoutValue, StringComparer.Ordinal);
-        var keys = input.Lines.Where(p => LineMarkers.ClosedSlots(p.Key).Count == 0 && (translateCaptured || !without.Contains(p.Key))).Select(p => p.Key).ToList();
+        var keys = input.Lines.Where(p => LineMarkers.ClosedSlots(p.Key).Count == 0 && !p.Key.Contains("[!T*", StringComparison.Ordinal) && (translateCaptured || !without.Contains(p.Key))).Select(p => p.Key).ToList();
         var keySet = new HashSet<string>(keys, StringComparer.Ordinal);
         var existing = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var p in input.Lines)
@@ -60,6 +61,9 @@ public static class OptimizationPass
 
         var tokens = LineQuestion.Ordered(input.Tokens);
         var syntax = TermDelimiters.Find(keys, input.Tokens)?.Syntax ?? TermSyntax.None;
+        // a real model's door protects the game's tokens as slots and writes its terms with the signs the game does: told before any text is asked
+        tokensFound?.Invoke(tokens);
+        syntaxFound?.Invoke(syntax);
         var given = input.Given.Where(g => keySet.Contains(g.Key)).ToDictionary(g => g.Key, g => existing.GetValueOrDefault(g.Key) ?? g.Value, StringComparer.Ordinal);
 
         var toRead = new List<ToReadLine>();
@@ -84,7 +88,7 @@ public static class OptimizationPass
 
         var pass = MainPass.Run(keys, targetLanguage, tokens, _ => null,
             GivenLines.Line(given, ask.Line, Touched), AskTerm, GivenLines.Again(given, ask.Again, Touched), sourceLanguage, ask.OneThing, gameName, syntax,
-            terms => TermEvidence.OfAll(terms, input.Lines, machineLines: true), null, lap, checking, existing);
+            terms => TermEvidence.OfAll(terms, input.Lines, machineLines: true), null, lap, checking, existing, termsKnown);
 
         var glossary = GameGlossary.Of(keys, id => pass.Glossary.TryGetValue(id, out var word) ? word : null, syntax);
         int byPeople = pass.Evidence?.Count(e => e.Verdict == TermEvidenceVerdict.Word && !e.FromMachine) ?? 0;

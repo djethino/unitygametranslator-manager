@@ -9,10 +9,11 @@ using UnityGameTranslator.Manager.Core.Model;
 namespace UnityGameTranslator.Manager.Core.Install;
 
 /// <summary>What completing a translation with a pass makes: the file, what became of each line, and the sentence the screen says before writing — or why nothing can be made.</summary>
-public sealed record SmartCompleted(string? Json, CompletionResult? Result, string? Failure)
+public sealed record SmartCompleted(string? Json, CompletionResult? Result, string? Failure, int Retired = 0)
 {
     /// <summary>« N new lines · M validated lines kept · K unvalidated lines replaced », plus the lines that received the mark of a term; null when nothing was made.</summary>
-    public string? Announcement => Result is null ? null : Completion.Announcement(Result) + (Result.Marked > 0 ? " · " + Composition.Amount(Result.Marked, "line marked as a term", "lines marked as terms") : "");
+    public string? Announcement => Result is null ? null : Completion.Announcement(Result) + (Result.Marked > 0 ? " · " + Composition.Amount(Result.Marked, "line marked as a term", "lines marked as terms") : "")
+        + (Retired > 0 ? " · " + Composition.Amount(Retired, "line removed", "lines removed") : "");
 }
 
 /// <summary>
@@ -35,7 +36,11 @@ public static class SmartCompletion
     /// « Start from zero: lines only » (decided by the user, 2026-11-15): the lines of the game that file holds go and the pass's come in whole, the mod's own interface lines stay (they are not
     /// lines of the game), and everything that is not a line stays — fonts, font rules, image replacements, exclusions, settings, variables and the translation's identity.
     /// </param>
-    public static SmartCompleted Of(string mineJson, string passJson, bool fromZero = false)
+    /// <param name="retire">
+    /// The keys of lines the optimization says a template now reproduces word for word (`retired.json` of its pass): they leave the file. 🔴 ONLY a line nobody stands behind may leave, and it is checked against the file
+    /// AS IT IS NOW, not as it was when the pass was made: a line that a person has validated since, a term, anything that is not the machine's, refuses the whole act with the line named — never skipped, never removed.
+    /// </param>
+    public static SmartCompleted Of(string mineJson, string passJson, bool fromZero = false, IReadOnlyCollection<string>? retire = null)
     {
         JsonNode? mineNode, passNode;
         try
@@ -60,6 +65,22 @@ public static class SmartCompletion
         var termKeys = passEntries.Where(e => e.Line.Term).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         bool lists = mine.ContainsKey("_lists") || pass.ContainsKey("_lists");
         var result = Completion.Complete(mineEntries, passEntries, termKeys, lists);
+
+        int retired = 0;
+        if (retire is { Count: > 0 })
+        {
+            var held = mineEntries.ToDictionary(e => e.Key, e => e.Line, StringComparer.Ordinal);
+            foreach (var key in retire)
+            {
+                if (!held.TryGetValue(key, out var line)) continue;
+                string tag = string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!;
+                if (!Merge.IsGameLine(tag) || Merge.IsByHand(tag, line.Value ?? "") || line.Term)
+                    return new SmartCompleted(null, null, $"The line \"{key}\" is no longer one this pass may remove (somebody validated it, or it is a term), so nothing was changed. Run the optimization again.");
+            }
+
+            retired = result.Lines.RemoveAll(l => retire.Contains(l.Key) && l.Verdict != CompletionVerdict.New);
+            result.Format = TranslationFormat.OfContent(lists, result.Lines.Select(l => l.Line));
+        }
 
         // the file: everything that is not a line stays where and as it is; the lines are written in the order the rule gave
         var completed = new JsonObject();
@@ -89,11 +110,11 @@ public static class SmartCompletion
         }
 
         int before = mine["_local_changes"] is JsonValue count && count.TryGetValue<int>(out var n) ? n : 0;
-        completed["_local_changes"] = before + result.LocalChanges;
+        completed["_local_changes"] = before + result.LocalChanges + retired;
         completed["_engine_version"] = result.Format;
 
         string json = FormatGuard.Stamped(completed.ToJsonString(Written));
-        return new SmartCompleted(json, result, null);
+        return new SmartCompleted(json, result, null, retired);
     }
 
     /// <summary>
@@ -101,14 +122,14 @@ public static class SmartCompletion
     /// them and say it did something). Lines are compared as the JSON nodes the file holds; what is not a line (metadata, the count of unpublished lines) is not what a pass brings.
     /// </summary>
     /// <param name="mineJson">The game's file, or null when it has none (then there is always something to put).</param>
-    public static bool WouldChange(string? mineJson, string passJson, SmartStart start)
+    public static bool WouldChange(string? mineJson, string passJson, SmartStart start, IReadOnlyCollection<string>? retire = null)
     {
         if (mineJson is null) return true;
         try
         {
             if (JsonNode.Parse(mineJson) is not JsonObject mine || JsonNode.Parse(passJson) is not JsonObject pass) return true;
             // « everything »: the pass's file takes the file's place, so the file must hold exactly the pass's lines
-            JsonObject? target = start == SmartStart.ZeroEverything ? pass : (Of(mineJson, passJson, fromZero: start == SmartStart.ZeroLinesOnly) is { Json: { } json } ? JsonNode.Parse(json) as JsonObject : null);
+            JsonObject? target = start == SmartStart.ZeroEverything ? pass : (Of(mineJson, passJson, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire) is { Json: { } json } ? JsonNode.Parse(json) as JsonObject : null);
             if (target is null) return true;
             var wanted = LinesOf(target);
             var held = LinesOf(mine);

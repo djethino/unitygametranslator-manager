@@ -234,6 +234,10 @@ internal static class Program
         Run("OptimizationInputChecks.Reading", OptimizationInputChecks.Reading);
         Run("OptimizationInputChecks.Refusing", OptimizationInputChecks.Refusing);
         Run("ColdFileLinksChecks.Writing", ColdFileLinksChecks.Writing);
+        Run("OptimizationScreenChecks.Wiring", OptimizationScreenChecks.Wiring);
+        Run("OptimizationChainChecks.Assembling", OptimizationChainChecks.Assembling);
+        Run("OptimizationChainChecks.Applying", OptimizationChainChecks.Applying);
+        Run("OptimizationChainChecks.Resuming", OptimizationChainChecks.Resuming);
         Run("OptimizationPassChecks.Terms", OptimizationPassChecks.Terms);
         Run("OptimizationPassChecks.Checks", OptimizationPassChecks.Checks);
         Run("OptimizationPassChecks.Links", OptimizationPassChecks.Links);

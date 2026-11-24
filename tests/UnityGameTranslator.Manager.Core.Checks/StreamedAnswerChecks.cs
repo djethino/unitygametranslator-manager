@@ -298,7 +298,7 @@ internal static class StreamedAnswerChecks
             Program.Check(keptLeft is QuestionNotRecorded { Final: true } && server.Bodies.Count == before, "a later pass meets the question the model could not answer and does not ask it", $"{server.Bodies.Count - before} requests");
             // the pass has ended (its files let go), as when the person presses Ask again
             ledger.Settle();
-            SmartGameState.ForgetLeft(folder, SmartOperations.Extraction.OfStep("routing"));
+            SmartGameState.ForgetLeft(folder, SmartOperations.Extraction.OfStep("routing"), SmartOperations.Extraction.Phases);
             Capture(() => model.Askers(ledger, 3, null)("routing").Ask("third"));
             Program.Check(server.Bodies.Count > before, "Ask again forgets it: the next pass asks it", $"{server.Bodies.Count - before} requests");
             // 🔴 a request that DIES on the way is asked once more (the prototype did): cut once and answered the second time, it is answered; not there twice, it stops the pass

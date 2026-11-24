@@ -109,7 +109,8 @@ public sealed record SmartPassRequest(string GamePath, string GameName, string? 
 /// <param name="Asked">The questions each step put to the model and read from the ledger.</param>
 /// <param name="PhaseDone">The phase a run alone went to the end of, or null.</param>
 /// <param name="PausedForGame">The name of the game the pass was paused FOR, or null: set only when a running game stopped it (never the person's Pause, never a refusal), the one fact that lets the window take the pass up again when that game closes.</param>
-public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten, string? PhaseDone = null, string? PausedForGame = null);
+/// <param name="Done">What a pass with no chain result of the extraction says when it went to the end (the optimization: how many lines it linked…), or null.</param>
+public sealed record SmartPassOutcome(ColdChainResult? Result, string? Said, bool Stopped, IReadOnlyList<(string Step, int Asked, int Reused, int Unanswered)> Asked, string? FileWritten, string? PhaseDone = null, string? PausedForGame = null, string? Done = null);
 
 /// <summary>
 /// RUNS A PASS: the cold chain over a game's files, every question through the one door (the ledger, the guard, the model), at low priority, with what was

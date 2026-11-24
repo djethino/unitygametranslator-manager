@@ -28,7 +28,7 @@ internal static class SmartScreenChecks
 
         // 🔴 the wiring the pure checks cannot see: the card of the pass reads the phases WITH the start chosen now, the pass is started through the one door that records it and undoes what depended on it,
         // and the file is applied the way it was started. Without the first, a pass that is finished stays « finished » whatever the person ticks (an impasse seen on the screen, 2026-11-15).
-        Program.Check(File.ReadAllText(files[4]).Contains("PhaseStates.Of(operation, folder, HeldTranslation(report) is null ? null : SmartStartOf(path))", StringComparison.Ordinal)
+        Program.Check(File.ReadAllText(files[4]).Contains("PhaseStates.Of(operation, folder, operation == SmartOperations.Extraction && HeldTranslation(report) is not null ? SmartStartOf(path) : null)", StringComparison.Ordinal)
                       && File.ReadAllText(files[0]).Contains("SmartStarts.Begin(smartFolder, start)", StringComparison.Ordinal) && File.ReadAllText(files[0]).Contains("SmartStarts.Recorded(folder)", StringComparison.Ordinal),
             "the card reads the steps with the start chosen now; a pass is started through Begin; the file is applied the way it was started", "");
 

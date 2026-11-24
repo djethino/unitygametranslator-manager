@@ -250,12 +250,14 @@ public sealed class SmartGameState
     /// « Ask again »: forgets, for ONE phase, the questions its models could not answer (<see cref="QuestionLedger.LeftOf"/>), so the next run of the phase asks them again — and only them: every
     /// answer stays. Returns how many questions it forgot.
     /// </summary>
-    public static int ForgetLeft(string folder, PassPhase phase)
+    /// <param name="phases">The phases of the operation the phase belongs to: the registers a check of THAT operation shares with another phase (<see cref="PassPhase.RepassesIn"/>).</param>
+    public static int ForgetLeft(string folder, PassPhase phase, IReadOnlyList<PassPhase> phases)
     {
         var ledger = new QuestionLedger(folder);
-        // a text asked again by a check is kept in the translation's register: it belongs to the check, the texts of the translation do not
-        bool Mine(LedgerEntry e) => e.Step != QuestionLedger.LeftOf("translation") || LineQuestion.IsRepass(e.Question, out _, out _) == (phase.Id == "check");
-        var steps = phase.Id == "check" ? phase.Steps.Append("translation") : phase.Steps;
-        return steps.Sum(step => ledger.Remove(QuestionLedger.LeftOf(step), Mine));
+        // a text asked again by a check is kept in another phase's register: there, the texts asked again are the check's, the others that phase's own
+        var shared = new HashSet<string>(phases.Where(p => p.RepassesIn is not null).Select(p => p.RepassesIn!), StringComparer.Ordinal);
+        var steps = phase.RepassesIn is { } kept ? phase.Steps.Append(kept) : phase.Steps;
+        return steps.Sum(step => ledger.Remove(QuestionLedger.LeftOf(step),
+            e => !shared.Contains(step) || LineQuestion.IsRepass(e.Question, out _, out _) == (phase.RepassesIn == step)));
     }
 }

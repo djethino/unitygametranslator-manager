@@ -15,7 +15,9 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Label">What the person reads.</param>
 /// <param name="Steps">The registers of the ledger (<see cref="PassStep.Id"/>) this phase's questions are kept in.</param>
 /// <param name="Kinds">The kinds of action (<see cref="Model.SmartKinds"/>) whose models this phase asks.</param>
-public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds)
+/// <param name="RepassesIn">A phase that asks texts again (a check) keeps those questions in ANOTHER phase's register (`LineQuestion.RepassKey`): that register, or null. What « Ask again »
+/// forgets is read from it (<see cref="SmartGameState.ForgetLeft"/>), never from a phase's name.</param>
+public sealed record PassPhase(string Id, string Label, IReadOnlyList<string> Steps, IReadOnlyList<string> Kinds, string? RepassesIn = null)
 {
     /// <summary>Whether this phase puts questions to a model at all. A phase that does not (reading a file, finding links) is said so where it is shown, and asks nothing of Smart defaults.</summary>
     public bool AsksAModel => Kinds.Count > 0;
@@ -99,7 +101,7 @@ public static class PassPhases
         new PassPhase("translation", "Translation", new[] { "translation", "glossary", "wrap" }, new[] { "translation", "glossary", "shaping" }),
         // 🔴 what checks the texts once translated (capitals, the words of the game, names, final marks…), a step of its own (user, 2026-11-22: the translation went on long after its 100 %).
         // Its questions of a text asked again are kept in the translation's register (`LineQuestion.RepassKey`); the lexicon and the glued names in their own
-        new PassPhase("check", "Translation check", new[] { "lexicon", "wholes" }, new[] { "translation", "glossary" }),
+        new PassPhase("check", "Translation check", new[] { "lexicon", "wholes" }, new[] { "translation", "glossary" }, RepassesIn: "translation"),
     };
 
     /// <summary>The short sentence an interface shows for what a step does: what it finds, not the name of the kind of action.</summary>

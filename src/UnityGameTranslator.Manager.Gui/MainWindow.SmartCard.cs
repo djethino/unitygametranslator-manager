@@ -21,18 +21,33 @@ namespace UnityGameTranslator.Manager.Gui;
 /// </summary>
 public partial class MainWindow
 {
-    private Control PassCard(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, SmartRun? run, string folder)
+    /// <summary>What a pass of an operation is asked to do, as the card reads it: the two languages and the model of each kind; and, for the extraction, what it asks of the machine.</summary>
+    private sealed record PassNeeds(string? From, string? Into, Func<string, SmartChoice> ChoiceOf, SmartPassInputs? Extraction);
+
+    private Control PassCard(GameReport report, GamePreference decided, SmartHeld held, SmartGameState state, SmartRun? run, string folder, SmartOperation operation)
     {
         string path = report.Game.Path;
-        var operation = SmartOperations.Extraction;
-        var inputs = SmartInputs(report, decided, held);
-        var refusals = SmartPassPlan.Refusals(inputs);
+        PassNeeds needs;
+        IReadOnlyList<SmartRefusal> refusals;
+        if (operation == SmartOperations.Optimization)
+        {
+            var wanted = OptimizationInputs(report, decided);
+            needs = new PassNeeds(wanted.From, wanted.Into, wanted.ChoiceOf, null);
+            refusals = OptimizationPlan.Refusals(wanted);
+        }
+        else
+        {
+            var inputs = SmartInputs(report, decided, held);
+            needs = new PassNeeds(inputs.From, inputs.Into, inputs.ChoiceOf, inputs);
+            refusals = SmartPassPlan.Refusals(inputs);
+        }
+
         string? refusal = refusals.Count > 0 ? refusals[0].Text : null;
-        var phases = PhaseStates.Of(operation, folder, HeldTranslation(report) is null ? null : SmartStartOf(path));
-        bool known = !Spaces.IsBlank(inputs.From) && !Spaces.IsBlank(inputs.Into);
-        var context = known ? new PassContext(report.Game.Name, inputs.From!, inputs.Into!) : null;
+        var phases = PhaseStates.Of(operation, folder, operation == SmartOperations.Extraction && HeldTranslation(report) is not null ? SmartStartOf(path) : null);
+        bool known = !Spaces.IsBlank(needs.From) && !Spaces.IsBlank(needs.Into);
+        var context = known ? new PassContext(report.Game.Name, needs.From!, needs.Into!) : null;
         var kept = new Dictionary<string, SmartReuse?>();
-        foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, operation, context, inputs.ChoiceOf, status.Phase.Steps);
+        foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, operation, context, needs.ChoiceOf, status.Phase.Steps);
         var withAnswers = phases.Where(p => kept[p.Phase.Id] is { Usable: > 0 }).ToDictionary(p => p.Phase.Id, p => kept[p.Phase.Id]!.Usable, StringComparer.Ordinal);
 
         bool running = run is { Running: true };
@@ -45,7 +60,7 @@ public partial class MainWindow
         var steps = SmartCard.Steps(operation, phases, withAnswers, scope, hereNow, refusal, gameNow);
 
         var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(HeadBlock(report, state, folder, run, head, inputs));
+        panel.Children.Add(HeadBlock(report, state, folder, run, head, needs, operation));
         if (running && run!.ResumedNote is { } resumed) panel.Children.Add(Note(resumed));
 
         // each reason a run cannot start, with the way out: a control that cannot act says why, and where to go
@@ -69,7 +84,7 @@ public partial class MainWindow
 
         // what the last pass said, once it is over: paused, a gap, a failure, or done
         // 🔴 a pass that ended well is announced done only for the start it was made for: once another start is ticked, the line below says what is to be redone, and a green « Done » would say the opposite
-        bool forThisStart = HeldTranslation(report) is null || SmartStarts.Recorded(folder) == SmartStartOf(path);
+        bool forThisStart = operation == SmartOperations.Optimization || HeldTranslation(report) is null || SmartStarts.Recorded(folder) == SmartStartOf(path);
         if (!running && run?.Outcome is { } outcome)
         {
             if (outcome.Said is { } said) panel.Children.Add(Callout(said, outcome.Stopped ? Tone.Warning : Tone.Error));
@@ -77,15 +92,16 @@ public partial class MainWindow
             else if (outcome.PhaseDone is { } doneId && PhaseStore.Read(folder).TryGetValue(doneId, out var doneRecord))
                 panel.Children.Add(Callout($"{operation.TitleOf(doneId)}: finished. {operation.CountWords(doneId, doneRecord.Count)}.", Tone.Success));
             else if (outcome.Result is { } result) panel.Children.Add(Callout($"Done: {result.File.Lines.Count} lines, {result.File.Skipped.Count} left out.", Tone.Success));
+            else if (outcome.Done is { } finished) panel.Children.Add(Callout(finished, Tone.Success));
         }
 
-        foreach (var step in steps) panel.Children.Add(StepBlock(report, held, folder, run, step, phases[step.Number - 1], kept[step.Phase.Id], inputs, context, phases));
+        foreach (var step in steps) panel.Children.Add(StepBlock(report, held, folder, run, step, phases[step.Number - 1], kept[step.Phase.Id], needs, context, phases, operation));
         return panel;
     }
 
     // ── The head: the chain ──────────────────────────────────────────────────────────────────
 
-    private Control HeadBlock(GameReport report, SmartGameState state, string folder, SmartRun? run, CardHead head, SmartPassInputs inputs)
+    private Control HeadBlock(GameReport report, SmartGameState state, string folder, SmartRun? run, CardHead head, PassNeeds needs, SmartOperation operation)
     {
         var block = new StackPanel { Spacing = 6 };
         var row = new DockPanel();
@@ -100,8 +116,8 @@ public partial class MainWindow
                 switch (gesture.Verb)
                 {
                     case "Pause": button.IsEnabled = false; button.Content = "Pausing…"; run?.Stop.Cancel(); break;
-                    case "Reset": await ResetAllAsync(report, state, folder); break;
-                    default: await StartSmartAsync(report); break;
+                    case "Reset": await ResetAllAsync(report, state, folder, operation); break;
+                    default: await StartPassAsync(report, operation); break;
                 }
             };
             buttons.Children.Add(button);
@@ -155,34 +171,35 @@ public partial class MainWindow
 
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
         var facts = new List<string> { state.Answers == 0 ? "No answer is kept for this game." : $"{Composition.Amount(state.Answers, "answer", "answers")} kept ({size}), on this computer, never sent." };
-        facts.Add(SmartPassPlan.MemoryLine(inputs.Estimate, inputs.FreeMemory));
+        if (needs.Extraction is { } machine) facts.Add(SmartPassPlan.MemoryLine(machine.Estimate, machine.FreeMemory));
         block.Children.Add(Note(string.Join(" · ", facts)));
 
-        // the reading of the game's files comes before every step: said here, with what it could not read
-        if (PhaseStore.ReadFacts(folder) is { } reading)
+        // the reading of the game's files comes before every step of the extraction: said here, with what it could not read (the optimization reads one file, which is its first step)
+        if (operation != SmartOperations.Extraction) { }
+        else if (PhaseStore.ReadFacts(folder) is { } reading)
         {
             string unread = reading.NotRead.Count == 0 ? "" : $" · {Composition.Amount(reading.NotRead.Count, "thing", "things")} not read: {string.Join("; ", reading.NotReadReasons)}";
             block.Children.Add(Note($"Read the game's files: {Composition.Amount(reading.Sources, "source", "sources")}, {PassProgress.Duration(TimeSpan.FromSeconds(reading.Seconds))} last time{unread}. Every Start reads them again."));
         }
-        else block.Children.Add(Note("The game's files are read at the start of every run."));
+        else if (operation == SmartOperations.Extraction) block.Children.Add(Note("The game's files are read at the start of every run."));
 
         return block;
     }
 
     /// <summary>The act that deletes every answer kept for a game, with its confirmation: the one place that does it.</summary>
-    private async Task ResetAllAsync(GameReport report, SmartGameState state, string folder)
+    private async Task ResetAllAsync(GameReport report, SmartGameState state, string folder, SmartOperation operation)
     {
         string size = state.Bytes < 1024 * 1024 ? $"{Math.Max(1, state.Bytes / 1024):N0} KB" : $"{state.Bytes / 1048576.0:N1} MB";
         var body = $"{Composition.Amount(state.Answers, "answer", "answers")} ({size}) will be deleted, whichever model gave them. The game and its translation are not touched. The next run asks every question again.";
         if (!await ConfirmAsync("Reset every step?", body, "Reset")) return;
-        SmartGameState.DeleteAnswers(folder, SmartOperations.Extraction);
-        _smartRuns.Remove(report.Game.Path);
+        SmartGameState.DeleteAnswers(folder, operation);
+        _smartRuns.Remove(RunKey(report.Game.Path, operation));
         RedrawSmart(report);
     }
 
     // ── A step ───────────────────────────────────────────────────────────────────────────────
 
-    private Control StepBlock(GameReport report, SmartHeld held, string folder, SmartRun? run, CardStep step, PhaseStatus status, SmartReuse? kept, SmartPassInputs inputs, PassContext? context, IReadOnlyList<PhaseStatus> phases)
+    private Control StepBlock(GameReport report, SmartHeld held, string folder, SmartRun? run, CardStep step, PhaseStatus status, SmartReuse? kept, PassNeeds needs, PassContext? context, IReadOnlyList<PhaseStatus> phases, SmartOperation operation)
     {
         var phase = step.Phase;
         var record = status.Record;
@@ -203,17 +220,17 @@ public partial class MainWindow
                 else
                 {
                     // « Ask again (N) »: the questions the model could not answer are forgotten for this step, so its run asks them, and nothing else (every answer is kept)
-                    if (gesture.Verb.StartsWith("Ask again", StringComparison.Ordinal)) SmartGameState.ForgetLeft(folder, phase);
-                    await StartSmartAsync(report, phase.Id);
+                    if (gesture.Verb.StartsWith("Ask again", StringComparison.Ordinal)) SmartGameState.ForgetLeft(folder, phase, operation.Phases);
+                    await StartPassAsync(report, operation, phase.Id);
                 }
             };
             gestures.Children.Add(button);
         }
 
         // View shows a RESULT: one the step's own record gave, with something in it (a file with no line is not a result), never one a file left from a pass that did not record its steps
-        PhaseResult? result = record is { Given.Length: > 0 } ? phase.Id == SmartOperations.Extraction.Last.Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
+        PhaseResult? result = record is { Given.Length: > 0 } ? operation == SmartOperations.Extraction && phase.Id == operation.Last.Id ? SmartGameState.TranslationRows(folder) : PhaseStore.ReadResult(folder, phase.Id) : null;
         if (result is { Rows.Count: 0 }) result = null;
-        if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result));
+        if (result is not null && !hereNow) gestures.Children.Add(ViewButton(phase, status, phases, record, result, operation));
         head.Children.Add(gestures);
 
         var title = new TextBlock { Text = $"{step.Number}  {step.Title}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush(step.Tone == CardTone.Muted ? "TextMuted" : "TextPrimary") };
@@ -222,7 +239,7 @@ public partial class MainWindow
         header.Children.Add(head);
 
         string tone = step.Tone switch { CardTone.Good => "TextPrimary", CardTone.Warning => "StatusWarning", CardTone.Muted => "TextMuted", _ => "TextSecondary" };
-        string said = step.State + (status.State == PhaseState.Done && record is not null ? $" · {SmartOperations.Extraction.CountWords(phase.Id, record.Count)}" : "");
+        string said = step.State + (status.State == PhaseState.Done && record is not null ? $" · {operation.CountWords(phase.Id, record.Count)}" : "");
         header.Children.Add(new TextBlock { Text = said, FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush(tone) });
         if (step.Why is { } why) header.Children.Add(Note(why, Tone.Warning));
 
@@ -243,20 +260,28 @@ public partial class MainWindow
             block.Children.Add(leftBox);
         }
 
+        // 🔴 WHAT the step would have changed in a line a person stands behind: listed, with the line, and never written (user, 2026-11-24)
+        if (!hereNow && operation == SmartOperations.Optimization && status.State == PhaseState.Done && ReviewBox(folder, phase.Id) is { } review) block.Children.Add(review);
+
         // what is shown only when the step is open: the model (and where to change it), what it needs of a model, what is kept, Reset
         var details = new StackPanel { Spacing = 4 };
-        var models = string.Join(", ", phase.Kinds.Select(k => inputs.ChoiceOf(k).Choice?.Model).Where(m => m is not null).Distinct());
-        var modelLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        modelLine.Children.Add(new TextBlock { Text = "Model: " + (models.Length > 0 ? models : "none chosen"), FontSize = 12, Foreground = Brush("TextSecondary"), VerticalAlignment = VerticalAlignment.Center });
-        var change = new Button { Content = "Change", FontSize = 11 };
-        ToolTip.SetTip(change, "Opens Smart defaults, where the model of each kind of action is chosen.");
-        change.Click += async (_, _) => { await OpenSmartDefaultsAsync(); RedrawSmart(report); };
-        modelLine.Children.Add(change);
-        details.Children.Add(modelLine);
-        var needs = phase.Kinds.SelectMany(k => SmartKinds.Of(k)?.Needs ?? Array.Empty<string>()).Distinct().ToList();
-        if (needs.Count > 0) details.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", needs), FontSize = 11, Foreground = Brush("TextMuted") });
+        var models = string.Join(", ", phase.Kinds.Select(k => needs.ChoiceOf(k).Choice?.Model).Where(m => m is not null).Distinct());
+        if (!phase.AsksAModel)
+            details.Children.Add(new TextBlock { Text = "Asks nothing of the AI.", FontSize = 12, Foreground = Brush("TextSecondary") });
+        else
+        {
+            var modelLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            modelLine.Children.Add(new TextBlock { Text = "Model: " + (models.Length > 0 ? models : "none chosen"), FontSize = 12, Foreground = Brush("TextSecondary"), VerticalAlignment = VerticalAlignment.Center });
+            var change = new Button { Content = "Change", FontSize = 11 };
+            ToolTip.SetTip(change, "Opens Smart defaults, where the model of each kind of action is chosen.");
+            change.Click += async (_, _) => { await OpenSmartDefaultsAsync(); RedrawSmart(report); };
+            modelLine.Children.Add(change);
+            details.Children.Add(modelLine);
+            var asks = phase.Kinds.SelectMany(k => SmartKinds.Of(k)?.Needs ?? Array.Empty<string>()).Distinct().ToList();
+            if (asks.Count > 0) details.Children.Add(new TextBlock { Text = "Needs: " + string.Join(" · ", asks), FontSize = 11, Foreground = Brush("TextMuted") });
+        }
         if (status.State == PhaseState.Done && record is not null) details.Children.Add(Note($"Made by {ModelWords(record)}, {WhenWords(record.At)}."));
-        if (status.State == PhaseState.Failed && record is { Given.Length: > 0 }) details.Children.Add(Note($"Last good result: {ModelWords(record)}, {WhenWords(record.At)}, {SmartOperations.Extraction.CountWords(phase.Id, record.Count)}."));
+        if (status.State == PhaseState.Failed && record is { Given.Length: > 0 }) details.Children.Add(Note($"Last good result: {ModelWords(record)}, {WhenWords(record.At)}, {operation.CountWords(phase.Id, record.Count)}."));
         if (kept is { } reuse && (reuse.Usable > 0 || reuse.Other > 0)) details.Children.Add(Note(reuse.Line));
 
         if (step.CanReset && kept is { Usable: > 0 } erasable && context is not null)
@@ -265,9 +290,9 @@ public partial class MainWindow
             ToolTip.SetTip(reset, "Deletes the answers kept for this step and these models. The steps after it stay, out of date.");
             reset.Click += async (_, _) =>
             {
-                string body = $"{Composition.Amount(erasable.Usable, "answer", "answers")} of step {step.Number} ({step.Title}) for {models} will be deleted. {SmartCard.ResetWarning(SmartOperations.Extraction, phases, phase.Id)} The game and its translation are not touched.";
+                string body = $"{Composition.Amount(erasable.Usable, "answer", "answers")} of step {step.Number} ({step.Title}) for {models} will be deleted. {SmartCard.ResetWarning(operation, phases, phase.Id)} The game and its translation are not touched.";
                 if (!await ConfirmAsync($"Reset step {step.Number}?", body.Replace("  ", " "), "Reset")) return;
-                SmartGameState.DeletePhaseAnswers(folder, phase, context, inputs.ChoiceOf);
+                SmartGameState.DeletePhaseAnswers(folder, phase, context, needs.ChoiceOf);
                 RedrawSmart(report);
             };
             details.Children.Add(reset);
@@ -296,6 +321,31 @@ public partial class MainWindow
         }
 
         return fold;
+    }
+
+    /// <summary>Which step of the optimization a line « to review » belongs to: the one that found it.</summary>
+    private static string ReviewPhaseOf(string kind) => kind switch { "template" => "templates", "link" or "line" => "links", _ => "controls" };
+
+    /// <summary>
+    /// « To review »: what the step would have changed in a line a person stands behind, or in a line of the machine's they linked — the line and what, said, the way a step's questions with no answer are (<see cref="StepBlock"/>).
+    /// A scroll holds a long list; nothing is cut. Null when the step has nothing to say.
+    /// </summary>
+    private Control? ReviewBox(string folder, string phaseId)
+    {
+        var items = OptimizationFiles.ReadToReview(folder).Where(t => ReviewPhaseOf(t.Kind) == phaseId).ToList();
+        if (items.Count == 0) return null;
+        var list = new StackPanel { Spacing = 2 };
+        foreach (var item in items)
+            list.Children.Add(new TextBlock
+            {
+                Text = $"• {(item.Key.Length == 0 ? "(an empty text)" : UnityGameTranslator.Manager.Core.GameFiles.GameUnits.Clip(item.Key.Replace("\r", "").Replace("\n", " ⏎ "), 140))} — {item.Why}",
+                FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted"),
+            });
+        var box = new StackPanel { Spacing = 2 };
+        box.Children.Add(new TextBlock { Text = $"To review: {Composition.Amount(items.Count, "line", "lines")}", FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brush("StatusWarning") });
+        box.Children.Add(new TextBlock { Text = "These lines are not changed.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondary") });
+        box.Children.Add(new ScrollViewer { MaxHeight = 240, Content = list, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        return box;
     }
 
     /// <summary>What a person looks at while a step runs: the task in hand (the state of the model, or the wait for the server with its gesture), how far it is, and what has no answer so far. Updated in place.</summary>
@@ -369,7 +419,7 @@ public partial class MainWindow
         return panel;
     }
 
-    private Button ViewButton(PassPhase phase, PhaseStatus status, IReadOnlyList<PhaseStatus> phases, PhaseRecord? record, PhaseResult result)
+    private Button ViewButton(PassPhase phase, PhaseStatus status, IReadOnlyList<PhaseStatus> phases, PhaseRecord? record, PhaseResult result, SmartOperation operation)
     {
         var view = new Button { Content = "View", FontSize = 12 };
         ToolTip.SetTip(view, "Shows what this step left, beside this window.");
@@ -378,12 +428,12 @@ public partial class MainWindow
             string made = record is null ? "" : $"{ModelWords(record)}, {WhenWords(record.At)}";
             string? said = status.State switch
             {
-                PhaseState.OutOfDate => $"Out of date: {phases[SmartOperations.Extraction.IndexOf(phase.Id) - 1].Phase.Label} was run again after this result was made ({made}).",
+                PhaseState.OutOfDate => $"Out of date: {phases[operation.IndexOf(phase.Id) - 1].Phase.Label} was run again after this result was made ({made}).",
                 PhaseState.Failed => $"The last run failed: {record!.Failure} This is the last good result ({made}).",
                 _ => record is null ? null : $"Made by {made}.",
             };
             var window = new StepResultWindow($"{phase.Label} — result", said, status.State is PhaseState.OutOfDate or PhaseState.Failed ? Tone.Warning : Tone.Neutral, result,
-                phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: phase.Id == SmartOperations.Extraction.Last.Id);
+                phase.Id == "filter" ? PassPhases.LeftOut : null, wrap: operation == SmartOperations.Extraction && phase.Id == operation.Last.Id);
             window.Show(this);
         };
         return view;

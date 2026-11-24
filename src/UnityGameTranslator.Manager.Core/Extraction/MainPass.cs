@@ -54,13 +54,14 @@ public static class MainPass
     /// <param name="askLine">A text and its note to its translation, or null.</param>
     /// <param name="askTerm">A term (between asterisks) and its note to its translation, or null.</param>
     /// <param name="askAgain">A repass: its name and a text to the answer of asking the text once more, or null; no repass is run when this is null.</param>
+    /// <param name="termsKnown">Told the terms the game writes between its own delimiters once each has its word (before any text is asked): where an operation that runs the terms as a step of its own says it ended.</param>
     /// <param name="existing">The translations the texts ALREADY have (a translation file being optimized), by text: such a text is not asked, its line is the answer, and the checks that follow read it like any other. Null: every text is asked (the extraction).</param>
     public static MainPassResult Run(IReadOnlyList<string> keys, string targetLanguage, IReadOnlyList<string> tokens, Func<string, string?> earlier,
                                      Func<string, string?, string?> askLine, Func<string, string?, string?> askTerm, Func<string, string, string?>? askAgain = null, string? sourceLanguage = null,
                                      Func<string, bool?>? oneThing = null, string? gameName = null, TermSyntax? termSyntax = null,
                                      Func<IReadOnlyList<string>, IReadOnlyList<TermEvidenceResult>>? evidenceOf = null, IReadOnlyDictionary<string, string>? entryNotes = null,
                                      Action<string, TimeSpan>? lap = null, Action<string, IReadOnlyDictionary<string, string>>? checking = null,
-                                     IReadOnlyDictionary<string, string>? existing = null)
+                                     IReadOnlyDictionary<string, string>? existing = null, Action<IReadOnlyDictionary<string, string>>? termsKnown = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -82,6 +83,7 @@ public static class MainPass
         var holders = termPass.Holders;
         var terms = termPass.Terms;
         termPass.AskBetweenDelimiters(targetLanguage, earlier, askTerm);
+        termsKnown?.Invoke(terms);
 
         Lap("the terms between delimiters");
         var unanswered = new List<string>();

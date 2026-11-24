@@ -278,6 +278,7 @@ public partial class MainWindow : Window
             // the tool: carried across a click in the list, it would drop somebody into the
             // machinery of a game they have not looked at yet.
             _gameTab = GameTab.Home;
+            _smartPart = SmartPart.Extraction;
             _openBlocks.Clear();
 
             await ShowSelectedAsync();
@@ -5154,60 +5155,61 @@ public partial class MainWindow : Window
     /// </summary>
     private Control TabStrip(GameReport report)
     {
-        // ⚠ Tabs sit side by side, where buttons are spaced apart. The gap is half the argument:
-        // things that touch read as one set of places, things kept apart read as separate acts.
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-
         // The open tab, as drawn: one this game no longer has reads as the first.
         var open = PageFor(_gameTab, report).Tab;
 
-        foreach (var page in TabsOf(report))
+        return TabRail(TabsOf(report).Select(page =>
         {
-            var button = new Button
-            {
-                Content = page.Label,
-
-                // ⚠ **"tab", never "primary".** Wearing the primary class made the open tab
-                // pixel-identical to the one-click a few inches below — one saying "you are here",
-                // the other "this writes into your game". See Button.tab in App.axaml.
-                Classes = { "tab" },
-            };
-
-            button.Classes.Set("selected", page.Tab == open);
-
             var chosen = page.Tab;
-            button.Click += (_, _) =>
+            return (page.Label, page.Tab == open, (Action)(() =>
             {
                 if (_gameTab == chosen) return;
                 _gameTab = chosen;
-
-                // The mark moves on the buttons already on screen, exactly as the filter chips do.
-                // Rebuilding the strip would replace the control under the pointer that just
-                // pressed it, which loses its hover.
-                foreach (var other in strip.Children.OfType<Button>())
-                    other.Classes.Set("selected", ReferenceEquals(other, button));
 
                 // 🔴 **Only the page, and no report is built.** This awaited ShowSelectedAsync,
                 // which asks the site for a fresh report before drawing the whole card again — a
                 // network round trip and a full rebuild to change what sits under the rail. What is
                 // on screen was drawn from a report we still hold.
                 if (_shownReport is { } shown) ShowTabBody(shown);
-            };
+            }));
+        }));
+    }
 
+    /// <summary>
+    /// A rail of tabs: the card's own (<see cref="TabStrip"/>) and the Smart tab's operations use it, so two levels of tabs read as one grammar.
+    ///
+    /// ⚠ Tabs sit side by side, where buttons are spaced apart. The gap is half the argument: things that touch read as one set of places, things kept apart read as separate acts.
+    /// ⚠ **"tab", never "primary".** Wearing the primary class made the open tab pixel-identical to the one-click a few inches below — one saying "you are here", the other "this writes into your game". See Button.tab in App.axaml.
+    /// ⚠ No bottom margin: the page below brings its own top margin, and adding one here would push the rail away from the page it introduces — which is the one thing it must touch.
+    /// </summary>
+    private Control TabRail(IEnumerable<(string Label, bool Selected, Action Click)> tabs, Avalonia.Thickness? margin = null)
+    {
+        var strip = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 2 };
+        foreach (var (label, selected, click) in tabs.ToList())
+        {
+            var button = new Button { Content = label, Classes = { "tab" } };
+            button.Classes.Set("selected", selected);
+            button.Click += (_, _) =>
+            {
+                // The mark moves on the buttons already on screen, exactly as the filter chips do.
+                // Rebuilding the strip would replace the control under the pointer that just
+                // pressed it, which loses its hover.
+                foreach (var other in strip.Children.OfType<Button>())
+                    other.Classes.Set("selected", ReferenceEquals(other, button));
+                click();
+            };
             strip.Children.Add(button);
         }
 
         // The rail the open tab's mark sits on. It is what turns two underlined words into a set of
-        // places: without it the mark reads as decoration on one item rather than as a position
-        // among several.
-        // ⚠ No bottom margin: the page below brings its own top margin, and adding one here would
-        // push the rail away from the page it introduces — which is the one thing it must touch.
+        // places: without it the mark reads as decoration on one item rather than as a position among several.
         return new Border
         {
             BorderBrush = Brush("BorderSubtle"),
             BorderThickness = new Avalonia.Thickness(0, 0, 0, 1),
             Child = strip,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Margin = margin ?? default,
         };
     }
 

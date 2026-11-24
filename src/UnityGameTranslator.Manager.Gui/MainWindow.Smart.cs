@@ -35,11 +35,23 @@ public partial class MainWindow
         public Dictionary<string, SmartKindChoice>? Own;
         public IReadOnlyList<string> Models = Array.Empty<string>();
         public string ModelsSaid = "";
+
+        /// <summary>The option of the optimization (translate the keys captured with no translation) as ticked and not yet made real by a start: held for the session, dropped when it equals what the pass was started with.</summary>
+        public bool? TranslateCaptured;
     }
+
+    /// <summary>Which operation of the Smart tab is shown: where the person is, a place in this card and no choice to validate (it is not kept past the game).</summary>
+    private enum SmartPart { Extraction, Optimization }
+
+    private SmartPart _smartPart = SmartPart.Extraction;
 
     /// <summary>A pass of one game: running, or finished with what it said.</summary>
     private sealed class SmartRun
     {
+        /// <summary>The operation this run belongs to, and the game: a window with an extraction and an optimization to take up again must know which is which.</summary>
+        public SmartOperation Operation = SmartOperations.Extraction;
+        public string GamePath = "";
+
         public CancellationTokenSource Stop = new();
 
         /// <summary>Cancelled the moment a game is seen starting while this pass runs: the question in flight is cut, the model let go (<see cref="SmartPassRequest.GameStop"/>). Another act than the person's Pause: it says which.</summary>
@@ -139,21 +151,60 @@ public partial class MainWindow
 
     // ── The page ─────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The key a run is kept under: the game's path for the extraction (as it always was), the path and the operation for another.</summary>
+    private static string RunKey(string gamePath, SmartOperation operation) => operation == SmartOperations.Extraction ? gamePath : gamePath + "|" + operation.Id;
+
+    private SmartRun? RunOf(string gamePath, SmartOperation operation) => _smartRuns.TryGetValue(RunKey(gamePath, operation), out var run) ? run : null;
+
+    /// <summary>
+    /// The Smart tab: what is set ONCE for a game (its two languages, the AI) and then an operation, chosen on a rail: the extraction (a translation made from the game's files) or the optimization (the one the game already
+    /// has, made better). The top is shared: it is the same AI, the same languages, whichever operation is shown.
+    /// </summary>
     private IEnumerable<Control> GameSmartPage(GameReport report)
     {
         string path = report.Game.Path;
         var held = HeldSmart(path);
         var decided = _preferences.Read(path);
-        string folder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
-        var state = SmartGameState.Read(folder, SmartOperations.Extraction);
-        _smartRuns.TryGetValue(path, out var run);
+
+        // what is set once: both operations read it
+        yield return Card("Languages", null, LanguagesBlock(report));
+        yield return Card("AI", null, SmartAiBlock(report, decided, held));
+        yield return SmartPartRail(report);
+
+        var controls = _smartPart == SmartPart.Optimization ? OptimizationPart(report, decided, held) : ExtractionPart(report, decided, held);
+        foreach (var control in controls) yield return control;
+    }
+
+    /// <summary>The rail of the operations: the same tabs as the card's own, one level down (<see cref="TabRail"/>). A click shows the other operation where the reader is, and nothing is written.</summary>
+    private Control SmartPartRail(GameReport report) =>
+        TabRail(new (string Label, bool Selected, Action Click)[]
+        {
+            ("Extraction", _smartPart == SmartPart.Extraction, () => ShowSmartPart(report, SmartPart.Extraction)),
+            ("Optimization", _smartPart == SmartPart.Optimization, () => ShowSmartPart(report, SmartPart.Optimization)),
+        }, margin: new Avalonia.Thickness(0, 4, 0, 0));
+
+    private void ShowSmartPart(GameReport report, SmartPart part)
+    {
+        if (_smartPart == part) return;
+        _smartPart = part;
+        RedrawSmart(report);
+    }
+
+    /// <summary>The extraction: a translation prepared for a game WITHOUT playing it, from its files.</summary>
+    private IEnumerable<Control> ExtractionPart(GameReport report, GamePreference decided, SmartHeld held)
+    {
+        string path = report.Game.Path;
+        var operation = SmartOperations.Extraction;
+        string folder = SmartGameState.Folder(_platform, path, operation);
+        var state = SmartGameState.Read(folder, operation);
+        var run = RunOf(path, operation);
         bool running = run is { Running: true };
         string? unreadable = SmartPassPlan.WhyUnreadable(report.Game.Runtime, path);
 
         var what = new StackPanel { Spacing = 6 };
         what.Children.Add(Intro("Prepares a translation of this game without playing it. It reads the game's files, asks an AI, and leaves a translation file."));
         what.Children.Add(Note("Nothing is written in the game until you apply the file."));
-        yield return Card("Smart", null, what);
+        yield return Card("Extraction", null, what);
 
         if (unreadable is not null)
         {
@@ -167,17 +218,91 @@ public partial class MainWindow
         foreach (var line in SmartPassPlan.NotDoneYet) notYet.Children.Add(Note(line));
         yield return Card("Not done yet", "A pass today gives a first translation, not a finished one.", notYet);
 
-        // what is set once, then the act, then its result, then the detail: the order it is done in
-        yield return Card("Languages", null, LanguagesBlock(report));
-        yield return Card("AI", null, SmartAiBlock(report, decided, held));
-
         // how the pass starts, said before the act, on a game that already has a translation
         if (StartChoiceBlock(report, running) is { } startChoice) yield return Card("Start", null, startChoice);
 
-        yield return Card("Smart pass", null, PassCard(report, decided, held, state, run, folder));
+        yield return Card("Smart pass", null, PassCard(report, decided, held, state, run, folder, operation));
 
-        if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder));
+        if (SmartGameState.TranslationLines(folder) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder, operation));
     }
+
+    /// <summary>The optimization: the translation the game already has, made better — its terms, its checks, the sentences that repeat, its links. Nothing is asked of a model for a line that is translated.</summary>
+    private IEnumerable<Control> OptimizationPart(GameReport report, GamePreference decided, SmartHeld held)
+    {
+        string path = report.Game.Path;
+        var operation = SmartOperations.Optimization;
+        string folder = SmartGameState.Folder(_platform, path, operation);
+        var state = SmartGameState.Read(folder, operation);
+        var run = RunOf(path, operation);
+        bool running = run is { Running: true };
+
+        var what = new StackPanel { Spacing = 6 };
+        what.Children.Add(Intro("Makes this game's translation better. It finds the terms and the sentences that repeat, checks the lines and links them to the terms."));
+        what.Children.Add(Note("A line a person wrote or validated is never changed: what a check would change in it is listed under To review. Nothing is written in the game until you apply the file."));
+        yield return Card("Optimization", null, what);
+
+        if (CapturedKeysBlock(report, folder, running) is { } captured) yield return Card("Captured keys", null, captured);
+
+        yield return Card("Optimization pass", null, PassCard(report, decided, held, state, run, folder, operation));
+
+        if (SmartGameState.TranslationLines(folder, OptimizationFiles.PassFile) > 0 && !running) yield return Card("Translation", null, ResultBlock(report, state, folder, operation));
+    }
+
+    // ── The optimization's one option ────────────────────────────────────────────────────────
+
+    private OptimizationRead? _optimizationRead;
+    private string? _optimizationReadOf;
+    private long _optimizationStamp;
+
+    /// <summary>
+    /// The game's translation file, read as the optimization's entry. Remembered against the file's stamp: the card is redrawn at every gesture, and a file of a big game is not read for each. Null when the game has none.
+    /// </summary>
+    private OptimizationRead? OptimizationReadOf(GameReport report)
+    {
+        string? file = report.LocalTranslation?.Path;
+        if (file is null || !File.Exists(file)) return null;
+        long stamp = File.GetLastWriteTimeUtc(file).Ticks ^ new FileInfo(file).Length;
+        if (_optimizationRead is not null && string.Equals(_optimizationReadOf, file, StringComparison.OrdinalIgnoreCase) && _optimizationStamp == stamp) return _optimizationRead;
+        _optimizationRead = OptimizationFile.ReadPath(file);
+        _optimizationReadOf = file;
+        _optimizationStamp = stamp;
+        return _optimizationRead;
+    }
+
+    /// <summary>Whether the keys captured with no translation are translated: what is ticked now (held for the session), else what the pass was started with.</summary>
+    private bool TranslateCapturedNow(string path, string folder) => HeldSmart(path).TranslateCaptured ?? OptimizationFiles.RecordedOptions(folder).TranslateCaptured;
+
+    /// <summary>
+    /// The one option of the optimization, shown ONLY when the file has keys captured with no translation. 🔴 Not written until the pass starts (manager-ui.md §1): it is held for the session, dropped when it equals what the pass was
+    /// started with, and the start records it beside the pass (<see cref="OptimizationFiles.Begin"/>).
+    /// </summary>
+    private Control? CapturedKeysBlock(GameReport report, string folder, bool running)
+    {
+        if (OptimizationReadOf(report)?.Input is not { WithoutValue.Count: > 0 } input) return null;
+        string path = report.Game.Path;
+        var recorded = OptimizationFiles.RecordedOptions(folder);
+        var panel = new StackPanel { Spacing = 6 };
+        var tick = new CheckBox
+        {
+            Content = $"Translate the {Composition.Amount(input.WithoutValue.Count, "text", "texts")} with no translation", FontSize = 12, IsChecked = TranslateCapturedNow(path, folder), IsEnabled = !running,
+        };
+        if (running) ToolTip.SetTip(tick, "A pass is running. Pause it first.");
+        tick.IsCheckedChanged += (_, _) =>
+        {
+            bool now = tick.IsChecked == true;
+            // held only while it differs from what the pass was started with: going back to it is no change
+            HeldSmart(path).TranslateCaptured = now == recorded.TranslateCaptured ? null : now;
+            RedrawSmart(report);
+        };
+        panel.Children.Add(tick);
+        panel.Children.Add(Note("These are texts the game showed that were never translated. Off, they are left as they are."));
+        if (CapturedReached(folder) && TranslateCapturedNow(path, folder) != recorded.TranslateCaptured)
+            panel.Children.Add(Note("This pass was started the other way. Changing it runs Captured keys again. The answers kept stay.", Tone.Warning));
+        return panel;
+    }
+
+    /// <summary>Whether the optimization of this folder has gone as far as the captured keys: another choice of the option then asks for that step again.</summary>
+    private static bool CapturedReached(string folder) => PhaseStore.Read(folder).ContainsKey(OptimizationPhases.Captured);
 
     // ── Languages ────────────────────────────────────────────────────────────────────────────
 
@@ -403,48 +528,46 @@ public partial class MainWindow
     private string? RunningGameNameNow() => _games.FirstOrDefault(g => _running.IsRunning(g)) is { } running ? ShownName(running) : null;
 
     /// <summary>
-    /// THE EVENT « a game was closed », seen by the window's own sweep (nothing waits on a clock): a pass that was paused FOR a game goes on by itself, when no game runs any more
+    /// The EVENT « a game was closed », seen by the window's own sweep (nothing waits on a clock): a pass that was paused FOR a game goes on by itself, when no game runs any more
     /// (<see cref="SmartCard.ResumesAfterGame"/>). Never one the person paused (no game is on its outcome), never while another game still runs. The page says it (« Resumed: … ») and the journal too.
     /// </summary>
     private async Task ResumePassesPausedByGameAsync()
     {
-        foreach (var (path, run) in _smartRuns.ToList())
+        foreach (var run in _smartRuns.Values.ToList())
         {
             if (run.Resuming || !SmartCard.ResumesAfterGame(run.Running, run.Outcome?.PausedForGame, RunningGameNameNow())) continue;
-            if (_games.FirstOrDefault(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase)) is not { } game) continue;
+            if (_games.FirstOrDefault(g => string.Equals(g.Path, run.GamePath, StringComparison.OrdinalIgnoreCase)) is not { } game) continue;
             run.Resuming = true;
             string closed = run.Outcome!.PausedForGame!;
             // the game's row as the disk says it now: the session that has just ended may have written its translation, and the pass takes that file as its start
             var report = await Task.Run(() => _inventory.BuildReport(game));
             PassJournal.Resumed(game.Name, closed);
-            _ = StartSmartAsync(report, run.Through, $"Resumed: {closed} was closed.");
+            _ = StartPassAsync(report, run.Operation, run.Through, $"Resumed: {closed} was closed.");
         }
     }
 
-    private async Task StartSmartAsync(GameReport report, string? through = null, string? resumedNote = null)
+    /// <summary>The extraction's gestures: the same act as ever, for the operation that reads the game's files.</summary>
+    private Task StartSmartAsync(GameReport report, string? through = null, string? resumedNote = null) => StartPassAsync(report, SmartOperations.Extraction, through, resumedNote);
+
+    /// <summary>
+    /// Starts a pass of an operation, or goes on with it: the ONE act both the head's and a step's gestures go through, whichever operation. What is shared — the run, its progress, its wait for a server, its end — is here;
+    /// what is the operation's own (what it needs before it starts, the request it runs) is <see cref="ExtractionPass"/> and <see cref="OptimizationPass"/>.
+    /// </summary>
+    private async Task StartPassAsync(GameReport report, SmartOperation operation, string? through = null, string? resumedNote = null)
     {
         string path = report.Game.Path;
         // a pass would pause at its first question and give the server back: the gestures are grey while a game runs, and this is the same answer where the act is made
         if (RunningGameNameNow() is not null) return;
         var decided = _preferences.Read(path);
         var held = HeldSmart(path);
-        var inputs = SmartInputs(report, decided, held);
-        if (SmartPassPlan.Refusals(inputs, through is null ? null : SmartOperations.Extraction.Of(through)!.Kinds.ToList()).Count > 0) return;
+        var kinds = through is null ? null : operation.Of(through)!.Kinds.ToList();
+        if (RefusalsOf(report, decided, held, operation, kinds).Count > 0) return;
 
-        var run = new SmartRun { Running = true, Through = through, ResumedNote = resumedNote };
-        _smartRuns[path] = run;
+        var run = new SmartRun { Running = true, Through = through, ResumedNote = resumedNote, Operation = operation, GamePath = path };
+        _smartRuns[RunKey(path, operation)] = run;
         RedrawSmart(report);
 
-        // 🔴 How this pass starts is decided here, once, and kept beside it: starting from the game's translation GIVES the pass the lines a person stands behind (it never asks them again);
-        // starting from zero gives it nothing. A game with no translation has no choice and is given nothing.
-        var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
-        var mineLines = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Lines(File.ReadAllText(mineFile)) : null;
-        string smartFolder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
-        SmartStarts.Begin(smartFolder, start);
-
-        var request = new SmartPassRequest(path, SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
-            inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token);
+        var work = operation == SmartOperations.Optimization ? OptimizationPass(report, decided, held, run, through) : ExtractionPass(report, decided, held, run, through);
         run.Wait.Changed = attention =>
         {
             run.Attention = attention;
@@ -468,12 +591,12 @@ public partial class MainWindow
         SmartPassOutcome outcome;
         try
         {
-            outcome = await Task.Run(() => SmartPassRunner.Run(request, null, run.Stop.Token));
+            outcome = await Task.Run(work);
         }
         catch (Exception ex)
         {
             // the boundary of a pass run off this thread: whatever broke is said to the person and kept in the journal; what was answered stays
-            Faults.Say("MainWindow.StartSmartAsync", ex, report.Game.Name);
+            Faults.Say("MainWindow.StartPassAsync", ex, report.Game.Name);
             outcome = new SmartPassOutcome(null, "The pass failed: " + ex.Message + " " + Journal.DetailsIn, false, Array.Empty<(string, int, int, int)>(), null);
         }
         finally
@@ -488,6 +611,53 @@ public partial class MainWindow
         RedrawSmart(report);
     }
 
+    /// <summary>What an operation needs before it starts, said in sentences: the extraction's (<see cref="SmartPassPlan"/>) or the optimization's (<see cref="OptimizationPlan"/>).</summary>
+    private IReadOnlyList<SmartRefusal> RefusalsOf(GameReport report, GamePreference decided, SmartHeld held, SmartOperation operation, IReadOnlyCollection<string>? kinds = null) =>
+        operation == SmartOperations.Optimization
+            ? OptimizationPlan.Refusals(OptimizationInputs(report, decided), kinds)
+            : SmartPassPlan.Refusals(SmartInputs(report, decided, held), kinds);
+
+    private OptimizationPassInputs OptimizationInputs(GameReport report, GamePreference decided)
+    {
+        string path = report.Game.Path;
+        var languages = SmartLanguagesOf(report);
+        return new OptimizationPassInputs(OptimizationReadOf(report), Languages.NameOf(languages.From), Languages.NameOf(languages.Into),
+            SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind), report.ModReadsFormat, SmartCannotApply(report));
+    }
+
+    /// <summary>The extraction's pass, as a function to run off this thread: how it starts is decided here, once, and kept beside it.</summary>
+    private Func<SmartPassOutcome> ExtractionPass(GameReport report, GamePreference decided, SmartHeld held, SmartRun run, string? through)
+    {
+        string path = report.Game.Path;
+        var inputs = SmartInputs(report, decided, held);
+        // 🔴 How this pass starts is decided here, once, and kept beside it: starting from the game's translation GIVES the pass the lines a person stands behind (it never asks them again);
+        // starting from zero gives it nothing. A game with no translation has no choice and is given nothing.
+        var start = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(path);
+        var mineLines = start == SmartStart.FromTranslation && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Lines(File.ReadAllText(mineFile)) : null;
+        string smartFolder = SmartGameState.Folder(_platform, path, SmartOperations.Extraction);
+        SmartStarts.Begin(smartFolder, start);
+
+        var request = new SmartPassRequest(path, SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
+            inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token);
+        return () => SmartPassRunner.Run(request, null, run.Stop.Token);
+    }
+
+    /// <summary>The optimization's pass, as a function to run off this thread. Its option is read here, where it is held, and recorded by the runner at the start.</summary>
+    private Func<SmartPassOutcome> OptimizationPass(GameReport report, GamePreference decided, SmartHeld held, SmartRun run, string? through)
+    {
+        string path = report.Game.Path;
+        string folder = SmartGameState.Folder(_platform, path, SmartOperations.Optimization);
+        var languages = SmartLanguagesOf(report);
+        var request = new OptimizationRequest(SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, Languages.NameOf(languages.From)!, Languages.NameOf(languages.Into)!, folder, report.LocalTranslation!.Path!,
+            TranslateCapturedNow(path, folder), _smartProbe, SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind), Through: through, Progress: run.Pass,
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), GameRunning: RunningGameName, GameStop: run.GameStop.Token);
+        // what was ticked is the pass's now: recorded with it HERE, where it is held (the runner records it again, the same), so what is held is no longer a difference
+        OptimizationFiles.Begin(folder, new OptimizationFiles.Options(TranslateCapturedNow(path, folder)));
+        held.TranslateCaptured = null;
+        return () => OptimizationRunner.Run(request, null, run.Stop.Token);
+    }
+
     /// <summary>The page again where the person is, when it is the one on screen: an act on the card replaces it in place.</summary>
     private void RedrawSmart(GameReport report)
     {
@@ -496,16 +666,18 @@ public partial class MainWindow
 
     // ── The file a pass leaves, and the only act that puts it in the game ────────────────────
 
-    private Control ResultBlock(GameReport report, SmartGameState state, string folder)
+    private Control ResultBlock(GameReport report, SmartGameState state, string folder, SmartOperation operation)
     {
+        bool optimization = operation == SmartOperations.Optimization;
         string file = Path.Combine(folder, "translation.json");
         var panel = new StackPanel { Spacing = 10 };
         string? fileLine = state.LastReading?.Lines.FirstOrDefault(l => l.StartsWith("file:", StringComparison.Ordinal));
         panel.Children.Add(Note(fileLine is null ? "A translation file is ready." : "A translation file is ready (" + fileLine.Substring("file: ".Length) + ")."));
         // what Apply will do, by the way this pass was started: said before the click — unless the start chosen now is another one: then this file is not what Apply will pose, and the note below says so
-        var startedAs = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStarts.Recorded(folder);
-        bool sameStart = HeldTranslation(report) is null || SmartStartOf(report.Game.Path) == startedAs;
-        if (sameStart) panel.Children.Add(Note(SmartStarts.WhatApplyDoes(startedAs, HeldTranslation(report) is not null)));
+        var startedAs = optimization || HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStarts.Recorded(folder);
+        bool sameStart = optimization || HeldTranslation(report) is null || SmartStartOf(report.Game.Path) == startedAs;
+        if (optimization) panel.Children.Add(Note(OptimizationApplyWords(folder)));
+        else if (sameStart) panel.Children.Add(Note(SmartStarts.WhatApplyDoes(startedAs, HeldTranslation(report) is not null)));
 
         var descriptor = InstalledDescriptor(report);
         var standing = ServerIdentity.For(_settings.Current, report.SiteAccount, BuildInfo.ApiBaseUrl);
@@ -513,11 +685,12 @@ public partial class MainWindow
         // 🔴 a file of a format the installed mod does not read is not offered (FormatGuard, the same guard as every door that lays a file in a game): the reason is written, and Export stays
         string? tooNew = File.Exists(file) ? FormatGuard.Refusal(report.ModReadsFormat, File.ReadAllText(file)) : null;
         // 🔴 a file is applied the way its pass was started: another choice asks for another pass, said, never a quiet difference
-        var recorded = SmartStarts.Recorded(folder);
-        var chosenStart = HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(report.Game.Path);
+        // (the optimization has no start to choose: it always completes the translation the game has)
+        var recorded = optimization ? SmartStart.FromTranslation : SmartStarts.Recorded(folder);
+        var chosenStart = optimization || HeldTranslation(report) is null ? SmartStart.FromTranslation : SmartStartOf(report.Game.Path);
         string? otherStart = recorded == chosenStart ? null : $"This file was made for \"{SmartStarts.Label(recorded)}\". \"{SmartStarts.Label(chosenStart)}\" needs the translation step again.";
         // 🔴 nothing waits when the game's file already holds this pass: Apply is grey, has no number, and the fact is said (a second click would only write the same lines again)
-        bool waits = SmartApplyWaits(report, file, recorded);
+        bool waits = SmartApplyWaits(report, file, recorded, operation);
         bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null && waits;
 
         var apply = ScopeMark.Marked(EditSide.Local, waits ? "Apply (1)" : "Apply", ready);
@@ -525,7 +698,7 @@ public partial class MainWindow
         ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
             : running ? GameWrites.RunningRefusal
             : tooNew ?? otherStart ?? standing.Reason ?? (waits ? "Puts this translation in this game. What is there now is backed up first." : "This game's translation already holds this pass."));
-        apply.Click += async (_, _) => await ApplySmartFileAsync(report, file);
+        apply.Click += async (_, _) => await ApplySmartFileAsync(report, file, operation);
         panel.Children.Add(apply);
         // 🔴 a grey Apply says WHY under it, not only in its tip (user, 2026-11-22: « je ne peux pas apply » with nothing said — a disabled button shows no tip on every system)
         if (report.InstalledPluginVersion is null) panel.Children.Add(Note("Install UGT Mod in this game first.", Tone.Warning));
@@ -552,31 +725,43 @@ public partial class MainWindow
         return panel;
     }
 
+    /// <summary>What Apply does with an optimization, said before the click: from the pass's own list of lines it takes out.</summary>
+    private static string OptimizationApplyWords(string folder)
+    {
+        int taken = OptimizationFiles.ReadRetired(folder).Count;
+        return "Apply completes this game's translation with it. Its validated lines are not changed." + (taken > 0 ? $" {Composition.Amount(taken, "line", "lines")} a template now reproduces are taken out." : "");
+    }
+
     private readonly Dictionary<string, (long Mine, long Pass, SmartStart Start, bool Waits)> _applyWaits = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether applying this pass the way it was started would change the game's file. Remembered against the two files' stamps: the card is redrawn at every gesture, and a file of a big game is not read for each.</summary>
-    private bool SmartApplyWaits(GameReport report, string passFile, SmartStart start)
+    private bool SmartApplyWaits(GameReport report, string passFile, SmartStart start, SmartOperation operation)
     {
+        string key = RunKey(report.Game.Path, operation);
+        var retire = operation == SmartOperations.Optimization ? OptimizationFiles.ReadRetired(Path.GetDirectoryName(passFile)!) : null;
         string? mineFile = report.LocalTranslation?.Path;
         bool hasMine = mineFile is not null && File.Exists(mineFile);
         long Stamp(string f) => File.GetLastWriteTimeUtc(f).Ticks ^ new FileInfo(f).Length;
         if (!hasMine) return true;
         long mine = Stamp(mineFile!), pass = Stamp(passFile);
-        if (_applyWaits.TryGetValue(report.Game.Path, out var known) && known.Mine == mine && known.Pass == pass && known.Start == start) return known.Waits;
-        bool waits = SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start);
-        _applyWaits[report.Game.Path] = (mine, pass, start, waits);
+        if (_applyWaits.TryGetValue(key, out var known) && known.Mine == mine && known.Pass == pass && known.Start == start) return known.Waits;
+        bool waits = SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start, retire);
+        _applyWaits[key] = (mine, pass, start, waits);
         return waits;
     }
 
-    private async Task ApplySmartFileAsync(GameReport report, string file)
+    private async Task ApplySmartFileAsync(GameReport report, string file, SmartOperation operation)
     {
+        bool optimization = operation == SmartOperations.Optimization;
         var descriptor = InstalledDescriptor(report);
         if (descriptor is null) return;
 
         string json = await File.ReadAllTextAsync(file);
         string folder = Path.GetDirectoryName(file)!;
         // 🔴 One door, three ways in, the way the pass was STARTED (SmartStarts.Recorded): a pass started with a person's lines given is applied by completing their file, never by replacing it
-        var start = report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Recorded(folder) : SmartStart.FromTranslation;
+        var start = !optimization && report.LocalTranslation is { Path: { } mineFile } && File.Exists(mineFile) ? SmartStarts.Recorded(folder) : SmartStart.FromTranslation;
+        // 🔴 the lines the optimization takes out are the ones its pass says, and the completion checks each against the game's file as it is NOW
+        var retire = optimization ? OptimizationFiles.ReadRetired(folder) : null;
         string? mine = report.LocalTranslation is { Path: { } mineAt } && File.Exists(mineAt) ? await File.ReadAllTextAsync(mineAt) : null;
         var held = mine is null ? null : TranslationHeld.Of(mine);
         bool hasLines = held is { GameLines: > 0 };
@@ -585,7 +770,7 @@ public partial class MainWindow
         var body = new StackPanel { Spacing = 6 };
         if (hasLines && start != SmartStart.ZeroEverything)
         {
-            completed = SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly);
+            completed = SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire);
             if (completed.Json is null)
             {
                 await MessageAsync("Translation", "Nothing was changed. " + completed.Failure);
@@ -610,7 +795,7 @@ public partial class MainWindow
             body.Children.Add(new TextBlock { Text = $"{Composition.Amount(atStake, "line", "lines")} of this game's translation were never published.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning") });
 
         // where their own lines disagree about a term: said, never rewritten to agree (a validated line is not touched; the word the pass wrote is a line nobody validated yet)
-        var disagreements = (SmartGameState.Read(folder, SmartOperations.Extraction).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
+        var disagreements = (SmartGameState.Read(folder, operation).LastReading?.Lines ?? Array.Empty<string>()).Where(l => l.StartsWith("term-contradiction: ", StringComparison.Ordinal)).Select(l => l.Substring("term-contradiction: ".Length)).ToList();
         if (hasLines && start == SmartStart.FromTranslation && disagreements.Count > 0)
         {
             body.Children.Add(new TextBlock { Text = "The validated lines of this translation write these terms in more than one way. They are kept as they are.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
@@ -624,8 +809,8 @@ public partial class MainWindow
         if (!string.IsNullOrWhiteSpace(configured) && SmartLanguagesOf(report).Into is { } into && !string.Equals(Languages.CodeOf(configured), into, StringComparison.OrdinalIgnoreCase))
             body.Children.Add(new TextBlock { Text = $"This game is set to {configured}, and this translation is in {Languages.NameOf(into)}. Change the game's language in Set up.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("StatusWarning"), FontSize = 12 });
 
-        string verb = !hasLines ? "Apply" : start == SmartStart.FromTranslation ? "Complete" : "Replace";
-        string title = !hasLines ? $"Put this translation in {report.Game.Name}?" : start == SmartStart.FromTranslation ? $"Complete the translation in {report.Game.Name}?" : $"Replace the translation in {report.Game.Name}?";
+        string verb = optimization || !hasLines ? "Apply" : start == SmartStart.FromTranslation ? "Complete" : "Replace";
+        string title = optimization ? $"Apply the optimization to {report.Game.Name}?" : !hasLines ? $"Put this translation in {report.Game.Name}?" : start == SmartStart.FromTranslation ? $"Complete the translation in {report.Game.Name}?" : $"Replace the translation in {report.Game.Name}?";
         if (!await ConfirmAsync(title, body, verb)) return;
 
         var installer = new TranslationInstaller(_platform);
@@ -658,7 +843,7 @@ public partial class MainWindow
         {
             var reset = new Button { Content = "Reset", HorizontalAlignment = HorizontalAlignment.Left };
             ToolTip.SetTip(reset, "Deletes the answers kept for this game, whichever model gave them.");
-            reset.Click += async (_, _) => await ResetAllAsync(report, state, folder);
+            reset.Click += async (_, _) => await ResetAllAsync(report, state, folder, SmartOperations.Extraction);
             panel.Children.Add(reset);
         }
         return panel;

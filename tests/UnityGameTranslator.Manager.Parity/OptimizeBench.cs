@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Extraction;
+using UnityGameTranslator.Manager.Core.Install;
 
 internal static class OptimizeBench
 {
@@ -59,5 +60,63 @@ internal static class OptimizeBench
         if (all) Console.WriteLine("ASKED   terms: " + string.Join(", ", termsAsked));
         foreach (var l in linking.Lines.Where(p => p.Value.Links is { Count: > 0 }).Take(all ? 40 : 4)) Console.WriteLine($"LINKED  {l.Key} → {l.Value.Value}");
         return 0;
+    }
+}
+
+/// <summary>
+/// BANC: the WHOLE optimization (OptimizationChain, then what Apply would write: SmartCompletion with the lines it takes out) over a file, with no model: what it reads, makes, takes out, and that a line a person stands behind is the same
+/// in the file Apply would write. --optimize-chain <translations file> <source language> <target language> [--people N: every Nth line stands as a person's]
+/// </summary>
+internal static class OptimizeChain
+{
+    public static int Run(string[] args)
+    {
+        string path = args[1];
+        int people = args.Contains("--people") ? int.Parse(args[Array.IndexOf(args, "--people") + 1]) : 0;
+        string text = File.ReadAllText(path);
+        var read = OptimizationFile.Read(text);
+        if (read.Input is not { } input) { Console.WriteLine("REFUSED " + read.Refusal); return 1; }
+        if (people > 0)
+        {
+            var tagged = input.Lines.Select((p, i) => i % people == 0 && !string.IsNullOrEmpty(p.Value.Value) ? new KeyValuePair<string, TranslationLine>(p.Key, new TranslationLine(p.Value.Value!, "H")) : p).ToList();
+            input = new OptimizationInput(input.Format, input.Header, tagged, input.InterfaceLines, input.Lists, input.Tokens, input.Variables, input.Notes);
+        }
+
+        var watch = Stopwatch.StartNew();
+        var asked = 0;
+        var ask = new OptimizationAsk((k, n) => { asked++; return null; }, (t, n) => { asked++; return null; }, (name, k) => { asked++; return null; }, null);
+        var made = OptimizationChain.Run(new OptimizationChainInput(input, "bench", null, args[2], args[3], ask, false));
+        Console.WriteLine($"CHAIN   {input.Lines.Count:N0} lines in · {made.Lines:N0} out · {made.Templates:N0} templates · {made.Retired.Count:N0} taken out · {made.Linked:N0} linked · {made.Rewritten:N0} rewritten · {made.ToRead.Count:N0} to review · {made.Skipped.Count:N0} refused by the socle · {asked:N0} questions left unanswered · {watch.Elapsed.TotalSeconds:F1} s");
+        foreach (var group in made.ToRead.GroupBy(t => t.Kind)) Console.WriteLine($"REVIEW  {group.Key}: {group.Count():N0}");
+        foreach (var skip in made.Skipped.Take(5)) Console.WriteLine($"REFUSED {skip.Key.Replace('\n', ' ')}: {skip.Why}");
+
+        // what Apply would write, from the file as the game holds it (the file itself, tagged as read)
+        string mine = people > 0 ? Rewrite(text, input) : text;
+        var applied = SmartCompletion.Of(mine, made.Json, false, made.Retired);
+        if (applied.Json is null) { Console.WriteLine("APPLY   refused: " + applied.Failure); return 2; }
+        Console.WriteLine($"APPLY   {applied.Announcement}");
+        var before = OptimizationFile.Read(mine).Input!.Lines.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        var after = OptimizationFile.Read(applied.Json).Input!.Lines.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        int touched = 0, removed = 0;
+        foreach (var (key, line) in before)
+        {
+            if (!(line.Tag is "H" or "V" or "S") || string.IsNullOrEmpty(line.Value)) continue;
+            if (!after.TryGetValue(key, out var now)) { removed++; continue; }
+            if (now.Value != line.Value || now.Tag != line.Tag || (now.Links?.Count ?? 0) != (line.Links?.Count ?? 0)) touched++;
+        }
+
+        Console.WriteLine($"PERSON  lines a person stands behind: {before.Count(p => p.Value.Tag is "H" or "V" or "S" && !string.IsNullOrEmpty(p.Value.Value)):N0} · changed {touched:N0} · removed {removed:N0}");
+        Console.WriteLine($"FORMAT  {UnityGameTranslator.Manager.Core.Install.FormatGuard.FormatOf(applied.Json)} · {after.Count:N0} lines");
+        return 0;
+    }
+
+    /// <summary>The file with the lines the bench tagged as a person's written back as such: what a game with a person's lines would hold.</summary>
+    private static string Rewrite(string original, OptimizationInput tagged)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject();
+        foreach (var (key, line) in tagged.Lines)
+            if (line.Tag == "H" && node[key] is System.Text.Json.Nodes.JsonObject o) o["t"] = "H";
+            else if (line.Tag == "H" && node[key] is { } bare) node[key] = new System.Text.Json.Nodes.JsonObject { ["v"] = bare.DeepClone(), ["t"] = "H" };
+        return node.ToJsonString();
     }
 }

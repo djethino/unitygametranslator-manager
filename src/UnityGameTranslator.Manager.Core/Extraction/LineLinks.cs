@@ -35,7 +35,7 @@ public static class LineLinks
         foreach (var pair in lines)
         {
             var (key, line) = (pair.Key, pair.Value);
-            if (string.IsNullOrEmpty(line.Value) || line.Term || LineMarkers.ClosedSlots(key).Count > 0) { made.Add(pair); continue; }
+            if (string.IsNullOrEmpty(line.Value) || line.Term || LineMarkers.ClosedSlots(key).Count > 0 || key.Contains("[!T*", StringComparison.Ordinal)) { made.Add(pair); continue; }
 
             string tag = string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!;
             bool person = Merge.IsByHand(tag, line.Value!);

@@ -84,7 +84,8 @@ public sealed class SmartChoicesBlock : StackPanel
                 Spacing = 4,
                 Children =
                 {
-                    Row(kind.Label, model, Labelled("Reasoning", effort)),
+                    // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
+                    Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)),
                     Note(kind.Does),
                     NeedsLine(kind),
                     slot,

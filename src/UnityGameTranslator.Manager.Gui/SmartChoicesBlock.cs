@@ -235,9 +235,10 @@ public sealed class SmartChoicesBlock : StackPanel
     }
 
     /// <summary>What an action is asked of as the block shows it now: its own choice, else All actions — what a test on its row uses (nothing applied).</summary>
+    /// ⚠ Asked by a test from a worker thread (SmartActionRunner): it reads the choices alone, never the tuning's text boxes, which only the window's thread may read.
     public SmartChoice Resolve(string kind)
     {
-        var shown = Read();
+        var shown = ReadChoices();
         return new SmartChoice(shown.ChoiceFor(kind), shown.OwnChoiceFor(kind) is null ? SmartChoiceSource.AllActions : SmartChoiceSource.SmartDefaults);
     }
 
@@ -333,6 +334,14 @@ public sealed class SmartChoicesBlock : StackPanel
     /// <summary>What is on screen, as the settings hold it.</summary>
     public SmartSettings Read()
     {
+        var shown = ReadChoices();
+        shown.Tuning = ReadTuning();
+        return shown;
+    }
+
+    /// <summary>The models and levels on screen, without the tuning.</summary>
+    private SmartSettings ReadChoices()
+    {
         var shown = new SmartSettings();
         shown.All = ChoiceOf(_allModel, _allEffort);
         foreach (var kind in SmartKinds.All)
@@ -340,7 +349,6 @@ public sealed class SmartChoicesBlock : StackPanel
             var choice = ChoiceOf(_own[kind.Id].Model, _own[kind.Id].Effort);
             if (choice.IsSet) shown.Kinds[kind.Id] = choice;
         }
-        shown.Tuning = ReadTuning();
         return shown;
     }
 

@@ -111,7 +111,9 @@ public sealed class SmartActionTest
         int done = 0;
         IReadOnlyList<SmartActionResult>? results = null;
         var stop = _stop.Token;
-        PassModel DoorFor(PassContext context) => new(_probe, server, _choices, context, stop)
+        // the choices as they are NOW, read here on the window's thread: the questions are asked from a worker, which may not read a control
+        var resolved = SmartKinds.All.ToDictionary(k => k.Id, k => _choices(k.Id), StringComparer.Ordinal);
+        PassModel DoorFor(PassContext context) => new(_probe, server, k => resolved.TryGetValue(k, out var c) ? c : new SmartChoice(null, SmartChoiceSource.NotSet), context, stop)
         {
             // the loading of a model and the characters coming are said as a pass says them
             Heard = text => Dispatcher.UIThread.Post(() => waiting.Message = $"Question {Math.Min(done + 1, cases.Count)} of {cases.Count}: {text}"),

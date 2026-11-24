@@ -33,10 +33,37 @@ can: **whether the community has already translated this game**.
 - Writes your settings into each game's own configuration, so the mod asks nothing on first run
 - Installs the loader and the matching plugin build, keeping your settings and translations
 - Uninstalls exactly what it installed, and nothing else
+- Prepares a translation before you play, from the game's own files (Smart extraction), and
+  improves a translation that already exists (Smart optimization) — see [Smart](#smart)
+- Tests AI models for the mod and for Smart, each kind of question on its own
 - Lists the fonts inside a game's own files and exports them to a folder you choose, to adapt one
   for your own use (game fonts have their own licences)
 - Keeps a log of each launch in its data folder (`manager.log`, `manager-cli.log`), on your machine
   only
+
+## Smart
+
+The mod translates a game **while you play**: a text is translated when it first appears. Smart is
+the other way, and it runs in UGT Manager **before you play**, with an AI model of your choice:
+
+- **Smart extraction** reads the game's files and code, finds the texts a player reads, and
+  prepares a whole translation: names first, so one thing has one word everywhere, then each text,
+  then checks.
+- **Smart optimization** starts from a translation that already exists, made while playing or
+  shared by someone else. It finds the names and gives each one word, links the sentences to them,
+  turns lines that differ only by a name into one line with a slot, and runs the same checks.
+
+Both do what a person would do to translate a game, with algorithms, and ask the model only where
+a judgement is needed. Lines a person wrote or checked are never changed. The result is applied to
+the game with **Apply**, after a backup.
+
+A pass asks thousands of questions: with a local model it can take hours, and it uses the graphics
+card and memory the whole time. The game must be closed — so a bigger model than the one used in
+game has room here.
+
+> **Online AI services cost money.** They bill every request, and a Smart pass sends a great many.
+> The cost is yours: check your provider's prices and limits first. A model on your own computer
+> is free.
 
 ## What it does not do
 

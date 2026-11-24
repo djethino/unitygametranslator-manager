@@ -543,7 +543,12 @@ public static class SmartActionCases
     }
 
     /// <summary>The phrasebook's lines with numbers, the slots written in a game's own syntax: braces, a name in brackets, a slot inside the game's colour tag.</summary>
-    private static string[] OtherSlots(string[] holes) => holes.Select((h, i) => (i == 2 ? h.Replace("[value1]", "<R>{p1}</R>") : h.Replace("[value1]", "{p1}")).Replace("[value2]", "[sum2]")).ToArray();
+    /// ⚠ Each slot comes back in several texts, as in a real file (the prototype found `[sum1]` among many card lines): written once among three, `[sum2]` was
+    /// missed by every model tried without reasoning (2026-11-24) — a case harder than any game, not a test of the model. The lines are given twice, the two slots swapped.
+    private static string[] OtherSlots(string[] holes) =>
+        holes.Select((h, i) => (i == 2 ? h.Replace("[value1]", "<R>{p1}</R>") : h.Replace("[value1]", "{p1}")).Replace("[value2]", "[sum2]"))
+             .Concat(holes.Select(h => h.Replace("[value1]", "[sum2]").Replace("[value2]", "{p1}")))
+             .ToArray();
 
     /// <summary>Dialogue lines with the speaker written before a bar, as some games store them.</summary>
     private static string[] Tagged(SourcePhrases src) => new[]

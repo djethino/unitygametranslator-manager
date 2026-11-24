@@ -33,7 +33,8 @@ public static class SmartKinds
             "Translates a sentence of the game, keeping its markers as they are.", new[] { "Translation", "Keeping markers", "Following instructions" }),
         new("glossary", "Glossary", "Chooses the word for each term of the game. Checks whether two words name the same thing.",
             "Chooses the word for a term of the game, and says whether two translations of a word name the same thing.", new[] { "Translation", "Judging meaning" }),
-        new("templates", "Templates", "Finds the names a game builds from its lists."),
+        // 🔴 No « Templates » action (user, 2026-11-24): a name glued from pieces is WRITTEN in the target, so it is asked of the Translation model, as the prototype did; an action no question
+        // uses offered a choice with no effect and no test. It comes back with a question of its own, measured to need another model.
     };
 
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);

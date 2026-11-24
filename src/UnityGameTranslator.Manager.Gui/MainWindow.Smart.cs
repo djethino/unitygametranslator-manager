@@ -241,7 +241,7 @@ public partial class MainWindow
         what.Children.Add(Note("A line a person wrote or validated is never changed: what a check would change in it is listed under To review. Nothing is written in the game until you apply the file."));
         yield return Card("Optimization", null, what);
 
-        if (CapturedKeysBlock(report, folder, running) is { } captured) yield return Card("Captured keys", null, captured);
+        if (CapturedKeysBlock(report, folder, running) is { } captured) yield return Card("Captured texts", null, captured);
 
         yield return Card("Optimization pass", null, PassCard(report, decided, held, state, run, folder, operation));
 
@@ -297,7 +297,7 @@ public partial class MainWindow
         panel.Children.Add(tick);
         panel.Children.Add(Note("These are texts the game showed that were never translated. Off, they are left as they are."));
         if (CapturedReached(folder) && TranslateCapturedNow(path, folder) != recorded.TranslateCaptured)
-            panel.Children.Add(Note("This pass was started the other way. Changing it runs Captured keys again. The answers kept stay.", Tone.Warning));
+            panel.Children.Add(Note("This pass was started the other way. Changing it runs Captured texts again. The answers kept stay.", Tone.Warning));
         return panel;
     }
 

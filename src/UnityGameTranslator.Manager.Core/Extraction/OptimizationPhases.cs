@@ -21,7 +21,7 @@ public static class OptimizationPhases
         new PassPhase("reading", "Translation file", Array.Empty<string>(), Array.Empty<string>()),
         new PassPhase("terms", "Terms", new[] { "glossary" }, new[] { "glossary" }),
         // asked after the terms: a text is asked with the words of the terms it holds
-        new PassPhase(Captured, "Captured keys", new[] { "translation" }, new[] { "translation" }),
+        new PassPhase(Captured, "Captured texts", new[] { "translation" }, new[] { "translation" }),
         // what checks the lines, as the extraction's step 6 does: a text asked again is kept in the translation's register, the lexicon in its own
         new PassPhase("controls", "Checks", new[] { "lexicon" }, new[] { "translation", "glossary" }, RepassesIn: "translation"),
         // deduced from the lines, no question
@@ -32,7 +32,7 @@ public static class OptimizationPhases
     internal static string TitleOf(string phaseId) => phaseId switch
     {
         "reading" => "Read the translation file",
-        Captured => "Translate the keys captured with no translation",
+        Captured => "Translate the texts captured with no translation",
         "terms" => "Find the terms and their words",
         "controls" => "Check the lines",
         "templates" => "Find the sentences that repeat",

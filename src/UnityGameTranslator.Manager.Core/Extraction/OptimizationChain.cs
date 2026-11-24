@@ -66,7 +66,7 @@ public static class OptimizationChain
                 textsReached = true;
                 var captured = input.TranslateCaptured ? file.WithoutValue.Where(soFar.ContainsKey).Select(k => k + "\u001F" + soFar[k]).ToList() : new List<string>();
                 Reach("captured", Fingerprint.Of(new[] { input.TranslateCaptured ? "asked" : "not asked" }.Concat(captured)), captured.Count,
-                    input.TranslateCaptured ? $"captured keys: {captured.Count:N0} translated" : "captured keys: not asked",
+                    input.TranslateCaptured ? $"captured texts: {captured.Count:N0} translated" : "captured texts: not asked",
                     () => new PhaseResult(new[] { "Text", "Translation" }, captured.Select(c => (IReadOnlyList<string>)c.Split('\u001F')).ToList()), withLeft: true);
                 input.Progress?.Begin("controls", "question");
                 input.Progress?.Part(stage);

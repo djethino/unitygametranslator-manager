@@ -9657,11 +9657,11 @@ public partial class MainWindow : Window
             }
 
             languageHost.Children.Clear();
-            foreach (var control in LanguageDecision(report, preference, Refresh))
-                languageHost.Children.Add(control);
-
-            // Under the target, as its pair: the language the game is written in, declared here.
+            // The language the game is written in, declared here, then the one it is translated into: from one to the other, as the Smart tab,
+            // the mod and the site read them.
             foreach (var control in SourceDecision(report, preference))
+                languageHost.Children.Add(control);
+            foreach (var control in LanguageDecision(report, preference, Refresh))
                 languageHost.Children.Add(control);
 
             hotkeyHost.Children.Clear();
@@ -10505,7 +10505,8 @@ public partial class MainWindow : Window
         // Ui.Row: the same label column as "Key for this game" and the settings form, so the two
         // bricks and the form line up.
         var row = (StackPanel)Ui.Row("Language for this game", picker);
-        row.Margin = new Avalonia.Thickness(0, 12, 0, 0);
+        // second of the pair, under the source language (which opens the block with the larger gap)
+        row.Margin = new Avalonia.Thickness(0, 8, 0, 0);
 
         // ⚠ The same rule as the hotkey editor: greyed and explained, never greyed alone.
         ToolTip.SetTip(picker, pinnedTo is not null
@@ -10720,7 +10721,8 @@ public partial class MainWindow : Window
         ModSettingControls.Select(picker, draftSource ?? "auto");
 
         var row = (StackPanel)Ui.Row("Source language", picker);
-        row.Margin = new Avalonia.Thickness(0, 8, 0, 0);
+        // first of the pair: from this language to the one under it
+        row.Margin = new Avalonia.Thickness(0, 12, 0, 0);
 
         if (pinned is not null)
             ToolTip.SetTip(picker, publishedSource is not null

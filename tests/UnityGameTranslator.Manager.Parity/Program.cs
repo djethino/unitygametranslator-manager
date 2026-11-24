@@ -24,6 +24,13 @@ internal static class Program
         // --witness-proof <our file> <the prototype's file>: what ours holds against the prototype's, line by line (files only, no game read)
         if (args.Length > 0 && args[0] == "--witness-proof") return WitnessProof(args[1], args[2]);
         if (args.Length > 0 && args[0] == "--replay-pass") return ReplayPass(args);
+        // --smart-case <source> <target> <case name> <out json>: one test case of Smart defaults as it is sent (instruction, question, schema), to ask a server by hand and read its answer
+        if (args.Length > 4 && args[0] == "--smart-case")
+        {
+            var c = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(args[1], args[2]).Single(x => x.Name == args[3]);
+            File.WriteAllText(args[4], System.Text.Json.JsonSerializer.Serialize(new { instruction = c.Instruction, question = c.Question, schema = c.Schema, right = c.RightReply }));
+            return 0;
+        }
         // --optimize-bench <translations file> <source> <target> [--people N]: the terms, checks and links of an optimization over a file, no model, questions counted
         if (args.Length > 3 && args[0] == "--optimize-bench") return OptimizeBench.Run(args);
         // --optimize-chain <translations file> <source> <target> [--people N]: the whole optimization and what Apply would write, no model

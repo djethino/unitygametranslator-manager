@@ -28,8 +28,11 @@ internal static class LexiconRepassChecks
         // in the pass: ten lines write « pierre », five « joyau »; the model is asked about the word, and the five lines are asked again
         var keys = new List<string>();
         var lines = new Dictionary<string, string>();
-        for (int i = 0; i < 10; i++) { keys.Add($"Keep gems number {i}"); lines[keys[^1]] = $"Gardez la pierre numéro {i}"; }
-        for (int i = 10; i < 15; i++) { keys.Add($"Keep gems number {i}"); lines[keys[^1]] = $"Gardez le joyau numéro {i}"; }
+        // the sentences vary (their verb cycles): a word every line shares would be what the lines translate as much as `gems` (LexiconSplits, §17)
+        string[] verbs = { "Keep", "Take", "Sell", "Find", "Drop", "Hide" };
+        string Key(int i) => $"{verbs[i % verbs.Length]} gems {i}";
+        for (int i = 0; i < 10; i++) { keys.Add(Key(i)); lines[keys[^1]] = $"Gardez la pierre numéro {i}"; }
+        for (int i = 10; i < 15; i++) { keys.Add(Key(i)); lines[keys[^1]] = $"Gardez le joyau numéro {i}"; }
         var asked = new List<(string Key, string Note)>();
         var questions = new List<string>();
         string? Ask(string key, string note)
@@ -43,7 +46,7 @@ internal static class LexiconRepassChecks
         var played = new Dictionary<string, string>(lines);
         var counts = LexiconRepass.Run(keys, _ => false, Array.Empty<string>(), played, "English", "French", Thing, Ask);
         Program.Check(counts.OneThing == 1 && counts.Asked == 5 && counts.Kept == 4 && counts.Unanswered == 0 && asked.Count == 5, "the model's yes for the word asks the five lines that write the other translation, and four answers are kept", $"{counts}");
-        Program.Check(played["Keep gems number 10"] == "Gardez la pierre numéro 10" && played["Keep gems number 12"] == "Gardez le joyau numéro 12" && played["Keep gems number 3"] == "Gardez la pierre numéro 3",
+        Program.Check(played[Key(10)] == "Gardez la pierre numéro 10" && played[Key(12)] == "Gardez le joyau numéro 12" && played[Key(3)] == "Gardez la pierre numéro 3",
             "a kept answer replaces the line, a refused one leaves it, and a line already in the game's word is not touched", "");
         Program.Check(asked.All(a => a.Note == "In this game «gems» names one thing, written «pierre» everywhere in French (not «joyau»). Where «gems» names that thing in this text, write «pierre», in the form this sentence needs; where it means something else, translate it as usual."),
             "each line is told the game's word, the other, and what to do where the source word means something else", asked.Count > 0 ? asked[0].Note : "");
@@ -56,12 +59,15 @@ internal static class LexiconRepassChecks
             "a no asks nothing, and a question nobody could answer is counted and asks nothing", $"{no} {nobody}");
 
         // the words of a whole name a line cites are the names' business, never counted as the word's use
-        var named = LexiconRepass.Run(keys, _ => false, new[] { "Keep gems" }, new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
+        // (every line cites the name « Fine gems »: its two words are left out on every line, so `gems` is counted nowhere)
+        var namedKeys = keys.Select(k => k.Replace(" gems ", " Fine gems ")).ToList();
+        var namedLines = keys.Select((k, i) => (Key: namedKeys[i], Line: lines[k])).ToDictionary(p => p.Key, p => p.Line);
+        var named = LexiconRepass.Run(namedKeys, _ => false, new[] { "Fine gems" }, new Dictionary<string, string>(namedLines), "English", "French", Thing, Ask);
         Program.Check(named.OneThing == 0 && named.Asked == 0 && named.Splits < counts.Splits, "the words of a whole name that every line cites are not counted, so the word never splits", named.ToString() + " / " + counts);
 
         // a name is cited whatever its case, and glued to what stands beside it (a name found by its first two characters, never ruled out by the shape of its neighbours)
-        var cased = LexiconRepass.Run(keys, _ => false, new[] { "kEEP GEMS" }, new Dictionary<string, string>(lines), "English", "French", Thing, Ask);
-        var glued = LexiconRepass.Run(keys.Select(k => "(" + k + ")").ToList(), _ => false, new[] { "Keep gems" }, lines.ToDictionary(p => "(" + p.Key + ")", p => p.Value), "English", "French", Thing, Ask);
+        var cased = LexiconRepass.Run(namedKeys, _ => false, new[] { "fINE GEMS" }, new Dictionary<string, string>(namedLines), "English", "French", Thing, Ask);
+        var glued = LexiconRepass.Run(namedKeys.Select(k => "(" + k + ")").ToList(), _ => false, new[] { "Fine gems" }, namedLines.ToDictionary(p => "(" + p.Key + ")", p => p.Value), "English", "French", Thing, Ask);
         Program.Check(cased.Splits == named.Splits && glued.Splits == named.Splits, "a name is ignored in a line whatever its case, and when the line holds it between signs", $"{cased.Splits} / {glued.Splits} / {named.Splits}");
 
         // a text that follows another's translation is never asked

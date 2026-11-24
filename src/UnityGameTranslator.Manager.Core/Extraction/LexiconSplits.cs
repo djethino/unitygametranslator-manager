@@ -46,6 +46,57 @@ public static class LexiconSplits
                 if (!linesOf.TryGetValue(w, out var l)) linesOf[w] = l = new List<int>();
                 l.Add(i);
             }
+        var writing = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (int i = 0; i < tgt.Count; i++)
+            foreach (var t in tgt[i])
+            {
+                if (!writing.TryGetValue(t, out var l)) writing[t] = l = new List<int>();
+                l.Add(i);
+            }
+
+        // A target word is the source word's own only when no OTHER source word OF THOSE LINES stands in as many of the lines that write it (first real optimisation, 2026-11-24,
+        // analyse/smart-optimisation-conception.md §17): « anteckningsboken » split from « detektiv » was the word of `notebook`, in every line writing it; « kaktusblommor » from
+        // « blommor » was `cactus flowers`, `cactus` in every line; a word written by ONE sentence repeated (with a speaker, with a line number) ties with every word of that sentence.
+        // Such a word translates another word or a phrase, never a second name of this one: the model, asked, said yes to 13 of 14. « Of those lines »: a source word most lines of
+        // which write the target word — a word written everywhere (`number` in every line of a list) stands in many lines and explains none.
+        var ownCache = new Dictionary<(string, string), bool>();
+        bool Own(string w, string t)
+        {
+            if (ownCache.TryGetValue((w, t), out bool known)) return known;
+            var count = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (int i in writing[t]) foreach (var s in src[i]) count[s] = count.TryGetValue(s, out int n) ? n + 1 : 1;
+            int mine = count.TryGetValue(w, out int m) ? m : 0;
+            bool own = mine > 0 && count.All(p => p.Key == w || p.Value < mine || p.Value * 2 <= linesOf[p.Key].Count);
+            ownCache[(w, t)] = own;
+            return own;
+        }
+
+        // A PHRASE is not the word: when every line writing one of the two target words holds the source word next to the same neighbour, and most lines writing the other do not
+        // (`cactus flowers`, `train ticket`, `dance competition`, `perfect cowboy poem` — §17), that target word translates the phrase, a thing of its own. Neighbours are every word,
+        // the short ones included (`one move`), read once per line.
+        var sequences = new List<string>?[lines.Count];
+        List<string> Sequence(int i) => sequences[i] ??= TextChars.Words(Markup.Replace(lines[i].Key, " "), 1).Select(m => Casing.Lower(m.Value)!).ToList();
+        HashSet<string> Neighbours(int i, string w)
+        {
+            var seq = Sequence(i);
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            for (int k = 0; k < seq.Count; k++)
+                if (seq[k] == w)
+                {
+                    if (k > 0 && seq[k - 1].Length >= 4) found.Add("<" + seq[k - 1]);
+                    if (k + 1 < seq.Count && seq[k + 1].Length >= 4) found.Add(">" + seq[k + 1]);
+                }
+            return found;
+        }
+        bool Phrase(string w, List<int> idx, string tA, string tB)
+        {
+            var a = idx.Where(i => tgt[i].Contains(tA) && !tgt[i].Contains(tB)).ToList();
+            var b = idx.Where(i => tgt[i].Contains(tB) && !tgt[i].Contains(tA)).ToList();
+            if (a.Count == 0 || b.Count == 0) return false;
+            HashSet<string>? shared = null;
+            foreach (int i in a) { var n = Neighbours(i, w); if (shared is null) shared = n; else shared.IntersectWith(n); if (shared.Count == 0) return false; }
+            return shared!.Any(n => b.Count(i => Neighbours(i, w).Contains(n)) * 2 < b.Count);
+        }
 
         var result = new List<Split>();
         foreach (var (w, idx) in linesOf.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -66,6 +117,7 @@ public static class LexiconSplits
                     if ((c1 + c2) * 10 < idx.Count * 6 || (best is not null && c1 + c2 <= best.C1 + best.C2)) continue;
                     int both = idx.Count(i => tgt[i].Contains(t1) && tgt[i].Contains(t2));
                     if (both * 10 > Math.Min(c1, c2) || (c1 + c2 - both) * 10 < idx.Count * 6) continue;
+                    if (!Own(w, t1) || !Own(w, t2) || Phrase(w, idx, t1, t2) || Phrase(w, idx, t2, t1)) continue;
                     if (best is null || c1 + c2 > best.C1 + best.C2) best = new Split(w, t1, c1, t2, c2, idx.Count);
                 }
 

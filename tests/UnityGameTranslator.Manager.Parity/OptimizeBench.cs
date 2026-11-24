@@ -45,6 +45,10 @@ internal static class OptimizeBench
             Console.WriteLine($"  {t.Covered.Count,4} {t.Key}  →  {t.Value}   [{string.Join(", ", t.Fillers.Values.Distinct().Take(5))}]{(t.Disagree.Count > 0 ? $"  ({t.Disagree.Count} disagree)" : "")}");
         foreach (var n in deduced.NewLines.Take(all ? int.MaxValue : 15)) Console.WriteLine($"  +    {n.Key} → {n.Value}");
 
+        // the words the lexicon would ask about (« two words for one thing »), from the lines as they are (the names a line cites not set aside here)
+        var lexicon = LexiconSplits.Of(input.Lines.Where(l => !string.IsNullOrEmpty(l.Value.Value) && l.Value.Value != l.Key).Select(l => (l.Key, l.Value.Value!)).ToList());
+        Console.WriteLine($"LEXICON {lexicon.Count:N0} words split: " + string.Join(" | ", lexicon.Select(s => $"{s.Word} «{s.T1}» {s.C1}/«{s.T2}» {s.C2}")));
+
         var syntax = UnityGameTranslator.Manager.Core.Extraction.TermDelimiters.Find(input.Lines.Select(l => l.Key).ToList(), input.Tokens);
         Console.WriteLine($"SYNTAX  {(syntax is null ? "no pair of signs" : $"{syntax.Syntax.Pair} ({syntax.Wrapped:N0} wrapped, {syntax.Alone:N0} also alone)")}");
         int holders = result.Main.TermsAsked;

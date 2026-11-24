@@ -696,6 +696,10 @@ public partial class MainWindow
         bool waits = SmartApplyWaits(report, file, recorded, operation);
         bool ready = report.InstalledPluginVersion is not null && descriptor is not null && !running && standing.CanWriteLocally && tooNew is null && otherStart is null && waits;
 
+        // what Apply would change, to read before it: the lines whose text changes, beside the counts of the lines taken out and added (user, 2026-11-24)
+        if (optimization && waits && report.LocalTranslation?.Path is { } mineFile && File.Exists(mineFile) && File.Exists(file))
+            panel.Children.Add(ChangesButton(report, mineFile, file, folder));
+
         var apply = ScopeMark.Marked(EditSide.Local, waits ? "Apply (1)" : "Apply", ready);
         apply.Classes.Add("primary");
         ToolTip.SetTip(apply, report.InstalledPluginVersion is null ? "Install UGT Mod in this game first."
@@ -726,6 +730,37 @@ public partial class MainWindow
         };
         panel.Children.Add(export);
         return panel;
+    }
+
+    /// <summary>
+    /// `Changes`: what Apply would write, compared line by line with the game's file as it is now (<see cref="OptimizationChanges"/>) — the lines whose text the player reads
+    /// changes, listed with their text before and after, and the counts of the lines taken out and added. One window per game, like a step's result.
+    /// </summary>
+    private Button ChangesButton(GameReport report, string mineFile, string passFile, string folder)
+    {
+        var button = new Button { Content = "Changes", HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTip.SetTip(button, "Shows the lines Apply would change, with their text before and after.");
+        button.Click += async (_, _) =>
+        {
+            string key = folder + "\u0001changes";
+            if (_stepResults.TryGetValue(key, out var open)) { open.Activate(); return; }
+            button.IsEnabled = false;
+            var retire = OptimizationFiles.ReadRetired(folder);
+            var changes = await Task.Run(() =>
+            {
+                string mine = File.ReadAllText(mineFile);
+                var completed = SmartCompletion.Of(mine, File.ReadAllText(passFile), false, retire);
+                return completed.Json is { } applied ? (OptimizationChanges.Of(mine, applied), (string?)null) : (null, completed.Failure);
+            });
+            button.IsEnabled = true;
+            if (changes.Item1 is not { } c) { await MessageAsync("Changes", "The two files could not be compared. " + (changes.Item2 ?? "")); return; }
+            string said = $"Lines taken out: {c.TakenOut:N0}. A template shows each one word for word.\nLines added: {c.Added:N0}.\nLines that change: {c.Changed.Count:N0}.";
+            var window = new StepResultWindow($"{report.Game.Name} — changes", said, Tone.Neutral, c.Table(), wrap: true);
+            _stepResults[key] = window;
+            window.Closed += (_, _) => _stepResults.Remove(key);
+            window.Show(this);
+        };
+        return button;
     }
 
     /// <summary>What Apply does with an optimization, said before the click: from the pass's own list of lines it takes out.</summary>

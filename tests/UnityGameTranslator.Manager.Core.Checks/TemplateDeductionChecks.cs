@@ -60,6 +60,24 @@ internal static class TemplateDeductionChecks
         Settling();
     }
 
+    /// <summary>What the Changes window lists before Apply: the lines whose text the player reads changes, and only them; the lines taken out and added, counted.</summary>
+    public static void Changes()
+    {
+        Program.Section("Optimization: what Apply changes, read before it");
+        const string mine = """{ "Hello": "Bonjour", "Big Wheel": "Grande roue", "Go": "Partir", "Bye": "Au revoir" }""";
+        const string applied = """
+            { "_engine_version": 2,
+              "Hello": { "v": "Bonjour", "t": "A" },
+              "Big Wheel": { "v": "Grande [!g*0]", "t": "A", "links": [ { "to": "Wheel", "by": "A", "was": "roue" } ] },
+              "Wheel": { "v": "roue", "t": "A", "term": true },
+              "Go": { "v": "Aller", "t": "A" } }
+            """;
+        var changes = OptimizationChanges.Of(mine, applied);
+        Program.Check(changes is not null && changes.Changed.Count == 1 && changes.Changed[0] == new ChangedLine("Go", "Partir", "Aller"),
+            "a line whose text changes is listed with its text before and after; a line that only gained a link reads the same and is not", changes is null ? "null" : string.Join(" | ", changes.Changed));
+        Program.Check(changes is { TakenOut: 1, Added: 1 }, "a line the applied file no longer holds is counted taken out, one it holds anew counted added", changes is null ? "" : $"{changes.TakenOut} / {changes.Added}");
+    }
+
     /// <summary>
     /// 5. What the display would SHOW once the covered lines are gone (§16): each case is a way a real file broke the promise « word for word »,
     /// written with invented texts. A line the display would show otherwise stays.

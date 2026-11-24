@@ -246,6 +246,7 @@ internal static class Program
         Run("OptimizationPlanChecks.Planning", OptimizationPlanChecks.Planning);
         Run("OptimizationPlanChecks.Phases", OptimizationPlanChecks.Phases);
         Run("TemplateDeductionChecks.Deducing", TemplateDeductionChecks.Deducing);
+        Run("TemplateDeductionChecks.Changes", TemplateDeductionChecks.Changes);
         Run("PassProgressChecks.Counting", PassProgressChecks.Counting);
         Run("PassProgressChecks.ReadBack", PassProgressChecks.ReadBack);
         Run("PassProgressChecks.Clock", PassProgressChecks.Clock);

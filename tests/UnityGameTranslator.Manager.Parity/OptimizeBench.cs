@@ -111,6 +111,12 @@ internal static class OptimizeChain
 
         Console.WriteLine($"PERSON  lines a person stands behind: {before.Count(p => p.Value.Tag is "H" or "V" or "S" && !string.IsNullOrEmpty(p.Value.Value)):N0} · changed {touched:N0} · removed {removed:N0}");
         Console.WriteLine($"FORMAT  {UnityGameTranslator.Manager.Core.Install.FormatGuard.FormatOf(applied.Json)} · {after.Count:N0} lines");
+        // what the Changes window shows before Apply
+        if (OptimizationChanges.Of(mine, applied.Json) is { } changes)
+        {
+            Console.WriteLine($"CHANGES {changes.TakenOut:N0} taken out · {changes.Added:N0} added · {changes.Changed.Count:N0} read otherwise");
+            foreach (var c in changes.Changed.Take(args.Contains("--all") ? int.MaxValue : 8)) Console.WriteLine($"        {c.Key.Replace('\n', ' ')} : « {c.Before.Replace('\n', ' ')} » → « {c.Now.Replace('\n', ' ')} »");
+        }
 
         // --out <folder>: the file Apply would write and the lines it takes out, for the mod's own display to replay (Core.Checks `retired`)
         if (args.Contains("--out"))

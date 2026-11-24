@@ -446,6 +446,16 @@ public static class SmartActionCases
                     new("Hints", new[] { "textasset:Hints" }, "yes", "a text file with one text per line"),
                 },
                 new[] { new[] { 1, 3 }, new[] { 2, 4 } }),
+            // families that store their texts each their own way, the text's among engine data: none joins another. Measured on a real game (2026-11-24): a model put
+            // such families in one group, and the chain then kept the engine data with the text — the chain now refuses a group whose parts disagree, and this asks the rest
+            FamilyMerge(read, "engine data beside the game's text", new RecordedFamily[]
+                {
+                    new("Controller mappings", new[] { "component:InputMap" }, "no", "a list of controller elements with their identifiers and hardware names"),
+                    new("Button states", new[] { "component:ButtonStates" }, "no", "the names of a button's animation states, one per state"),
+                    new("Story lines", new[] { "component:StoryTable" }, "yes", "a table of keys, each with one column per language holding the line"),
+                    new("Line-break characters", new[] { "component:FontRules" }, "no", "a string of punctuation marks a font may not start or end a line with"),
+                },
+                new[] { new[] { 1 }, new[] { 2 }, new[] { 3 }, new[] { 4 } }),
 
             // SELECTION — « which texts of each unit does a player read in the source language? »
             TermsPerLanguage(read, src, other),

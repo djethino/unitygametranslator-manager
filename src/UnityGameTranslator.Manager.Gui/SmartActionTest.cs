@@ -160,6 +160,7 @@ public sealed class SmartActionTest
             tests.Add(kind.Id, new SmartActionTest(kind, tests, server, choices, probe, () => running, t =>
             {
                 running = t;
+                tests.Running = t;
                 tests.RefreshAll();
             }, notNow));
         return tests;
@@ -167,6 +168,12 @@ public sealed class SmartActionTest
 
     /// <summary>Stops a test that runs (the screen holding it is closing).</summary>
     public void Stop() => _stop?.Cancel();
+
+    /// <summary>Whether its button could start it now: cases for the languages chosen, and nothing the screen or a pass's guard says against it (<see cref="Refresh"/>).</summary>
+    internal bool Runnable => Cases.Count > 0 && _stop is null && _busy() is null && (_notNow?.Invoke() ?? PassModel.WhyNotNow(Steps, _server(), _choices)) is null;
+
+    /// <summary>Runs it as its own button does (<see cref="SmartActionTests.RunAllAsync"/>).</summary>
+    internal Task RunNowAsync() => RunAsync();
 
     private string LevelWords(string? effort) => effort is { } chosen ? SmartEfforts.Label(chosen)
         : $"{SmartEfforts.Label(null)} ({SmartEfforts.RecommendedSaid(PassSteps.All.Where(s => s.Kind == _kind.Id).Select(s => s.Reasons))})";
@@ -237,11 +244,57 @@ public sealed class SmartActionTests
     /// <summary>The language it is translated into, the catalogue's name.</summary>
     public string Target { get; set; }
 
-    internal void Add(string kind, SmartActionTest test) => _byKind[kind] = test;
+    internal void Add(string kind, SmartActionTest test) { _byKind[kind] = test; _order.Add(test); }
+
+    private readonly List<SmartActionTest> _order = new();
+    private CancellationTokenSource? _all;
+
+    /// <summary>Whether « Test all » runs now.</summary>
+    public bool RunningAll => _all is not null;
+
+    /// <summary>Said when « Test all » starts or ends: the button that shows it follows (a block drawn again gets the state it is in).</summary>
+    public event Action? AllChanged;
+
+    /// <summary>
+    /// Every action's test, one after the other, in the order of the actions (user, 2026-11-24): each as its own button runs it, its results on its own row. An action that
+    /// cannot be tested now (no cases for the target, no model) is passed over, said on its row. Stopped by <see cref="StopRunningAll"/> between two tests or inside one.
+    /// </summary>
+    public async Task RunAllAsync()
+    {
+        if (_all is not null) return;
+        _all = new CancellationTokenSource();
+        AllChanged?.Invoke();
+        try
+        {
+            foreach (var test in _order)
+            {
+                if (_all.IsCancellationRequested) break;
+                if (!test.Runnable) continue;
+                await test.RunNowAsync();
+            }
+        }
+        finally
+        {
+            _all.Dispose();
+            _all = null;
+            AllChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Stops « Test all »: the test that runs now, and every one after it.</summary>
+    public void StopRunningAll()
+    {
+        _all?.Cancel();
+        StopAll();
+    }
+
+    /// <summary>The test that runs now, alone or within « Test all », or null.</summary>
+    internal SmartActionTest? Running { get; set; }
 
     public void RefreshAll()
     {
         foreach (var test in _byKind.Values) test.Refresh();
+        AllChanged?.Invoke();
     }
 
     public void StopAll()

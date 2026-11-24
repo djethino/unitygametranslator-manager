@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using UnityGameTranslator.Manager.Core.Api;
 using UnityGameTranslator.Manager.Core.Extraction;
 using UnityGameTranslator.Manager.Core.Model;
@@ -214,12 +215,39 @@ public sealed class SmartChoicesBlock : StackPanel
             Spacing = 4,
             Children =
             {
-                // from one language to the other, as every screen of the Manager reads them
-                Row("Tests", Labelled("From", from), Labelled("Into", into)),
+                // from one language to the other, as every screen of the Manager reads them; « Test all » runs each action's test after the other (user, 2026-11-24)
+                Row("Tests", Labelled("From", from), Labelled("Into", into), TestAllButton(tests)),
                 Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English, or from French into English."),
                 unwritten,
             },
         };
+    }
+
+    /// <summary>
+    /// « Test all »: every action's test, one after the other, each with its results on its own row; « Stop » while it runs, which stops the test in hand and every one after it.
+    /// It follows the tests' state, so a block drawn again during a run shows « Stop ».
+    /// </summary>
+    private static Button TestAllButton(SmartActionTests tests)
+    {
+        var button = new Button { FontSize = 12, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
+        void Show()
+        {
+            button.Content = tests.RunningAll ? "Stop" : "Test all";
+            // one test at a time: while an action's own test runs, « Test all » waits for it to end
+            button.IsEnabled = tests.RunningAll || tests.Running is null;
+            ToolTip.SetTip(button, tests.RunningAll ? "Stops the test in hand and the ones after it. Nothing is saved."
+                : "Runs the test of each action under Per action, one after the other, with the model and level on its row. Nothing is saved.");
+        }
+        Show();
+        void Changed() => Dispatcher.UIThread.Post(Show);
+        tests.AllChanged += Changed;
+        button.DetachedFromVisualTree += (_, _) => tests.AllChanged -= Changed;
+        button.Click += async (_, _) =>
+        {
+            if (tests.RunningAll) { tests.StopRunningAll(); return; }
+            await tests.RunAllAsync();
+        };
+        return button;
     }
 
     /// <summary>What is on screen, as the settings hold it.</summary>

@@ -278,7 +278,10 @@ public partial class MainWindow
     /// </summary>
     private Control? CapturedKeysBlock(GameReport report, string folder, bool running)
     {
-        if (OptimizationReadOf(report)?.Input is not { WithoutValue.Count: > 0 } input) return null;
+        if (OptimizationReadOf(report)?.Input is not { } input) return null;
+        // the box only when there is something to tick (user, 2026-11-23); with none, the card says so and where the texts come from, so the option is never a mystery
+        if (input.WithoutValue.Count == 0)
+            return Note("This game's translation has no text without a translation. UGT Mod collects them when \"Collect texts without translating them\" is on (Manual Mode). When there are some, this card offers to translate them.");
         string path = report.Game.Path;
         var recorded = OptimizationFiles.RecordedOptions(folder);
         var panel = new StackPanel { Spacing = 6 };

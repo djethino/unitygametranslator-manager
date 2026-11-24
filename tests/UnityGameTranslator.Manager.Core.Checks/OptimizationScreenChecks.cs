@@ -24,8 +24,9 @@ internal static class OptimizationScreenChecks
             "the operations are two tabs of a rail, named Extraction and Optimization, word for word as the documentation says", "");
         Program.Check(steps.Contains("\"To review: ", StringComparison.Ordinal) && steps.Contains("These lines are not changed.", StringComparison.Ordinal) && steps.Contains("ReviewBox(folder, phase.Id)", StringComparison.Ordinal),
             "what a step would have changed in a person's line is listed in the step's own block under « To review », with the fact that nothing was changed", "");
-        Program.Check(page.Contains("is not { WithoutValue.Count: > 0 } input) return null;", StringComparison.Ordinal) && page.Contains("HeldSmart(path).TranslateCaptured = now == recorded.TranslateCaptured ? null : now;", StringComparison.Ordinal),
-            "the option is shown only when the file has keys with no translation, and held only while it differs from what the pass was started with", "");
+        Program.Check(page.Contains("if (input.WithoutValue.Count == 0)", StringComparison.Ordinal) && page.IndexOf("if (input.WithoutValue.Count == 0)", StringComparison.Ordinal) < page.IndexOf("var tick = new CheckBox", StringComparison.Ordinal)
+                      && page.Contains("HeldSmart(path).TranslateCaptured = now == recorded.TranslateCaptured ? null : now;", StringComparison.Ordinal),
+            "the box is shown only when the file has texts with no translation (otherwise the card says where they come from), and held only while it differs from what the pass was started with", "");
         Program.Check(page.Contains("OptimizationFiles.Begin(folder, new OptimizationFiles.Options(TranslateCapturedNow(path, folder)));", StringComparison.Ordinal),
             "…and the start is the act that makes it real: it is recorded beside the pass", "");
 

@@ -299,8 +299,9 @@ public sealed class TranslationsWindow : Window
         _source.SelectionChanged += async (_, _) => await SearchAsync();
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        row.Children.Add(Labelled("Into", _target));
+        // the language a game is written in, then the one it is translated into: from one to the other, as every screen of the Manager reads them
         row.Children.Add(Labelled("From", _source));
+        row.Children.Add(Labelled("Into", _target));
 
         return row;
     }

@@ -163,8 +163,8 @@ public sealed class TranslationTestBlock : StackPanel
         // with a caption naming them in order, which asked the reader to work out which was which
         // — and the two are not interchangeable.
         Children.Add(Row("Languages",
-            Labelled("Into", _into),
             Labelled("From", _from),
+            Labelled("Into", _into),
             _testButton));
 
         // Why the Into language is missing from From: the mod never asks a model for English from

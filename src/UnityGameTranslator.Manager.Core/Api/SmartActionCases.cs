@@ -329,7 +329,9 @@ public static class SmartActionCases
                     Unit("textasset:SpriteAtlas|frames[*].name", new[] { "lantern_01", "lantern_02", "gate_open", "gate_closed", "moth_fly_03" }),
                 },
                 new Dictionary<string, bool> { ["field:DialogueLine"] = true, ["textasset:SpriteAtlas"] = false }),
-            FamilyWindow(read, $"{src.Language} sentences and {other.Language} sentences", new[]
+            // the second language is one a game's files may hold beside its own (a file per language): to be LEFT OUT, whatever the translation is into — said in the name,
+            // or the reader takes it for the target (« into Finnish, and it says French? »)
+            FamilyWindow(read, $"{src.Language} sentences, and a file in {other.Language} to leave out", new[]
                 {
                     Unit("field:ItemInfo:m_description", src.Items),
                     Unit("textasset:Notices_" + other.Code + "|lines[*].text", new[] { other.Sentences[0], other.Sentences[1], other.Sentences[2], other.Sentences[6] }),

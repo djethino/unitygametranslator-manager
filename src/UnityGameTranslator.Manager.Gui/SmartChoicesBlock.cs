@@ -197,15 +197,27 @@ public sealed class SmartChoicesBlock : StackPanel
         LanguageMark.Fill(from, SmartActionPhrases.Sources.Select(s => (s.Code, UnityGameTranslator.Common.Languages.NameOf(s.Code) ?? s.Language)));
         ModSettingControls.Select(into, all.FirstOrDefault(l => string.Equals(l.Name, tests.Target, StringComparison.OrdinalIgnoreCase)).Code);
         ModSettingControls.Select(from, SmartActionPhrases.SourceOf(tests.Source)?.Code);
-        into.SelectionChanged += (_, _) => { if (Tag(into) is { } code) { tests.Target = UnityGameTranslator.Common.Languages.NameOf(code) ?? code; tests.RefreshAll(); } };
+        // a target nobody wrote the writing tests for is SAID, never skipped in silence: its actions that write the translation would show no test of the target at all
+        var unwritten = Note("", Tone.Warning);
+        void SayUnwritten()
+        {
+            unwritten.Text = SmartActionPhrases.TargetOf(tests.Target) is null
+                ? $"No writing test exists for {tests.Target} yet: its actions are tested on the game's language and on the shape of a line only."
+                : "";
+            unwritten.IsVisible = unwritten.Text.Length > 0;
+        }
+        SayUnwritten();
+        into.SelectionChanged += (_, _) => { if (Tag(into) is { } code) { tests.Target = UnityGameTranslator.Common.Languages.NameOf(code) ?? code; SayUnwritten(); tests.RefreshAll(); } };
         from.SelectionChanged += (_, _) => { if (Tag(from) is { } code && SmartActionPhrases.SourceOf(code) is { } source) { tests.Source = source.Language; tests.RefreshAll(); } };
         return new StackPanel
         {
             Spacing = 4,
             Children =
             {
-                Row("Tests", Labelled("Into", into), Labelled("From", from)),
+                // from one language to the other, as every screen of the Manager reads them
+                Row("Tests", Labelled("From", from), Labelled("Into", into)),
                 Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English, or from French into English."),
+                unwritten,
             },
         };
     }

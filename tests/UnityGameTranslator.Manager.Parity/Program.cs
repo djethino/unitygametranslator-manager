@@ -31,6 +31,13 @@ internal static class Program
             File.WriteAllText(args[4], System.Text.Json.JsonSerializer.Serialize(new { instruction = c.Instruction, question = c.Question, schema = c.Schema, right = c.RightReply }));
             return 0;
         }
+        // --smart-judge <source> <target> <case name> <reply file>: the case's own verdict on a reply a server gave
+        if (args.Length > 4 && args[0] == "--smart-judge")
+        {
+            var c = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(args[1], args[2]).Single(x => x.Name == args[3]);
+            Console.WriteLine(c.Judge(File.ReadAllText(args[4])) ?? "right");
+            return 0;
+        }
         // --optimize-bench <translations file> <source> <target> [--people N]: the terms, checks and links of an optimization over a file, no model, questions counted
         if (args.Length > 3 && args[0] == "--optimize-bench") return OptimizeBench.Run(args);
         // --optimize-chain <translations file> <source> <target> [--people N]: the whole optimization and what Apply would write, no model

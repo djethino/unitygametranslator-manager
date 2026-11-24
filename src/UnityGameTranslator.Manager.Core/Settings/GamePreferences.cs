@@ -102,6 +102,9 @@ public sealed class GamePreference
     /// <summary>The model and level this game asks for every kind that has no choice of its own here (« All actions » of this game); never Smart defaults's.</summary>
     [JsonPropertyName("smart_own_all")] public SmartKindChoice? SmartOwnAll { get; set; }
 
+    /// <summary>How a line is asked in this game's passes (<see cref="SmartTuning"/>); read only when <see cref="UseSmartDefaults"/> is false. Null: as measured.</summary>
+    [JsonPropertyName("smart_own_tuning")] public SmartTuning? SmartOwnTuning { get; set; }
+
     /// <summary>
     /// What this game is about, in the words sent to the AI — the mod's game_context.
     ///
@@ -285,7 +288,7 @@ public sealed class GamePreference
     {
         nameof(Schema), nameof(ApplyModDefaults), nameof(HotkeyAtLastWrite), nameof(InstalledTranslationId),
         nameof(InstallTranslation), nameof(AdoptLoader), nameof(ModuleSource), nameof(ClassLibrarySource),
-        nameof(UseSmartDefaults), nameof(SmartOwn), nameof(SmartOwnAll),
+        nameof(UseSmartDefaults), nameof(SmartOwn), nameof(SmartOwnAll), nameof(SmartOwnTuning),
     };
 
     /// <summary>
@@ -366,6 +369,7 @@ public sealed class GamePreference
         UseSmartDefaults = UseSmartDefaults,
         SmartOwn = SmartOwn?.ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal),
         SmartOwnAll = SmartOwnAll?.Copy(),
+        SmartOwnTuning = SmartOwnTuning?.Copy(),
     };
 }
 

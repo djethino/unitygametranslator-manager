@@ -12,7 +12,7 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Through">The phase to run alone and stop at the end of, or null for the whole chain.</param>
 public sealed record OptimizationRequest(string GameName, string? SteamId, string Source, string Target, string Folder, string TranslationPath, bool TranslateCaptured, AiServerProbe Probe,
                                          SmartServer Server, Func<string, SmartChoice> ChoiceOf, string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
-                                         Func<string?>? GameRunning = null, CancellationToken GameStop = default);
+                                         Func<string?>? GameRunning = null, CancellationToken GameStop = default, LineSettings? Lines = null);
 
 /// <summary>
 /// RUNS AN OPTIMIZATION, as <see cref="SmartPassRunner"/> runs an extraction: every question through the one door (the ledger, the guard, the model), at low priority, with what was answered kept so that a pass stopped
@@ -47,7 +47,7 @@ public static class OptimizationRunner
             return new SmartPassOutcome(null, cannot, false, none, null);
         }
 
-        var context = new PassContext(request.GameName, request.Source, request.Target);
+        var context = new PassContext(request.GameName, request.Source, request.Target, request.Lines);
         using var halted = CancellationTokenSource.CreateLinkedTokenSource(stop, request.GameStop);
         var halt = halted.Token;
         var model = new PassModel(request.Probe, request.Server, request.ChoiceOf, context, halt, request.Wait, request.ServerNow) { GameRunning = request.GameRunning };

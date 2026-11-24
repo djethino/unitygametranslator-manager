@@ -36,6 +36,30 @@ internal static class SmartSettingsChecks
         public IEnumerable<(string Name, string Path)> RegisteredFonts() => Array.Empty<(string, string)>();
     }
 
+    /// <summary>How a line is asked in a pass: Smart defaults's tuning or the game's, the game's own context and strictness, and a change counted once.</summary>
+    public static void Tuning()
+    {
+        Program.Section("Smart settings: how a line is asked in a pass");
+        var measured = SmartResolver.TuningFor(new SmartSettings(), null, null).Lines(null, false);
+        Program.Check(measured == Extraction.LineSettings.Defaults, "nothing set: a pass asks as it always did (the mod's defaults)", measured.Said());
+
+        var defaults = new SmartSettings { Tuning = new SmartTuning { Temperature = 0.4, RepairTemperature = 0.6, Seed = 7, Attempts = 5 } };
+        var own = new SmartTuning { Temperature = 0.2, RepairTemperature = 0.3, Attempts = 2 };
+        Program.Check(SmartResolver.TuningFor(defaults, null, own).Temperature == 0.4 && SmartResolver.TuningFor(defaults, false, own).Temperature == 0.2
+                      && SmartResolver.TuningFor(defaults, false, null).Temperature == 0,
+            "a game that uses Smart defaults takes its tuning; one that does not takes its own, and none of its own is as measured — never Smart defaults's", "");
+
+        var lines = defaults.Tuning!.Lines("A detective game on an island.", true);
+        Program.Check(lines.GameContext == "A detective game on an island." && lines.StrictSourceLanguage && lines.Seed == 7 && lines.Attempts == 5 && lines.RepairTemperature == 0.6,
+            "the line settings carry the tuning and the game's own context and strictness", lines.Said());
+        Program.Check(SmartTuning.Defaults.Lines("  ", false).GameContext is null, "a blank context is no context", "");
+
+        Program.Check(SmartTuning.Same(null, SmartTuning.Defaults.Copy()) && !SmartTuning.Same(null, defaults.Tuning),
+            "nothing set and the measured values are the same tuning; another is not", "");
+        Program.Check(defaults.ChangesFrom(new SmartSettings()) == 1 && new SmartSettings { Tuning = SmartTuning.Defaults.Copy() }.ChangesFrom(new SmartSettings()) == 0,
+            "a tuning of its own counts one change in Apply (N); the measured values written out count none", "");
+    }
+
     public static void Keeping()
     {
         Program.Section("Smart settings: what the Manager's own AI uses");

@@ -33,6 +33,9 @@ public partial class MainWindow
         public bool? UseDefaults;
         public SmartKindChoice? OwnAll;
         public Dictionary<string, SmartKindChoice>? Own;
+        /// <summary>This game's tuning as changed on screen and not applied; <see cref="OwnTuningHeld"/> says whether one is held (null is a value: as measured).</summary>
+        public SmartTuning? OwnTuning;
+        public bool OwnTuningHeld;
         public IReadOnlyList<string> Models = Array.Empty<string>();
         public string ModelsSaid = "";
 
@@ -132,6 +135,16 @@ public partial class MainWindow
     private IReadOnlyDictionary<string, SmartKindChoice> SmartOwn(string path, GamePreference decided) =>
         HeldSmart(path).Own ?? decided.SmartOwn ?? new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);
 
+    private SmartTuning? SmartOwnTuning(string path, GamePreference decided) => HeldSmart(path) is { OwnTuningHeld: true } h ? h.OwnTuning : decided.SmartOwnTuning;
+
+    /// <summary>How a line is asked in this game's passes: the tuning on screen (Smart defaults's, or this game's), with what the game's own config says it is about and whether it skips lines in another language.</summary>
+    private LineSettings SmartLinesOf(GameReport report, GamePreference decided)
+    {
+        string path = report.Game.Path;
+        var ai = GameConfigWriter.ReadAi(path, InstalledDescriptor(report));
+        return SmartResolver.TuningFor(_settings.Current.Smart, SmartUsesDefaults(path, decided), SmartOwnTuning(path, decided)).Lines(ai.GameContext, ai.StrictSourceLanguage);
+    }
+
     /// <summary>The model chosen for a kind in this game, from what is on screen: the defaults, or this game's own choices.</summary>
     private SmartChoice SmartChoiceOf(string path, GamePreference decided, string kind) =>
         SmartResolver.For(kind, _settings.Current.Smart, SmartUsesDefaults(path, decided), SmartOwn(path, decided), SmartOwnAll(path, decided));
@@ -142,6 +155,7 @@ public partial class MainWindow
         int n = 0;
         if (SmartUsesDefaults(path, decided) != (decided.UseSmartDefaults ?? true)) n++;
         if (!SmartKindChoice.Same(SmartOwnAll(path, decided), decided.SmartOwnAll)) n++;
+        if (!SmartTuning.Same(SmartOwnTuning(path, decided), decided.SmartOwnTuning)) n++;
         var shown = SmartOwn(path, decided);
         var saved = decided.SmartOwn ?? new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);
         foreach (var kind in SmartKinds.All)
@@ -409,7 +423,8 @@ public partial class MainWindow
         {
             var all = smart.All is { IsSet: true } a ? $"{a.Model} (Reasoning {SmartEfforts.Label(a.Effort)})" : "Not set";
             int differ = smart.Kinds.Values.Count(k => k.IsSet);
-            panel.Children.Add(Note($"All actions: {all}" + (differ > 0 ? $". {differ} {(differ == 1 ? "action differs" : "actions differ")}." : "")));
+            panel.Children.Add(Note($"All actions: {all}" + (differ > 0 ? $". {differ} {(differ == 1 ? "action differs" : "actions differ")}." : "")
+                                    + (SmartTuning.Same(smart.Tuning, null) ? "" : " Advanced settings changed.")));
             var open = new Button { Content = "Open Smart defaults", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left };
             open.Click += async (_, _) => { await OpenSmartDefaultsAsync(); RedrawSmart(report); };
             panel.Children.Add(open);
@@ -422,7 +437,7 @@ public partial class MainWindow
         var said = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMuted"), Text = held.ModelsSaid, IsVisible = held.ModelsSaid.Length > 0 };
         var gear = new SpinningGear(string.Empty, size: 18) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0), IsVisible = false };
         var block = new SmartChoicesBlock("All actions of this game", refresh);
-        block.Load(SmartOwnAll(path, decided), id => SmartOwn(path, decided).GetValueOrDefault(id));
+        block.Load(SmartOwnAll(path, decided), id => SmartOwn(path, decided).GetValueOrDefault(id), SmartOwnTuning(path, decided));
         block.SetModels(held.Models);
         // each action's test on its row, with this game's choices as they are on screen (user, 2026-11-23)
         _smartBlocks[path] = block;
@@ -433,6 +448,9 @@ public partial class MainWindow
             var shown = block.Read();
             held.OwnAll = SmartKindChoice.Same(shown.All, decided.SmartOwnAll) ? null : shown.All ?? new SmartKindChoice();
             held.Own = SameOwn(shown.Kinds, decided.SmartOwn) ? null : shown.Kinds;
+            // a tuning is kept only when it differs from the applied one (manager-ui.md §1: a block fills its controls, a fill is no change)
+            held.OwnTuningHeld = !SmartTuning.Same(shown.Tuning, decided.SmartOwnTuning);
+            held.OwnTuning = held.OwnTuningHeld ? shown.Tuning : null;
             RedrawSmart(report);
         };
         UnityGameTranslator.Manager.Gui.Busy.OnClick(refresh, async () =>
@@ -471,8 +489,9 @@ public partial class MainWindow
             preference.SmartOwnAll = SmartOwnAll(path, decided) is { IsSet: true } all ? all.Copy() : null;
             var own = SmartOwn(path, decided).Where(p => p.Value.IsSet).ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal);
             preference.SmartOwn = own.Count == 0 ? null : own;
+            preference.SmartOwnTuning = SmartOwnTuning(path, decided)?.Copy();
             _preferences.Set(path, preference);
-            held.UseDefaults = null; held.OwnAll = null; held.Own = null;
+            held.UseDefaults = null; held.OwnAll = null; held.Own = null; held.OwnTuning = null; held.OwnTuningHeld = false;
             RedrawSmart(report);
         };
         return apply;
@@ -642,7 +661,7 @@ public partial class MainWindow
 
         var request = new SmartPassRequest(path, SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, inputs.From!, inputs.Into!, smartFolder, _smartProbe,
             inputs.Server, inputs.ChoiceOf, Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token);
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), Mine: mineLines, GameRunning: RunningGameName, GameStop: run.GameStop.Token, Lines: SmartLinesOf(report, decided));
         return () => SmartPassRunner.Run(request, null, run.Stop.Token);
     }
 
@@ -654,7 +673,7 @@ public partial class MainWindow
         var languages = SmartLanguagesOf(report);
         var request = new OptimizationRequest(SmartPassRequest.NameOf(report.Game), report.Game.SteamAppId, Languages.NameOf(languages.From)!, Languages.NameOf(languages.Into)!, folder, report.LocalTranslation!.Path!,
             TranslateCapturedNow(path, folder), _smartProbe, SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), kind => SmartChoiceOf(path, decided, kind), Through: through, Progress: run.Pass,
-            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), GameRunning: RunningGameName, GameStop: run.GameStop.Token);
+            Wait: run.Wait, ServerNow: () => SmartServers.For(_settings.Current.Smart, _settings.Current.AiUrl, _settings.Current.AiApiKey), GameRunning: RunningGameName, GameStop: run.GameStop.Token, Lines: SmartLinesOf(report, decided));
         // what was ticked is the pass's now: recorded with it HERE, where it is held (the runner records it again, the same), so what is held is no longer a difference
         OptimizationFiles.Begin(folder, new OptimizationFiles.Options(TranslateCapturedNow(path, folder)));
         held.TranslateCaptured = null;

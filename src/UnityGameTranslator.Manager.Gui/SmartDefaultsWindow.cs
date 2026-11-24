@@ -202,7 +202,7 @@ public sealed class SmartDefaultsWindow : Window
             _filling = false;
         }
 
-        _choices.Load(decided.All, id => decided.OwnChoiceFor(id));
+        _choices.Load(decided.All, id => decided.OwnChoiceFor(id), decided.Tuning);
         ShowServer();
         RefreshApply();
         RefreshTests();
@@ -324,6 +324,7 @@ public sealed class SmartDefaultsWindow : Window
         stored.Smart.AiApiKey = draft.AiApiKey;
         stored.Smart.All = draft.All;
         stored.Smart.Kinds = draft.Kinds;
+        stored.Smart.Tuning = draft.Tuning;
         _store.Save(stored);
 
         _saved.Text = count == 1 ? "1 change applied" : $"{count} changes applied";

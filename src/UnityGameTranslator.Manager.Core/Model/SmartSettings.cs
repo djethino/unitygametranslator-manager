@@ -99,6 +99,40 @@ public sealed class SmartKindChoice
 }
 
 /// <summary>
+/// HOW A LINE IS ASKED in a Smart pass: the warmth and seed of the first request and of the repairs, and how many requests a line may cost — common to every action
+/// (user, 2026-11-24: « communs », one set rather than one per action). Null fields are « as measured »: the values every pass used until they could be set
+/// (<see cref="Defaults"/>, the mod's own defaults). These are the MANAGER's: a pass runs with the game closed, and what suits a game while playing is the mod's
+/// (`ai_temperature` and the rest, Mod defaults).
+/// </summary>
+public sealed class SmartTuning
+{
+    /// <summary>What a pass uses when nothing is set: the deterministic first request, a little warmth to leave a failed one, the socle's attempts.</summary>
+    public static readonly SmartTuning Defaults = new() { Temperature = 0, RepairTemperature = 0.3, Seed = null, RepairSeed = null, Attempts = UnityGameTranslator.Common.Placeholders.MaxAttempts };
+
+    [JsonPropertyName("temperature")] public double Temperature { get; set; }
+    [JsonPropertyName("repair_temperature")] public double RepairTemperature { get; set; } = 0.3;
+    [JsonPropertyName("seed")] public int? Seed { get; set; }
+    [JsonPropertyName("repair_seed")] public int? RepairSeed { get; set; }
+    [JsonPropertyName("attempts")] public int Attempts { get; set; } = UnityGameTranslator.Common.Placeholders.MaxAttempts;
+
+    public SmartTuning Copy() => new() { Temperature = Temperature, RepairTemperature = RepairTemperature, Seed = Seed, RepairSeed = RepairSeed, Attempts = Attempts };
+
+    /// <summary>Whether two tunings ask the same way: null is <see cref="Defaults"/>, values compared as the socle clamps them.</summary>
+    public static bool Same(SmartTuning? a, SmartTuning? b)
+    {
+        a ??= Defaults; b ??= Defaults;
+        return UnityGameTranslator.Common.LineTranslation.ClampTemperature(a.Temperature) == UnityGameTranslator.Common.LineTranslation.ClampTemperature(b.Temperature)
+               && UnityGameTranslator.Common.LineTranslation.ClampTemperature(a.RepairTemperature) == UnityGameTranslator.Common.LineTranslation.ClampTemperature(b.RepairTemperature)
+               && a.Seed == b.Seed && a.RepairSeed == b.RepairSeed
+               && UnityGameTranslator.Common.LineTranslation.ClampAttempts(a.Attempts) == UnityGameTranslator.Common.LineTranslation.ClampAttempts(b.Attempts);
+    }
+
+    /// <summary>How a line of the game is asked with this tuning, told what the game is about and whether lines in another language are skipped (the game's own config).</summary>
+    public Extraction.LineSettings Lines(string? gameContext, bool strictSourceLanguage) =>
+        new(string.IsNullOrWhiteSpace(gameContext) ? null : gameContext, strictSourceLanguage, Temperature, Seed, RepairTemperature, RepairSeed, Attempts);
+}
+
+/// <summary>
 /// WHAT THE MANAGER'S OWN AI USES, global — its server, and per kind of action a model and a level. Not what the MOD uses in a game
 /// (<see cref="InstallerSettings.AiUrl"/> and the rest are Mod defaults's): the two are different questions and different models.
 ///
@@ -134,10 +168,14 @@ public sealed class SmartSettings
     /// <summary>What is chosen for a kind: its own, else All actions, else null.</summary>
     public SmartKindChoice? ChoiceFor(string kind) => OwnChoiceFor(kind) ?? (All is { IsSet: true } a ? a : null);
 
+    /// <summary>How a line is asked in every pass (<see cref="SmartTuning"/>); null: as measured (<see cref="SmartTuning.Defaults"/>).</summary>
+    [JsonPropertyName("tuning")] public SmartTuning? Tuning { get; set; }
+
     public SmartSettings Copy() => new()
     {
         AiUrl = AiUrl, AiApiKey = AiApiKey, All = All?.Copy(),
         Kinds = Kinds.ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal),
+        Tuning = Tuning?.Copy(),
     };
 
     /// <summary>How many things differ from what is decided: the server (its address or key), All actions, and each kind — the number <c>Apply (N)</c> shows.</summary>
@@ -149,11 +187,12 @@ public sealed class SmartSettings
         if (!SmartKindChoice.Same(All, decided.All)) n++;
         foreach (var kind in SmartKinds.All)
             if (!SmartKindChoice.Same(OwnChoiceFor(kind.Id), decided.OwnChoiceFor(kind.Id))) n++;
+        if (!SmartTuning.Same(Tuning, decided.Tuning)) n++;
         return n;
     }
 
-    /// <summary>Whether anything is chosen at all: a server, All actions or a kind.</summary>
-    [JsonIgnore] public bool IsEmpty => !HasOwnServer && All is not { IsSet: true } && !Kinds.Values.Any(k => k.IsSet);
+    /// <summary>Whether anything is chosen at all: a server, All actions, a kind or a tuning of its own.</summary>
+    [JsonIgnore] public bool IsEmpty => !HasOwnServer && All is not { IsSet: true } && !Kinds.Values.Any(k => k.IsSet) && SmartTuning.Same(Tuning, null);
 }
 
 /// <summary>Where a kind's choice comes from: this game's own, Smart defaults, or nowhere.</summary>
@@ -178,6 +217,10 @@ public static class SmartResolver
         if (defaults.OwnChoiceFor(kind) is { } c) return new SmartChoice(c, SmartChoiceSource.SmartDefaults);
         return defaults.All is { IsSet: true } all ? new SmartChoice(all, SmartChoiceSource.AllActions) : new SmartChoice(null, SmartChoiceSource.NotSet);
     }
+
+    /// <summary>How a line is asked in this game: its own tuning when it does not use Smart defaults (none of its own: as measured), else Smart defaults's (none: as measured).</summary>
+    public static SmartTuning TuningFor(SmartSettings defaults, bool? useDefaults, SmartTuning? gameOwn) =>
+        (useDefaults == false ? gameOwn : defaults.Tuning) ?? SmartTuning.Defaults;
 }
 
 /// <summary>Where the server a kind is asked of comes from.</summary>

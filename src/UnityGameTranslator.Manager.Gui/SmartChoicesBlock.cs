@@ -12,7 +12,7 @@ namespace UnityGameTranslator.Manager.Gui;
 
 /// <summary>
 /// WHICH MODEL, AND HOW HARD IT REASONS, for the Manager's own AI: one row for « All actions » and a folded « Per action » with a row
-/// for each of the eight kinds (<see cref="SmartKinds"/>).
+/// for each of the eight kinds (<see cref="SmartKinds"/>), then a folded « Advanced »: how a line is asked, common to every action (<see cref="SmartTuning"/>).
 ///
 /// 🔴 **One block, two screens** (2026-11-14): the window of Smart defaults and the Smart tab of a game both hold their choices in this
 /// shape — two blocks that do the same thing are read in the same order. The block keeps nothing on disk: it shows what it is given
@@ -102,6 +102,7 @@ public sealed class SmartChoicesBlock : StackPanel
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Children.Add(_perAction);
+        Children.Add(AdvancedRows());
 
         _allModel.SelectionChanged += (_, _) => OnPicked();
         _allEffort.SelectionChanged += (_, _) => OnPicked();
@@ -122,16 +123,96 @@ public sealed class SmartChoicesBlock : StackPanel
         return panel;
     }
 
+    // ── Advanced: how a line is asked, common to every action (SmartTuning) ──────────────────────
+
+    private readonly SearchPicker _temperature = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
+    private readonly SearchPicker _repairTemperature = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
+    private readonly SearchPicker _attempts = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
+    private readonly TextBox _seed = new() { Width = 120, Watermark = "None" };
+    private readonly TextBox _repairSeed = new() { Width = 120, Watermark = "None" };
+    private readonly TextBlock _advancedHeader = new() { Text = "Advanced", FontSize = 12, Foreground = Palette.Of("TextSecondary") };
+
+    /// <summary>The warmths offered: the range the socle clamps to (0 to 2), finely where answers change most.</summary>
+    private static readonly double[] Warmths = { 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.5, 2 };
+
+    /// <summary>
+    /// « Advanced », folded: the warmth and seed of a line's first request and of its repairs, and how many requests a line may cost — the same for every action
+    /// (user, 2026-11-24). Each list says which value is the measured one; « None » for a seed is no seed sent.
+    /// </summary>
+    private Control AdvancedRows()
+    {
+        FillNumbers(_temperature, Warmths.Select(w => (w, w)), SmartTuning.Defaults.Temperature, null);
+        FillNumbers(_repairTemperature, Warmths.Select(w => (w, w)), SmartTuning.Defaults.RepairTemperature, null);
+        FillNumbers(_attempts, Enumerable.Range(1, 10).Select(n => ((double)n, (double)n)), SmartTuning.Defaults.Attempts, null);
+        _temperature.SelectionChanged += (_, _) => OnPicked();
+        _repairTemperature.SelectionChanged += (_, _) => OnPicked();
+        _attempts.SelectionChanged += (_, _) => OnPicked();
+        _seed.TextChanged += (_, _) => OnPicked();
+        _repairSeed.TextChanged += (_, _) => OnPicked();
+
+        var body = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Row("First request", Labelled("Temperature", _temperature), Labelled("Seed", _seed)),
+                Row("Repair", Labelled("Temperature", _repairTemperature), Labelled("Seed", _repairSeed)),
+                Row("Requests per line", _attempts),
+                Note("For every action. A repair asks again a line whose answer was refused. Higher temperature gives more varied answers. The same seed gives the same answer again, on the servers that support it."),
+            },
+        };
+        return new Expander { Header = _advancedHeader, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch };
+    }
+
+    /// <summary>A list of numbers, the measured one said beside its value (« 0 (default) »), the given one selected.</summary>
+    private static void FillNumbers(SearchPicker box, IEnumerable<(double Value, double Shown)> values, double measured, double? chosen)
+    {
+        box.Items.Clear();
+        foreach (var (value, shown) in values)
+            box.Items.Add(new Choice(value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                shown.ToString(System.Globalization.CultureInfo.InvariantCulture) + (value == measured ? " (default)" : "")));
+        ModSettingControls.Select(box, (chosen ?? measured).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static int? SeedOf(TextBox box) => int.TryParse(box.Text?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : null;
+
+    private static double NumberOf(SearchPicker box, double measured) =>
+        double.TryParse(Tag(box), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : measured;
+
+    /// <summary>The tuning on screen; null when it is the measured one (nothing of its own to keep).</summary>
+    private SmartTuning? ReadTuning()
+    {
+        var d = SmartTuning.Defaults;
+        var shown = new SmartTuning
+        {
+            Temperature = NumberOf(_temperature, d.Temperature), RepairTemperature = NumberOf(_repairTemperature, d.RepairTemperature),
+            Seed = SeedOf(_seed), RepairSeed = SeedOf(_repairSeed), Attempts = (int)NumberOf(_attempts, d.Attempts),
+        };
+        return SmartTuning.Same(shown, null) ? null : shown;
+    }
+
+    private void LoadTuning(SmartTuning? tuning)
+    {
+        var d = SmartTuning.Defaults;
+        var t = tuning ?? d;
+        ModSettingControls.Select(_temperature, t.Temperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        ModSettingControls.Select(_repairTemperature, t.RepairTemperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        ModSettingControls.Select(_attempts, ((double)t.Attempts).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _seed.Text = t.Seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        _repairSeed.Text = t.RepairSeed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        _advancedHeader.Text = SmartTuning.Same(tuning, null) ? "Advanced" : "Advanced (changed)";
+    }
+
     /// <summary>The models the server holds, offered by every list. What is already chosen stays chosen even when the server no longer lists it.</summary>
     public void SetModels(IReadOnlyList<string> models)
     {
         _models = models;
         var current = Read();
-        Load(current.All, id => current.OwnChoiceFor(id));
+        Load(current.All, id => current.OwnChoiceFor(id), current.Tuning);
     }
 
     /// <summary>Puts a stored choice on screen. Nothing is raised: this is the screen being filled, not somebody choosing.</summary>
-    public void Load(SmartKindChoice? all, Func<string, SmartKindChoice?> own)
+    public void Load(SmartKindChoice? all, Func<string, SmartKindChoice?> own, SmartTuning? tuning)
     {
         _filling = true;
         try
@@ -146,6 +227,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 Fill(model, SameAsAll, choice is { IsSet: true } ? choice.Model : null);
                 FillLevels(effort, kind.Id, choice is { IsSet: true } ? choice.Effort : null);
             }
+            LoadTuning(tuning);
         }
         finally
         {
@@ -261,6 +343,7 @@ public sealed class SmartChoicesBlock : StackPanel
             var choice = ChoiceOf(_own[kind.Id].Model, _own[kind.Id].Effort);
             if (choice.IsSet) shown.Kinds[kind.Id] = choice;
         }
+        shown.Tuning = ReadTuning();
         return shown;
     }
 
@@ -270,12 +353,14 @@ public sealed class SmartChoicesBlock : StackPanel
         var shown = Read();
         target.All = shown.All is { IsSet: true } ? shown.All : null;
         target.Kinds = shown.Kinds;
+        target.Tuning = shown.Tuning;
     }
 
     private void OnPicked()
     {
         if (_filling) return;
         ShowEnabled();
+        _advancedHeader.Text = ReadTuning() is null ? "Advanced" : "Advanced (changed)";
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

@@ -28,7 +28,6 @@ public static class SmartPassPlan
         "Capital letters are checked only if the game's language has them.",
         "A word translated two ways is found only in languages with spaces between words.",
         "Words with long endings (Finnish, Turkish, Arabic) are often missed by the checks.",
-        "The AI settings are UGT Mod's defaults, not this game's.",
     };
 
     /// <summary>
@@ -89,10 +88,12 @@ public static class SmartPassPlan
 /// <param name="ServerNow">The server and key as the settings hold them now, read at each try; null: the one given at the start.</param>
 /// <param name="GameRunning">The name of a game that is running now, or null (<see cref="PassModel.GameRunning"/>): looked at before every request; one running pauses the pass and gives the server back. Null: not looked at (the checks, the command line).</param>
 /// <param name="GameStop">Cancelled by the screen the moment it sees a game start: the question in flight is cut and its connection closed (what a Pause does), the model is let go, and the pass says it is paused for a game. Without it a game that starts while a question is being answered waits for that answer, and a server that must free memory for the game waits for the same answer: both wait.</param>
+/// <param name="Lines">How a line of the game is asked: the tuning of Smart defaults or of this game (<see cref="Model.SmartTuning"/>), with the game's own context and strictness; null: as measured.</param>
 /// <param name="Mine">The lines of the translation a person already made (<see cref="ColdChainInput.Mine"/>): the ones they stand behind are never asked, and what they write for a term decides it.</param>
 public sealed record SmartPassRequest(string GamePath, string GameName, string? SteamId, string Source, string Target, string Folder, AiServerProbe Probe,
                                       SmartServer Server, Func<string, SmartChoice> ChoiceOf, string TranslationFile = "translation.json", string? Through = null, PassProgress? Progress = null, PassWait? Wait = null, Func<SmartServer>? ServerNow = null,
-                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null, CancellationToken GameStop = default)
+                                      IReadOnlyList<KeyValuePair<string, UnityGameTranslator.Common.TranslationLine>>? Mine = null, Func<string?>? GameRunning = null, CancellationToken GameStop = default,
+                                      LineSettings? Lines = null)
 {
     /// <summary>
     /// THE NAME A PASS GIVES OF A GAME — to the model, in every question that names it, and in the file it writes: what Unity recorded (`app.info`), the name the mod itself sends
@@ -148,7 +149,7 @@ public static class SmartPassRunner
             return new SmartPassOutcome(null, cannot, false, none, null);
         }
 
-        var context = new PassContext(request.GameName, request.Source, request.Target);
+        var context = new PassContext(request.GameName, request.Source, request.Target, request.Lines);
         // the person's stop and a game's start cut the same way: the request in flight is cancelled, so its connection is closed
         using var halted = CancellationTokenSource.CreateLinkedTokenSource(stop, request.GameStop);
         var halt = halted.Token;

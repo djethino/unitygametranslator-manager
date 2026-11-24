@@ -45,7 +45,8 @@ public partial class MainWindow
         string? refusal = refusals.Count > 0 ? refusals[0].Text : null;
         var phases = PhaseStates.Of(operation, folder, operation == SmartOperations.Extraction && HeldTranslation(report) is not null ? SmartStartOf(path) : null);
         bool known = !Spaces.IsBlank(needs.From) && !Spaces.IsBlank(needs.Into);
-        var context = known ? new PassContext(report.Game.Name, needs.From!, needs.Into!) : null;
+        // the same context the pass is started with, line settings included: answers made with another warmth or another context are another question's
+        var context = known ? new PassContext(report.Game.Name, needs.From!, needs.Into!, SmartLinesOf(report, decided)) : null;
         var kept = new Dictionary<string, SmartReuse?>();
         foreach (var status in phases) kept[status.Phase.Id] = context is null ? null : SmartGameState.ReuseFor(folder, operation, context, needs.ChoiceOf, status.Phase.Steps);
         var withAnswers = phases.Where(p => kept[p.Phase.Id] is { Usable: > 0 }).ToDictionary(p => p.Phase.Id, p => kept[p.Phase.Id]!.Usable, StringComparer.Ordinal);

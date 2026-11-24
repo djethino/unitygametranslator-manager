@@ -30,7 +30,9 @@ public sealed class SmartActionTest
     private CancellationTokenSource? _stop;
 
     private readonly Button _button = new() { Content = "Test", FontSize = 12 };
-    private readonly TextBlock _cost = Note("");
+    private readonly TextBlock _cost = CenteredNote();
+
+    private static TextBlock CenteredNote() { var note = Note(""); note.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; return note; }
     private readonly StackPanel _output = new() { Spacing = 6 };
 
     /// <summary>The controls the row shows: the button with its cost, then what the last run came to.</summary>
@@ -56,7 +58,8 @@ public sealed class SmartActionTest
         View = new StackPanel
         {
             Spacing = 4,
-            Children = { new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Children = { _button, _cost } }, _output },
+            // the count of questions and tokens on the button's line, centred on it in height, and the line set apart from the action's explanation above (user, 2026-11-24)
+            Children = { new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Margin = new Avalonia.Thickness(0, 6, 0, 0), Children = { _button, _cost } }, _output },
         };
         Refresh();
     }

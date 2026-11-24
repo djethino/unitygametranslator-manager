@@ -24,10 +24,11 @@ public static class SmartPassPlan
     /// <summary>What a pass leaves out, in words a person reads: each line is true of the file it makes today.</summary>
     public static readonly IReadOnlyList<string> NotDoneYet = new[]
     {
-        "Names, capital letters and the same text in other cases are checked only when the game's own language is written with capital letters.",
-        "Words that the game translates two ways are looked for only in languages written with spaces between words.",
-        "A word with a long ending or a prefix glued to it (Finnish, Turkish, Arabic) is not found in a translation, so the checks that rely on finding it do not see it.",
-        "This game's translation settings are not read: temperature 0, no seed, and the attempts UGT Mod uses by default.",
+        // 🔴 one short fact each, in the words every program uses (user, 2026-11-24: « si tu écris un livre personne va comprendre en dehors des anglais »)
+        "Capital letters are checked only if the game's language has them.",
+        "A word translated two ways is found only in languages with spaces between words.",
+        "Words with long endings (Finnish, Turkish, Arabic) are often missed by the checks.",
+        "The AI settings are UGT Mod's defaults, not this game's.",
     };
 
     /// <summary>

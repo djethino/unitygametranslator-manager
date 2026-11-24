@@ -216,7 +216,7 @@ public partial class MainWindow
         // what a pass leaves out, said here, where the eye is before the click
         var notYet = new StackPanel { Spacing = 4 };
         foreach (var line in SmartPassPlan.NotDoneYet) notYet.Children.Add(Note(line));
-        yield return Card("Not done yet", "A pass today gives a first translation, not a finished one.", notYet);
+        yield return Card("Limits", "The file is a first draft. Read it before you publish it.", notYet);
 
         // how the pass starts, said before the act, on a game that already has a translation
         if (StartChoiceBlock(report, running) is { } startChoice) yield return Card("Start", null, startChoice);

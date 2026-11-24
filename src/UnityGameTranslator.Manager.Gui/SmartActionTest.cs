@@ -193,11 +193,16 @@ public sealed class SmartActionTest
         });
         foreach (var c in action.Cases)
         {
+            // a case judged on its shape only says so, shows the answer to read, and the model's own mark beside it — never in place of a verdict (as the translation test)
             string line = c.Refusal is not null ? $"{c.Case.Name}: {c.Refusal}"
                 : c.Failure is not null ? $"{c.Case.Name}: {c.Failure}"
+                : c.Case.Rating is { } rating ? $"{c.Case.Name}: {rating.Source} → {rating.TextOf(c.Reply ?? "")}, right shape ({c.Elapsed.TotalSeconds:F1}s)"
+                    + (c.SelfAssessment is { } own ? $" · self-assessment: {own}/10" : "")
                 : $"{c.Case.Name}: right ({c.Elapsed.TotalSeconds:F1}s)";
             body.Children.Add(new TextBlock { Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(c.Right ? "TextMuted" : "StatusError") });
         }
+        if (action.Cases.Any(c => c.Case.Rating is not null && c.Refusal is null))
+            body.Children.Add(Note($"No one wrote the expected words in {action.Cases.First(c => c.Case.Rating is not null).Case.Context.TargetLanguage}: these answers are checked on their shape only. Read them. The self-assessment is the model's own opinion, not a test result."));
         if (action.Verdict == ActionVerdict.ServerRefused)
             body.Children.Add(Note("This says nothing of the model: the server did not take the request. A pass would leave these questions unanswered.", Tone.Warning));
         return Card(body);

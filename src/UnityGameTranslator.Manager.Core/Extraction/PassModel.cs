@@ -226,6 +226,16 @@ public sealed class PassModel
             return self;
         };
 
+    /// <summary>
+    /// The mark, out of 10, the model chosen for a step gives an answer of its own (<see cref="AiServerProbe.RateAsync"/>, the translation test's self-assessment): asked of a test's answer
+    /// nobody wrote the right words for. Null when it gave no mark. Never a verdict (<see cref="ModelTestResult.SelfAssessment"/>).
+    /// </summary>
+    public int? Rate(string step, string sourceLanguage, string targetLanguage, string source, string answer)
+    {
+        var server = Server;
+        return _probe.RateAsync(server.Url!, Choice(step).Model, sourceLanguage, targetLanguage, source, answer, _stop, server.Key).GetAwaiter().GetResult();
+    }
+
     /// <summary>One question of a step, put to the model chosen for it. Throws <see cref="PassRefused"/> when it cannot be asked.</summary>
     public string Ask(string step, string question) => AskWith(step, question, _ => null);
 

@@ -76,7 +76,7 @@ public static class TemplateInduction
             bool Fixed(string n) => t.Lists.TryGetValue(n, out var l) && l.Values.Count(v => v.Length > 0) == 1;
             var (system, user) = t.OpenType == null
                 ? TemplateWitnesses.Question(language, TemplateWitnesses.Described(game, t), source, TemplateKeys.SlotsOf(t.Key).Distinct().Select(n =>
-                    Fixed(n) ? (t.Lists[n].Values.First(v => v.Length > 0), "a word of the game itself: translate it as the name needs") : (parts[n], n)))
+                    Fixed(n) ? (t.Lists[n].Values.First(v => v.Length > 0), TemplateWitnesses.FixedWord) : (parts[n], n)))
                 : TemplateWitnesses.Question(language, openDescribed[t.Key], source, parts.Select(p => (p.Value, p.Key == "T0" ? "the item's name" : p.Key)));
             // kept apart from the answers to the question that gave the word's translation (the cache is keyed by this)
             return askWhole(TemplateKeys.SlotsOf(t.Key).Any(Fixed) ? source + "\u0001fixed-word" : source, system, user);

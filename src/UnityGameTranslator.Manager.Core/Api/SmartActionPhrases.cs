@@ -52,12 +52,15 @@ public sealed record TargetFacts(string Language, string Iron, string Silver, st
 /// The source side of the cases that write in a target: the two terms with their lines (the term between asterisks), the two glued names, the two words whose
 /// translations are compared. English for every target but English.
 /// </summary>
-public sealed record SourceWords(string Language, string Iron, string[] IronLines, string Silver, string[] SilverLines, string SilverKey, string IronSword, string LampWord, string RightWord)
+/// <param name="Key">The item of <paramref name="SilverKey"/>, as the game writes it: a piece of the name, given untranslated when no target facts are written.</param>
+/// <param name="Sword">The item of <paramref name="IronSword"/>, likewise.</param>
+public sealed record SourceWords(string Language, string Iron, string[] IronLines, string Silver, string[] SilverLines, string SilverKey, string IronSword, string LampWord, string RightWord,
+                                 string Key, string Sword)
 {
     public static readonly SourceWords English = new("English",
         "Iron", new[] { "A sword made of *Iron*.", "You need *Iron* to craft this.", "The *Iron* gate is rusted." },
         "Silver", new[] { "The *Silver* key opens the cellar.", "A ring of *Silver*.", "Polish the *Silver* before the guests come." },
-        "Silver Key", "Iron Sword", "lantern", "right");
+        "Silver Key", "Iron Sword", "lantern", "right", "Key", "Sword");
 }
 
 /// <summary>The phrasebooks: the sources a game may be written in, the targets the site is translated into.</summary>
@@ -228,7 +231,7 @@ public static class SmartActionPhrases
             From: new SourceWords("French",
                 "Fer", new[] { "Une épée en *Fer*.", "Il faut du *Fer* pour fabriquer ceci.", "Le portail en *Fer* est rouillé." },
                 "Argent", new[] { "La clé en *Argent* ouvre la cave.", "Une bague en *Argent*.", "Faites briller l'*Argent* avant l'arrivée des invités." },
-                "Clé d'argent", "Épée de fer", "lanterne", "pièce")),
+                "Clé d'argent", "Épée de fer", "lanterne", "pièce", "Clé", "Épée")),
 
         new TargetFacts("German", Iron: "Eisen", Silver: "Silber", WrongMetal: "Gold", Key: "Schlüssel", Sword: "Schwert",
             SilverKey: "Silberschlüssel", SilverKeyOrder: new[] { "Silber", "schlüssel" }, IronSword: "Eisenschwert", IronSwordOrder: new[] { "Eisen", "schwert" },

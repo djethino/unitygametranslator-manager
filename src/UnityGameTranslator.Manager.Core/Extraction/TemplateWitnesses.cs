@@ -73,6 +73,9 @@ public static class TemplateWitnesses
 
     internal static bool HasLetter(string s) => s.Any(IsLetter);
 
+    /// <summary>What a piece of a name is said to be when it is given as the game writes it, not translated: the model writes its translation as the name needs it.</summary>
+    public const string FixedWord = "a word of the game itself: translate it as the name needs";
+
     private static readonly Regex WrittenSlot = new(@"\[!L\*([^\]:]+)(?::([^\]=]+)(?:=([^\]]+))?)?\]", RegexOptions.Compiled);
 
     /// <summary>The value more than half of <paramref name="values"/> hold; null when none does.</summary>

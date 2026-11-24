@@ -17,7 +17,17 @@ namespace UnityGameTranslator.Manager.Core.Api;
 /// the model sends; for a free step (a line, a term, a whole name) it is what the mod's path gives back to the judge (<c>LineHandler.Answer</c>: markers decoded, the answer put in shape).</param>
 /// <param name="WrongReply">A reply that is well-formed and wrong.</param>
 /// <param name="Context">The invented game the case is asked about, with its two languages: the pass's instruction is built for it, and the runner asks through a door made for it.</param>
-public sealed record SmartActionCase(string Step, string Name, string Question, Func<string, string?> Judge, string RightReply, string WrongReply, PassContext Context)
+/// <summary>
+/// A case whose answer nobody wrote (a target with no facts, <see cref="SmartActionPhrases.TargetOf"/>): its judge holds only the SHAPE, so the answer is shown and marked by the model itself,
+/// as the translation test does (<see cref="AiServerProbe.RateAsync"/>, <see cref="ModelTestResult.SelfAssessment"/>): never a verdict, a reading aid.
+/// </summary>
+/// <param name="SourceLanguage">The language of <paramref name="Source"/>.</param>
+/// <param name="Source">The text the answer translates (the term, the name as the game shows it).</param>
+/// <param name="TextOf">The words of the answer to mark (its term, its name), or null when there are none.</param>
+public sealed record SmartRating(string SourceLanguage, string Source, Func<string, string?> TextOf);
+
+/// <param name="Rating">Set when the answer is judged on its shape only: it is shown, and the model marks it (null: the judge knows the right answer).</param>
+public sealed record SmartActionCase(string Step, string Name, string Question, Func<string, string?> Judge, string RightReply, string WrongReply, PassContext Context, SmartRating? Rating = null)
 {
     private PassStep Spec => PassSteps.Of(Step) ?? throw new InvalidOperationException($"no step {Step} in the pass");
 
@@ -274,6 +284,43 @@ public static class SmartActionCases
             right, wrong, ctx);
     }
 
+    /// <summary>
+    /// A glued name in a target with no facts: the pieces are given as the game writes them (<see cref="TemplateWitnesses.FixedWord"/>, a question the induction asks), and the answer must be
+    /// a name — words, not a sentence, not the name given back. What it says is the model's to mark and the reader's to judge.
+    /// </summary>
+    private static SmartActionCase WholeShape(PassContext ctx, string name, string source, params string[] pieces)
+    {
+        var (system, user) = TemplateWitnesses.Question(ctx.TargetLanguage, "The game builds each item name from a material and an item.", source,
+            pieces.Select(p => (p, TemplateWitnesses.FixedWord)).ToArray());
+        string? Written(string reply) => WholeQuestion.Name(reply, source) is { } w && !string.Equals(w, source, StringComparison.OrdinalIgnoreCase) && IsName(w) ? w : null;
+        return new SmartActionCase("wholes", name, WholeQuestion.Key(system, user),
+            reply => WholeQuestion.Name(reply, source) is not { } written ? "answered nothing, or the name as the game shows it"
+                : string.Equals(written, source, StringComparison.OrdinalIgnoreCase) ? "gave the name back as the game shows it, not translated"
+                : !IsName(written) ? $"\"{written}\" is not a name: a sentence, or more than one line" : null,
+            "Argentum Clavis", source, ctx, new SmartRating(ctx.SourceLanguage, source, Written));
+    }
+
+    /// <summary>A term in a target with no facts: the answer must be one term, not the source word given back. What it says is the model's to mark and the reader's to judge.</summary>
+    private static SmartActionCase TermShape(PassContext ctx, string name, string term, params string[] texts)
+    {
+        var holder = new GlossaryHolder(term.ToLowerInvariant(), term, TermKind.BetweenDelimiters, texts);
+        string question = LineQuestion.Key(GlossaryQuestions.Question(holder), GlossaryQuestions.Note(holder, ctx.TargetLanguage, _ => null, GlossaryQuestions.Asked));
+        string? Word(string reply) => GlossaryQuestions.WordOf(reply) is { } w && !string.Equals(w, term, StringComparison.OrdinalIgnoreCase) && IsName(w) ? w : null;
+        return new SmartActionCase("glossary", name, question,
+            reply => GlossaryQuestions.WordOf(reply) is not { } word ? "answered nothing"
+                : string.Equals(word, term, StringComparison.OrdinalIgnoreCase) ? $"gave {term} back, not translated"
+                : !IsName(word) ? $"\"{word}\" is not a term: a sentence, or more than one line" : null,
+            "*Ferrum*", "*" + term + "*", ctx, new SmartRating(ctx.SourceLanguage, term, Word));
+    }
+
+    /// <summary>Words of a name, not a sentence: on one line, ending on a letter or a digit (Unicode's, never the runtime's), whatever the script.</summary>
+    private static bool IsName(string text)
+    {
+        if (text.Length == 0 || text.IndexOf('\n') >= 0) return false;
+        int last = char.IsLowSurrogate(text[^1]) && text.Length > 1 ? text.Length - 2 : text.Length - 1;
+        return UnicodeCategories.IsLetter(char.ConvertToUtf32(text, last)) || UnicodeCategories.Of(text, last) == "Nd";
+    }
+
     private static SmartActionCase Term(PassContext ctx, string name, string term, string expected, string wrongWord, params string[] texts)
     {
         var holder = new GlossaryHolder(term.ToLowerInvariant(), term, TermKind.BetweenDelimiters, texts);
@@ -410,6 +457,18 @@ public static class SmartActionCases
             cases.Add(Term(write, "a second term with one translation", from.Silver, facts.Silver, facts.WrongMetal, from.SilverLines));
             cases.Add(Lexicon(write, "two names for one object", true, from.LampWord, facts.Lamp.One, facts.Lamp.Other, facts.Lamp.Lines));
             cases.Add(Lexicon(write, "two senses of an ordinary word", false, from.RightWord, facts.Right.Side, facts.Right.Correct, facts.Right.Lines));
+        }
+        else
+        {
+            // 🔴 A TARGET NOBODY WROTE FACTS FOR (user, 2026-11-24: « le but est que l'utilisateur sache si ça va marcher dans sa langue »): the same questions, in THAT language, judged on their
+            // shape — a word, a name, not the source given back — and the answer shown with the model's own mark, as the translation test does. The lexicon cannot be: its question shows
+            // lines already written in the target, and nobody wrote them (said on the screen, SmartChoicesBlock).
+            var from = SourceWords.English;
+            var write = ContextOf(from.Language, target);
+            cases.Add(WholeShape(write, "a name written from a material and an item", from.SilverKey, from.Silver, from.Key));
+            cases.Add(WholeShape(write, "a second name written from a material and an item", from.IronSword, from.Iron, from.Sword));
+            cases.Add(TermShape(write, "a term with one translation", from.Iron, from.IronLines));
+            cases.Add(TermShape(write, "a second term with one translation", from.Silver, from.SilverLines));
         }
 
         return cases;

@@ -206,7 +206,7 @@ public sealed class PrototypeModel
         if (!shown.Success) throw new QuestionNotRecorded(question, "the record of the whole names", null, 0, "the question does not say the name the game shows");
         string key = shown.Groups[1].Value
                      + (system.StartsWith("You write the names of characters for a video game", StringComparison.Ordinal) ? "\u0001name-no-pieces"
-                         : user.Contains("(a word of the game itself: translate it as the name needs)", StringComparison.Ordinal) ? "\u0001fixed-word" : "");
+                         : user.Contains("(" + TemplateWitnesses.FixedWord + ")", StringComparison.Ordinal) ? "\u0001fixed-word" : "");
         return _wholes.TryGetValue(key, out var written) ? written ?? "" : throw new QuestionNotRecorded(question, "the record of the whole names", null, 0, "none under " + key);
     }
 

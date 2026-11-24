@@ -37,7 +37,12 @@ internal static class SmartActionCasesChecks
                 if (c.Judge(c.RightReply) is { } refused || c.Judge(c.WrongReply) is null || c.Judge("I think it is yes.") is null)
                     faults.Add($"{source}>{target} {c.Step}/{c.Name}: right {c.Judge(c.RightReply) ?? "accepted"}, wrong {(c.Judge(c.WrongReply) is null ? "accepted" : "refused")}");
             bool written = SmartActionPhrases.TargetOf(target) is not null;
-            if (all.Any(c => c.Step is "glossary" or "wholes" or "lexicon") != written) faults.Add($"{source}>{target}: the cases that write in the target are asked {(written ? "not at all" : "with no facts written")}");
+            // a target with facts: judged on them, no mark; one with none: terms and names asked all the same, on their shape, marked by the model; the lexicon only where lines are written
+            var writing = all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").ToList();
+            if (written && (writing.Count == 0 || writing.Any(c => c.Rating is not null))) faults.Add($"{source}>{target}: a target with facts is not judged on them");
+            if (!written && (!writing.Any(c => c.Step == "glossary") || !writing.Any(c => c.Step == "wholes") || writing.Any(c => c.Step == "lexicon") || writing.Any(c => c.Rating is null)))
+                faults.Add($"{source}>{target}: a target with no facts does not get its terms and names checked on their shape, marked, and no lexicon");
+            if (!written && writing.Any(c => c.Rating!.TextOf(c.RightReply) is null || c.Rating.TextOf(c.WrongReply) is not null)) faults.Add($"{source}>{target}: what is marked is not the answer of the right shape");
             if (all.Where(c => c.Step is "glossary" or "wholes" or "lexicon").Any(c => c.Context.SourceLanguage != (target == "English" ? "French" : "English"))) faults.Add($"{source}>{target}: a case that writes in the target is not asked from English (from French into English)");
             if (all.Where(c => c.Step is not ("glossary" or "wholes" or "lexicon")).Any(c => c.Context.SourceLanguage != source)) faults.Add($"{source}>{target}: a case that reads the game is not asked in its language");
         }

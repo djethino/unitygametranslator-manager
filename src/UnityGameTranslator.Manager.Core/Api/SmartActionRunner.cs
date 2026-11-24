@@ -6,7 +6,8 @@ namespace UnityGameTranslator.Manager.Core.Api;
 /// <summary>What one case came to: the reply read by the chain's own reading, how long it took, and why there is no verdict when there is none.</summary>
 /// <param name="Failure">Null when the reply is right; what is wrong with it otherwise. Null too when <see cref="Refusal"/> is set: nothing was judged.</param>
 /// <param name="Refusal">Why the server gave nothing: it refused our request (the schema, a parameter), or said nothing. Null when it replied.</param>
-public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed)
+/// <param name="SelfAssessment">For a case judged on its shape only (<see cref="SmartActionCase.Rating"/>): the model's own mark of its answer, out of 10, or null. Never a verdict.</param>
+public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null)
 {
     public bool Right => Refusal is null && Failure is null;
 }
@@ -57,7 +58,9 @@ public static class SmartActionRunner
 {
     /// <summary>What a run costs, counted from the cases, before anybody starts it (see <see cref="ModelTestSuite.RunCost"/>).</summary>
     public static ModelTestSuite.RunCost Cost(IReadOnlyList<SmartActionCase> cases) =>
-        new(cases.Count, cases.Count, cases.Count, cases.Sum(c => c.Instruction.Length + c.Question.Length + c.Schema.Length));
+        // a case judged on its shape costs one request more: the model's mark of its own answer
+        new(cases.Count, cases.Count + cases.Count(c => c.Rating is not null), cases.Count + cases.Count(c => c.Rating is not null),
+            cases.Sum(c => c.Instruction.Length + c.Question.Length + c.Schema.Length + (c.Rating is { } r ? r.Source.Length * 2 : 0)));
 
     /// <param name="doorFor">The pass's door for a case's invented game (<see cref="SmartActionCase.Context"/>: the cases that read the game's language and those that write
     /// the target are asked of two), over the server and the choices to test (<see cref="PassModel"/>, with no wait: a server that is not there is said, never waited for).</param>
@@ -93,7 +96,11 @@ public static class SmartActionRunner
         try
         {
             string reply = model.Ask(c.Step, c.Question);
-            return new SmartCaseResult(c, reply, c.Judge(reply), null, TimeSpan.Zero);
+            string? failure = c.Judge(reply);
+            // an answer nobody wrote the right words for is marked by the model, as the translation test marks its lines — only an answer of the right shape: a wrong shape needs no mark
+            int? mark = failure is null && c.Rating is { } rating && rating.TextOf(reply) is { } text
+                ? model.Rate(c.Step, rating.SourceLanguage, c.Context.TargetLanguage, rating.Source, text) : null;
+            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark);
         }
         catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero); }
         // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows

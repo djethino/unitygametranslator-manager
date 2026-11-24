@@ -45,13 +45,21 @@ internal static class OptimizationChainChecks
         Program.Check(made.RootElement.GetProperty("_engine_version").GetInt32() == 2 && keys.Contains("Give item (<b>[!T*0]</b>)")
                       && made.RootElement.GetProperty("Give item (<b>[!T*0]</b>)").GetProperty("v").GetString() == "Ge föremål (<b>[!T*0]</b>)" && made.RootElement.GetProperty("Give item (<b>[!T*0]</b>)").GetProperty("t").GetString() == "A",
             "the file it leaves is of the format 2 and holds the template, written as the machine's line", string.Join(" | ", keys));
-        Program.Check(result.Retired.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(new[] { "Give item (<b>Broom</b>)", "Give item (<b>Rope</b>)" }) && !keys.Contains("Give item (<b>Broom</b>)") && !keys.Contains("Give item (<b>Rope</b>)"),
-            "the machine's lines the template reproduces word for word are taken out", string.Join(" | ", result.Retired));
-        Program.Check(keys.Contains("Give item (<b>Hook</b>)") && made.RootElement.GetProperty("Give item (<b>Hook</b>)").GetProperty("t").GetString() == "H" && !result.Retired.Contains("Give item (<b>Hook</b>)")
-                      && result.ToRead.Any(t => t.Kind == "template" && t.Key == "Give item (<b>Hook</b>)"),
-            "a person's line a template reproduces STAYS, as written, and is put to review", string.Join(" | ", result.ToRead.Select(t => t.Kind + ": " + t.Key)));
+        // a person's line the template reproduces word for word leaves too (user, 2026-11-24, analyse/smart-optimisation-conception.md §18): the display shows it as written; its words are recorded for Apply
+        Program.Check(result.Retired.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(new[] { "Give item (<b>Broom</b>)", "Give item (<b>Hook</b>)", "Give item (<b>Rope</b>)" })
+                      && !keys.Contains("Give item (<b>Broom</b>)") && !keys.Contains("Give item (<b>Hook</b>)") && !keys.Contains("Give item (<b>Rope</b>)")
+                      && result.Validated is { } seen && seen.Count == 1 && seen["Give item (<b>Hook</b>)"] == "Ge föremål (<b>Krok</b>)",
+            "the lines a template reproduces word for word are taken out, a person's included, its words recorded so that Apply checks them", string.Join(" | ", result.Retired));
         Program.Check(keys.Contains("Give item (<b>Ladder</b>)") && keys.Contains("Rope") && made.RootElement.GetProperty("Rope").GetProperty("v").GetString() == "Rep",
-            "a line that disagrees with the template stays; a text no line held is added with its translation read in its own sentence", string.Join(" | ", keys));
+            "decided by the machine's lines only, a line that disagrees with the template stays; a text no line held is added with its translation read in its own sentence", string.Join(" | ", keys));
+
+        // two of a person's lines decide the template: it is theirs (validated), and the machine's line that says otherwise is brought in line
+        string twoByHand = Mine.Replace("\"Give item (<b>Broom</b>)\": { \"v\": \"Ge föremål (<b>Kvast</b>)\", \"t\": \"A\"", "\"Give item (<b>Broom</b>)\": { \"v\": \"Ge föremål (<b>Kvast</b>)\", \"t\": \"V\"");
+        var decided = Run(twoByHand, new List<string>());
+        using var decidedFile = System.Text.Json.JsonDocument.Parse(decided.Json);
+        Program.Check(decidedFile.RootElement.GetProperty("Give item (<b>[!T*0]</b>)").GetProperty("t").GetString() == "H" && decided.Retired.Contains("Give item (<b>Ladder</b>)")
+                      && !decidedFile.RootElement.TryGetProperty("Give item (<b>Ladder</b>)", out _),
+            "a template two of a person's lines decide is validated, and a line that says otherwise is brought in line: it leaves, the template shows it their way", string.Join(" | ", decided.Retired));
 
         // taken up again on its own output: nothing more to take out, the same file
         var again = Run(result.Json, new List<string>());
@@ -63,15 +71,21 @@ internal static class OptimizationChainChecks
         Program.Section("Applying an optimization: the lines it takes out are the machine's, checked in the file as it is NOW");
 
         var result = Run(Mine, new List<string>());
-        var applied = SmartCompletion.Of(Mine, result.Json, fromZero: false, retire: result.Retired);
-        Program.Check(applied.Json is not null && applied.Retired == 2 && applied.Announcement!.Contains("2 lines removed", StringComparison.Ordinal), "applying takes the two lines out and says so", applied.Announcement ?? applied.Failure ?? "");
+        var applied = SmartCompletion.Of(Mine, result.Json, fromZero: false, retire: result.Retired, validated: result.Validated);
+        Program.Check(applied.Json is not null && applied.Retired == 3 && applied.Announcement!.Contains("3 lines removed", StringComparison.Ordinal), "applying takes the three lines out and says so", applied.Announcement ?? applied.Failure ?? "");
         using var doc = System.Text.Json.JsonDocument.Parse(applied.Json!);
         var kept = doc.RootElement.EnumerateObject().Select(p => p.Name).ToList();
-        Program.Check(!kept.Contains("Give item (<b>Broom</b>)") && !kept.Contains("Give item (<b>Rope</b>)") && kept.Contains("Give item (<b>Hook</b>)") && kept.Contains("Give item (<b>[!T*0]</b>)") && kept.Contains("Rope")
+        Program.Check(!kept.Contains("Give item (<b>Broom</b>)") && !kept.Contains("Give item (<b>Rope</b>)") && !kept.Contains("Give item (<b>Hook</b>)") && kept.Contains("Give item (<b>[!T*0]</b>)") && kept.Contains("Rope")
                       && doc.RootElement.GetProperty("_engine_version").GetInt32() == 2 && doc.RootElement.GetProperty("_uuid").GetString() == "u-1",
-            "the file keeps its lineage and its person's lines, gains the template and the text, and is stamped format 2", string.Join(" | ", kept));
-        Program.Check(!SmartCompletion.WouldChange(applied.Json, result.Json, SmartStart.FromTranslation, result.Retired), "a second apply would change nothing: it is grey", "");
-        Program.Check(SmartCompletion.WouldChange(Mine, result.Json, SmartStart.FromTranslation, result.Retired), "and the first changes the file", "");
+            "the file keeps its lineage, gains the template and the text, and is stamped format 2", string.Join(" | ", kept));
+        Program.Check(!SmartCompletion.WouldChange(applied.Json, result.Json, SmartStart.FromTranslation, result.Retired, result.Validated), "a second apply would change nothing: it is grey", "");
+        Program.Check(SmartCompletion.WouldChange(Mine, result.Json, SmartStart.FromTranslation, result.Retired, result.Validated), "and the first changes the file", "");
+
+        // a person's line the pass read is touched only while its words are the same: changed since, the act is refused and the line named; not named by the pass, it never leaves
+        string changedSince = Mine.Replace("\"v\": \"Ge föremål (<b>Krok</b>)\", \"t\": \"H\"", "\"v\": \"Ge föremålet (<b>Krok</b>)\", \"t\": \"H\"");
+        var changedRefused = SmartCompletion.Of(changedSince, result.Json, retire: result.Retired, validated: result.Validated);
+        Program.Check(changedRefused.Json is null && changedRefused.Failure!.Contains("Give item (<b>Hook</b>)", StringComparison.Ordinal), "a person's line changed after the pass read it is never touched: refused, named", changedRefused.Failure ?? "");
+        Program.Check(SmartCompletion.Of(Mine, result.Json, retire: result.Retired).Json is null, "a person's line the pass did not name with its words never leaves", "");
 
         // 🔴 a line a person has validated since the pass cannot be taken out: the act is refused, the line named, nothing is written
         string validated = Mine.Replace("\"Give item (<b>Broom</b>)\": { \"v\": \"Ge föremål (<b>Kvast</b>)\", \"t\": \"A\"", "\"Give item (<b>Broom</b>)\": { \"v\": \"Ge föremål (<b>Kvast</b>)\", \"t\": \"H\"");

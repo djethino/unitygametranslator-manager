@@ -76,6 +76,7 @@ public static class OptimizationRunner
             string written = OptimizationFiles.PassPath(request.Folder);
             File.WriteAllText(written, chain.Json);
             OptimizationFiles.WriteRetired(request.Folder, chain.Retired);
+            OptimizationFiles.WriteHarmonized(request.Folder, chain.Validated ?? new Dictionary<string, string>());
             OptimizationFiles.WriteToReview(request.Folder, chain.ToRead);
             string done = $"Done: {chain.Lines:N0} lines, {chain.Rewritten:N0} rewritten, {chain.Templates:N0} templates ({chain.Retired.Count:N0} lines taken out), {chain.Linked:N0} linked, {chain.ToRead.Count:N0} to review.";
             if (Gaps(phases, operation) is { } gaps)

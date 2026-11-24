@@ -8,13 +8,24 @@ namespace UnityGameTranslator.Manager.Core.Extraction;
 /// <param name="Covered">The lines it reproduces word for word, in the file's order: what the cleanup may take out (a machine's line) or put in « to read » (a person's).</param>
 /// <param name="Disagree">The lines of the same frame whose translation says something else: they stay, as they are.</param>
 /// <param name="Fillers">Each covered line's varying text, by the line's key.</param>
-public sealed record DeducedTemplate(string Key, string Value, IReadOnlyList<string> Covered, IReadOnlyList<string> Disagree, IReadOnlyDictionary<string, string> Fillers);
+/// <param name="Validated">Its translation is the one a clear majority of a person's own lines (H, V) give: the template is validated too, and the lines that say otherwise are brought in line (<see cref="Harmonized"/>).</param>
+/// <param name="Harmonized">The lines of the same frame that say otherwise, brought in line with a validated template: they leave the file and the template shows them its way (user, 2026-11-24, analyse/smart-optimisation-conception.md §18).</param>
+public sealed record DeducedTemplate(string Key, string Value, IReadOnlyList<string> Covered, IReadOnlyList<string> Disagree, IReadOnlyDictionary<string, string> Fillers,
+                                     bool Validated = false, IReadOnlyList<string>? Harmonized = null)
+{
+    public IReadOnlyList<string> HarmonizedLines => Harmonized ?? Array.Empty<string>();
+}
 
 /// <summary>What deducing templates from the lines made.</summary>
 /// <param name="Templates">The templates, the most lines first.</param>
 /// <param name="NewLines">The varying texts no line of the file held, each with the translation read in its own sentence (key, translation), in the order found: lines to add, so that the template reproduces the sentence.</param>
 /// <param name="Report">One line each: accepted, refused and why, the conflicts.</param>
-public sealed record TemplateDeductionResult(IReadOnlyList<DeducedTemplate> Templates, IReadOnlyList<KeyValuePair<string, string>> NewLines, IReadOnlyList<string> Report);
+/// <param name="ValidatedNewLines">The texts added whose translation was read in a person's own sentence (H, V): validated too.</param>
+public sealed record TemplateDeductionResult(IReadOnlyList<DeducedTemplate> Templates, IReadOnlyList<KeyValuePair<string, string>> NewLines, IReadOnlyList<string> Report,
+                                             IReadOnlySet<string>? ValidatedNewLines = null)
+{
+    public bool IsValidatedNewLine(string key) => ValidatedNewLines?.Contains(key) == true;
+}
 
 /// <summary>
 /// TEMPLATES DEDUCED FROM THE LINES of a file that exists, with no question to a model and no file of the game (the optimisation, É9 of
@@ -42,6 +53,8 @@ public static class TemplateDeduction
         // the lines that say something: a value, not skipped, not the mod's own interface, no marker of the format 2 in the key
         var value = new Dictionary<string, string>(StringComparer.Ordinal);
         var order = new List<string>();
+        // the lines a person wrote or validated (H with words, V): the reference — their translation of a frame decides before the machine's
+        var byHand = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (key, line) in lines)
         {
             if (string.IsNullOrEmpty(line.Value) || line.Tag is "S" or "M" || key.Contains("[!T*", StringComparison.Ordinal) || key.Contains("[!L*", StringComparison.Ordinal)
@@ -49,6 +62,7 @@ public static class TemplateDeduction
                 || value.ContainsKey(key)) continue;
             value[key] = line.Value!;
             order.Add(key);
+            if (line.Tag is "H" or "V" && Merge.IsByHand(line.Tag, line.Value!)) byHand.Add(key);
         }
         var report = new List<string>();
 
@@ -72,6 +86,7 @@ public static class TemplateDeduction
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var templates = new List<DeducedTemplate>();
         var newLines = new List<KeyValuePair<string, string>>();
+        var validatedNew = new HashSet<string>(StringComparer.Ordinal);
         var added = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // the keys in the ordinal order of their text, and of their text reversed: the lines a frame's fixed start, or end, can begin
@@ -92,8 +107,12 @@ public static class TemplateDeduction
                 v.Add((key, filler));
             }
             if (votes.Count == 0) { report.Add($"REFUSED  {frame}: no line writes the translation of what fills it, once and as written"); continue; }
-            var best = votes.OrderByDescending(v => v.Value.Count).ThenBy(v => v.Key, StringComparer.Ordinal).First();
-            if (best.Value.Count < 2 || best.Value.Count * 2 <= gave)
+            // a person's lines first (§18): a translation more than half of the validated lines that give one give, and at least two of them, is the template's
+            int hvGave = votes.Sum(v => v.Value.Count(x => byHand.Contains(x.Key)));
+            var hvBest = votes.Select(v => (v.Key, Count: v.Value.Count(x => byHand.Contains(x.Key)))).OrderByDescending(v => v.Count).ThenBy(v => v.Key, StringComparer.Ordinal).FirstOrDefault();
+            bool validated = hvBest.Count >= 2 && hvBest.Count * 2 > hvGave;
+            var best = validated ? votes.First(v => v.Key == hvBest.Key) : votes.OrderByDescending(v => v.Value.Count).ThenBy(v => v.Key, StringComparer.Ordinal).First();
+            if (!validated && (best.Value.Count < 2 || best.Value.Count * 2 <= gave))
             {
                 report.Add($"REFUSED  {frame}: the lines do not agree on its translation ({best.Value.Count} of {gave} give « {best.Key} »)");
                 continue;
@@ -103,6 +122,12 @@ public static class TemplateDeduction
             var filled = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (key, filler) in best.Value) { covered.Add(key); filled[key] = filler; taken.Add(key); }
             var disagree = instances.Select(i => i.Key).Where(k => !filled.ContainsKey(k) && !taken.Contains(k)).Distinct(StringComparer.Ordinal).ToList();
+            // (a) brought in line: with a validated template, a line of the frame that says otherwise (a person's included) leaves the file and the template shows it its way
+            var harmonized = new List<string>();
+            if (validated)
+                foreach (var (key, filler) in instances)
+                    if (!filled.ContainsKey(key) && !taken.Contains(key) && !harmonized.Contains(key, StringComparer.Ordinal)) { harmonized.Add(key); filled[key] = filler; taken.Add(key); }
+            if (validated) disagree.Clear();
 
             // 4. the lines that fit the frame with a text no line holds: its translation read in the sentence's, by the template's
             int at = frame.IndexOf(Slot, StringComparison.Ordinal);
@@ -124,17 +149,17 @@ public static class TemplateDeduction
                 {
                     if (already != translation) { report.Add($"CONFLICT {key}: « {text} » reads « {translation} » here and « {already} » in an earlier sentence — the line stays"); continue; }
                 }
-                else { added[text] = translation; newLines.Add(new KeyValuePair<string, string>(text, translation)); }
+                else { added[text] = translation; newLines.Add(new KeyValuePair<string, string>(text, translation)); if (byHand.Contains(key)) validatedNew.Add(text); }
                 covered.Add(key);
                 filled[key] = text;
                 taken.Add(key);
             }
 
-            var inFileOrder = order.Where(filled.ContainsKey).ToList();
-            templates.Add(new DeducedTemplate(frame, best.Key, inFileOrder, disagree, filled));
-            report.Add($"ACCEPTED {frame} → {best.Key}  ({best.Value.Count} of {gave} lines agree, {inFileOrder.Count} covered, {disagree.Count} disagree)");
+            var inFileOrder = order.Where(k => filled.ContainsKey(k) && !harmonized.Contains(k, StringComparer.Ordinal)).ToList();
+            templates.Add(new DeducedTemplate(frame, best.Key, inFileOrder, disagree, filled, validated, harmonized));
+            report.Add($"ACCEPTED {frame} → {best.Key}  ({best.Value.Count} of {gave} lines agree{(validated ? $", decided by {hvBest.Count} of {hvGave} validated lines" : "")}, {inFileOrder.Count} covered, {harmonized.Count} brought in line, {disagree.Count} disagree)");
         }
-        return Settle(lines, value, templates, newLines, report);
+        return Settle(lines, value, templates, newLines, report, validatedNew);
     }
 
     /// <summary>
@@ -148,7 +173,7 @@ public static class TemplateDeduction
     /// (Core.Checks `retired`, over the bench's `--optimize-chain --out`); this replay follows its rungs, it does not replace them.
     /// </summary>
     private static TemplateDeductionResult Settle(IReadOnlyList<KeyValuePair<string, TranslationLine>> lines, Dictionary<string, string> value,
-                                                  List<DeducedTemplate> templates, List<KeyValuePair<string, string>> newLines, List<string> report)
+                                                  List<DeducedTemplate> templates, List<KeyValuePair<string, string>> newLines, List<string> report, HashSet<string> validatedNew)
     {
         // every template the display will hold, the most specific first and the first written for two as specific (the display's own order): those
         // the file already had, then the deduced ones, written after them. A key of the file with holes of another shape (« Command: [!v*0] failed:
@@ -166,7 +191,10 @@ public static class TemplateDeduction
         frames.Sort((a, b) => a.Specificity != b.Specificity ? b.Specificity.CompareTo(a.Specificity) : a.Sequence.CompareTo(b.Sequence));
 
         var covered = templates.ToDictionary(t => t.Key, t => t.Covered.ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
-        var gone = new HashSet<string>(covered.Values.SelectMany(c => c), StringComparer.Ordinal);
+        var gone = new HashSet<string>(covered.Values.SelectMany(c => c).Concat(templates.SelectMany(t => t.HarmonizedLines)), StringComparer.Ordinal);
+        // what each line must show once gone: its own words when the template reproduces it, the template's way when it is brought in line with a validated one
+        var broughtBy = new Dictionary<string, DeducedTemplate>(StringComparer.Ordinal);
+        foreach (var t in templates) foreach (string key in t.HarmonizedLines) broughtBy[key] = t;
         var added = newLines.ToDictionary(n => n.Key, n => n.Value, StringComparer.Ordinal);
         var stayed = new List<string>();
 
@@ -202,12 +230,14 @@ public static class TemplateDeduction
             {
                 bool otherCase = folded.Contains(Names.Fold(key));
                 string? shown = otherCase ? null : Shown(key, 0);
-                if (shown == value[key]) continue;
+                string expected = broughtBy.TryGetValue(key, out var by) && by.Fillers.TryGetValue(key, out var filler) && Kept(filler) is { } fillerSays
+                    ? by.Value.Replace(Slot, fillerSays, StringComparison.Ordinal) : value[key];
+                if (shown == expected) continue;
                 gone.Remove(key);
                 stayed.Add(key);
                 moved = true;
                 report.Add(otherCase ? $"STAYS    {key}: a line that stays differs from it only by case, and answers for it first"
-                                     : $"STAYS    {key}: the display would show « {shown ?? "nothing"} », not « {value[key]} »");
+                                     : $"STAYS    {key}: the display would show « {shown ?? "nothing"} », not « {expected} »");
             }
 
             // a text added only for lines that stayed is not added: nothing would show it
@@ -218,10 +248,11 @@ public static class TemplateDeduction
         var settled = templates.Select(t => t with
         {
             Covered = t.Covered.Where(gone.Contains).ToList(),
+            Harmonized = t.HarmonizedLines.Where(gone.Contains).ToList(),
             Fillers = t.Fillers.Where(f => gone.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal),
         }).ToList();
         report.Add($"SETTLED  {stayed.Count} lines stay: the display would not show them word for word without their own line");
-        return new TemplateDeductionResult(settled, newLines.Where(n => added.ContainsKey(n.Key)).ToList(), report);
+        return new TemplateDeductionResult(settled, newLines.Where(n => added.ContainsKey(n.Key)).ToList(), report, validatedNew.Where(added.ContainsKey).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>A template as the display ranks it: its fixed text around the slot, its translation's, and how specific it is — the key's length less its holes.</summary>

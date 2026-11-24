@@ -96,7 +96,7 @@ internal static class OptimizeChain
 
         // what Apply would write, from the file as the game holds it (the file itself, tagged as read)
         string mine = people > 0 ? Rewrite(text, input) : text;
-        var applied = SmartCompletion.Of(mine, made.Json, false, made.Retired);
+        var applied = SmartCompletion.Of(mine, made.Json, false, made.Retired, made.Validated);
         if (applied.Json is null) { Console.WriteLine("APPLY   refused: " + applied.Failure); return 2; }
         Console.WriteLine($"APPLY   {applied.Announcement}");
         var before = OptimizationFile.Read(mine).Input!.Lines.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);

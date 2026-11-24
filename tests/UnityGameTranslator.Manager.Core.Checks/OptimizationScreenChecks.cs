@@ -35,10 +35,10 @@ internal static class OptimizationScreenChecks
             "the optimization is not started while its plan refuses it, and the card writes the first reason under the head and the step, as the extraction's does", "");
 
         // one door to the game: the same act, with the lines the pass takes out given to it and checked in the file as it is now
-        Program.Check(page.Contains("ApplySmartFileAsync(report, file, operation)", StringComparison.Ordinal) && page.Contains("SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire)", StringComparison.Ordinal)
+        Program.Check(page.Contains("ApplySmartFileAsync(report, file, operation)", StringComparison.Ordinal) && page.Contains("SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire, validated: optimization ? OptimizationFiles.ReadHarmonized(folder) : null)", StringComparison.Ordinal)
                       && page.Contains("installer.WriteCompleted(report.Game, descriptor, completedJson", StringComparison.Ordinal) && page.Contains("FormatGuard.Refusal(report.ModReadsFormat", StringComparison.Ordinal),
-            "Apply is the extraction's own act: the same completion, the same backup, the same guard of the format — the optimization only gives it the lines to take out", "");
-        Program.Check(page.Contains("SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start, retire)", StringComparison.Ordinal),
+            "Apply is the extraction's own act: the same completion, the same backup, the same guard of the format — the optimization only gives it the lines to take out and the validated lines it brings in line", "");
+        Program.Check(page.Contains("SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start, retire, validated)", StringComparison.Ordinal),
             "a second Apply is grey when the file already holds the pass, the lines it takes out counted", "");
 
         // the engine is the runner's, the command line's and the screen's

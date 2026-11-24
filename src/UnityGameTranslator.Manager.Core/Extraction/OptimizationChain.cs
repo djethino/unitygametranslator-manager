@@ -16,7 +16,9 @@ public sealed record OptimizationChainInput(OptimizationInput File, string GameN
 /// <param name="Retired">The keys of the machine's lines a template now reproduces word for word: they leave the game's file when the pass is applied (`retired.json`).</param>
 /// <param name="ToRead">Everything a check, a term, a template or a link would change in a line a person stands behind (or a machine line a person linked): said, never written.</param>
 /// <param name="Skipped">Lines the socle's rules refused to write, each with its reason.</param>
-public sealed record OptimizationChainResult(string Json, IReadOnlyList<string> Retired, IReadOnlyList<ToReadLine> ToRead, IReadOnlyList<string> Steps, IReadOnlyList<ColdFileSkip> Skipped, int Lines, int Linked, int Rewritten, int Templates);
+/// <param name="Validated">The validated lines (H, V) the pass brings in line with the rest of a person's work or retires, each with the words it read (`harmonized.json`, §18): Apply checks them before touching one.</param>
+public sealed record OptimizationChainResult(string Json, IReadOnlyList<string> Retired, IReadOnlyList<ToReadLine> ToRead, IReadOnlyList<string> Steps, IReadOnlyList<ColdFileSkip> Skipped, int Lines, int Linked, int Rewritten, int Templates,
+                                             IReadOnlyDictionary<string, string>? Validated = null);
 
 /// <summary>
 /// THE OPTIMIZATION, from a translation file to the file it leaves — the phases in the order the card shows them, this class only passing what each gives to the next: the file read, the terms (their word read from
@@ -96,18 +98,20 @@ public static class OptimizationChain
         var toRead = pass.ToRead.ToList();
         var lines = pass.Lines.ToList();
         var retired = new List<string>();
+        var validatedTouched = new Dictionary<string, string>(StringComparer.Ordinal);
         var at = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < lines.Count; i++) at[lines[i].Key] = i;
+        // a line a template reproduces word for word, or one brought in line with a validated template, leaves the file — a person's too (user, 2026-11-24, §18): the display shows
+        // it as before, or the way most of their own lines say it; a person's line is recorded with its words so that Apply touches it only if they are still the same. A term and an S never leave.
         foreach (var template in deduction.Templates)
-            foreach (var key in template.Covered)
+            foreach (var key in template.Covered.Concat(template.HarmonizedLines))
             {
                 if (!at.TryGetValue(key, out int place)) continue;
                 var covered = lines[place].Value;
                 string tag = string.IsNullOrEmpty(covered.Tag) ? "A" : covered.Tag!;
-                if (Merge.IsByHand(tag, covered.Value ?? ""))
-                    toRead.Add(new ToReadLine(key, "template", "a template reproduces it word for word; it stays as written"));
-                else if (!covered.Term && Merge.IsGameLine(tag) && !retired.Contains(key, StringComparer.Ordinal))
-                    retired.Add(key);
+                if (covered.Term || !Merge.IsGameLine(tag) || tag == "S" || retired.Contains(key, StringComparer.Ordinal)) continue;
+                if (Merge.IsByHand(tag, covered.Value ?? "")) validatedTouched[key] = covered.Value ?? "";
+                retired.Add(key);
             }
 
         var retiredSet = new HashSet<string>(retired, StringComparer.Ordinal);
@@ -115,9 +119,10 @@ public static class OptimizationChain
         var present = new HashSet<string>(lines.Select(p => p.Key), StringComparer.Ordinal);
         int templatesAdded = 0;
         foreach (var template in deduction.Templates)
-            if (present.Add(template.Key)) { lines.Add(new KeyValuePair<string, TranslationLine>(template.Key, new TranslationLine(template.Value, "A"))); templatesAdded++; }
+            // a template a person's lines decided is theirs too: validated (H)
+            if (present.Add(template.Key)) { lines.Add(new KeyValuePair<string, TranslationLine>(template.Key, new TranslationLine(template.Value, template.Validated ? "H" : "A"))); templatesAdded++; }
         foreach (var (key, value) in deduction.NewLines)
-            if (present.Add(key)) lines.Add(new KeyValuePair<string, TranslationLine>(key, new TranslationLine(value, "A")));
+            if (present.Add(key)) lines.Add(new KeyValuePair<string, TranslationLine>(key, new TranslationLine(value, deduction.IsValidatedNewLine(key) ? "H" : "A")));
         steps.Add($"templates: {deduction.Templates.Count:N0} deduced, {retired.Count:N0} lines taken out (a template reproduces them), {deduction.NewLines.Count:N0} texts no line held added");
         Reach("templates", Fingerprint.Of(deduction.Templates.Select(t => t.Key + "\u001F" + t.Value + "\u001F" + t.Covered.Count).Concat(deduction.NewLines.Select(n => n.Key + "\u001F" + n.Value))), deduction.Templates.Count, steps[^1],
             () => new PhaseResult(new[] { "Template", "Translation", "Lines it reproduces" }, deduction.Templates.Select(t => (IReadOnlyList<string>)new[] { t.Key, t.Value, t.Covered.Count.ToString("N0") }).ToList()), withLeft: false);
@@ -140,6 +145,6 @@ public static class OptimizationChain
         Reach("links", Fingerprint.Of(new[] { composed.Json }), linking.Linked, steps[^1],
             () => new PhaseResult(new[] { "Text", "Linked" }, linking.Lines.Where(p => p.Value.Links is { Count: > 0 }).Select(p => (IReadOnlyList<string>)new[] { p.Key, p.Value.Links!.Count.ToString("N0") + " links" }).ToList()), withLeft: false);
 
-        return new OptimizationChainResult(composed.Json, retired, toRead, steps, composed.Skipped, composed.Lines.Count, linking.Linked, pass.Rewritten, deduction.Templates.Count);
+        return new OptimizationChainResult(composed.Json, retired, toRead, steps, composed.Skipped, composed.Lines.Count, linking.Linked, pass.Rewritten, deduction.Templates.Count, validatedTouched);
     }
 }

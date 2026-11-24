@@ -13,7 +13,7 @@ public static class OptimizationFiles
     /// <summary>The file the pass leaves (the same name the extraction's file has, in its own folder).</summary>
     public const string PassFile = "translation.json";
 
-    private const string RetiredFile = "retired.json", ToReviewFile = "to-review.json", OptionsFile = "options.json";
+    private const string RetiredFile = "retired.json", ToReviewFile = "to-review.json", OptionsFile = "options.json", HarmonizedFile = "harmonized.json";
 
     public static string PassPath(string folder) => Path.Combine(folder, PassFile);
 
@@ -21,6 +21,11 @@ public static class OptimizationFiles
     public static void WriteRetired(string folder, IReadOnlyList<string> keys) => WriteJson(Path.Combine(folder, RetiredFile), keys);
 
     public static IReadOnlyList<string> ReadRetired(string folder) => ReadJson<List<string>>(Path.Combine(folder, RetiredFile)) ?? new List<string>();
+
+    /// <summary>The validated lines (H, V) the pass brings in line with the rest of a person's work, each with the words it read (analyse/smart-optimisation-conception.md §18): what Apply checks before rewriting or retiring one.</summary>
+    public static void WriteHarmonized(string folder, IReadOnlyDictionary<string, string> lines) => WriteJson(Path.Combine(folder, HarmonizedFile), lines);
+
+    public static IReadOnlyDictionary<string, string> ReadHarmonized(string folder) => ReadJson<Dictionary<string, string>>(Path.Combine(folder, HarmonizedFile)) ?? new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>What the pass would have changed in a line a person stands behind, and did not (<see cref="ToReadLine"/>): kept to be shown under « To review ».</summary>
     public static void WriteToReview(string folder, IReadOnlyList<ToReadLine> list) => WriteJson(Path.Combine(folder, ToReviewFile), list);

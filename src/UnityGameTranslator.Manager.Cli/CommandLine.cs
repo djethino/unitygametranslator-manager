@@ -1250,7 +1250,7 @@ public static class CommandLine
             // --complete-to <file>: what Apply would write, put HERE and nowhere else (the translation read is the one it would complete)
             if (ValueOf(args, "--complete-to") is { } completeTo && outcome.FileWritten is { } passFile && translation is not null)
             {
-                var completed = SmartCompletion.Of(File.ReadAllText(translation), File.ReadAllText(passFile), false, OptimizationFiles.ReadRetired(folder));
+                var completed = SmartCompletion.Of(File.ReadAllText(translation), File.ReadAllText(passFile), false, OptimizationFiles.ReadRetired(folder), OptimizationFiles.ReadHarmonized(folder));
                 if (completed.Json is null) Console.WriteLine("NOT COMPLETED " + completed.Failure);
                 else { File.WriteAllText(completeTo, completed.Json); Console.WriteLine("COMPLETED " + completed.Announcement + "; file " + completeTo); }
             }

@@ -40,7 +40,13 @@ public static class SmartCompletion
     /// The keys of lines the optimization says a template now reproduces word for word (`retired.json` of its pass): they leave the file. 🔴 ONLY a line nobody stands behind may leave, and it is checked against the file
     /// AS IT IS NOW, not as it was when the pass was made: a line that a person has validated since, a term, anything that is not the machine's, refuses the whole act with the line named — never skipped, never removed.
     /// </param>
-    public static SmartCompleted Of(string mineJson, string passJson, bool fromZero = false, IReadOnlyCollection<string>? retire = null)
+    /// <param name="validated">
+    /// The validated lines (H, V) the optimization brings in line with the rest of a person's work (user, 2026-11-24, analyse/smart-optimisation-conception.md §18), each
+    /// with the words it held when the pass read it: rewritten with the pass's words or retired, they STAY validated. 🔴 Checked against the file AS IT IS NOW: a line
+    /// whose words changed since refuses the whole act, named — a person's newer decision is never overwritten by an older reading.
+    /// </param>
+    public static SmartCompleted Of(string mineJson, string passJson, bool fromZero = false, IReadOnlyCollection<string>? retire = null,
+                                    IReadOnlyDictionary<string, string>? validated = null)
     {
         JsonNode? mineNode, passNode;
         try
@@ -64,7 +70,14 @@ public static class SmartCompletion
         var passEntries = EntriesOf(pass, out var passNodes);
         var termKeys = passEntries.Where(e => e.Line.Term).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         bool lists = mine.ContainsKey("_lists") || pass.ContainsKey("_lists");
-        var result = Completion.Complete(mineEntries, passEntries, termKeys, lists);
+        // the validated lines the pass may bring in line: only those whose words are still the ones it read
+        var heldNow = mineEntries.GroupBy(e => e.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Line, StringComparer.Ordinal);
+        if (validated is { Count: > 0 })
+            foreach (var (key, seen) in validated)
+                if (heldNow.TryGetValue(key, out var now) && !string.Equals(now.Value, seen, StringComparison.Ordinal))
+                    return new SmartCompleted(null, null, $"The line \"{key}\" was changed after the optimization read it, so nothing was changed. Run the optimization again.");
+        var harmonized = validated is null ? null : new HashSet<string>(validated.Keys, StringComparer.Ordinal);
+        var result = Completion.Complete(mineEntries, passEntries, termKeys, lists, harmonized);
 
         int retired = 0;
         if (retire is { Count: > 0 })
@@ -74,7 +87,9 @@ public static class SmartCompletion
             {
                 if (!held.TryGetValue(key, out var line)) continue;
                 string tag = string.IsNullOrEmpty(line.Tag) ? "A" : line.Tag!;
-                if (!Merge.IsGameLine(tag) || Merge.IsByHand(tag, line.Value ?? "") || line.Term)
+                // a validated line leaves only when the pass named it among those it brings in line (its words checked above)
+                bool namedValidated = harmonized is not null && harmonized.Contains(key) && (tag == "H" || tag == "V");
+                if (!Merge.IsGameLine(tag) || (Merge.IsByHand(tag, line.Value ?? "") && !namedValidated) || line.Term)
                     return new SmartCompleted(null, null, $"The line \"{key}\" is no longer one this pass may remove (somebody validated it, or it is a term), so nothing was changed. Run the optimization again.");
             }
 
@@ -92,6 +107,7 @@ public static class SmartCompletion
             JsonNode written = line.Verdict switch
             {
                 CompletionVerdict.Replaced => FromPass(passNodes[line.Key], line, mineNodes[line.Key]),
+                CompletionVerdict.Harmonized => FromPass(passNodes[line.Key], line, mineNodes[line.Key]),
                 CompletionVerdict.New => FromPass(passNodes[line.Key], line, null),
                 _ => line.Marked ? Marked(mineNodes[line.Key]) : mineNodes[line.Key].DeepClone(),
             };
@@ -122,14 +138,14 @@ public static class SmartCompletion
     /// them and say it did something). Lines are compared as the JSON nodes the file holds; what is not a line (metadata, the count of unpublished lines) is not what a pass brings.
     /// </summary>
     /// <param name="mineJson">The game's file, or null when it has none (then there is always something to put).</param>
-    public static bool WouldChange(string? mineJson, string passJson, SmartStart start, IReadOnlyCollection<string>? retire = null)
+    public static bool WouldChange(string? mineJson, string passJson, SmartStart start, IReadOnlyCollection<string>? retire = null, IReadOnlyDictionary<string, string>? validated = null)
     {
         if (mineJson is null) return true;
         try
         {
             if (JsonNode.Parse(mineJson) is not JsonObject mine || JsonNode.Parse(passJson) is not JsonObject pass) return true;
             // « everything »: the pass's file takes the file's place, so the file must hold exactly the pass's lines
-            JsonObject? target = start == SmartStart.ZeroEverything ? pass : (Of(mineJson, passJson, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire) is { Json: { } json } ? JsonNode.Parse(json) as JsonObject : null);
+            JsonObject? target = start == SmartStart.ZeroEverything ? pass : (Of(mineJson, passJson, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire, validated: validated) is { Json: { } json } ? JsonNode.Parse(json) as JsonObject : null);
             if (target is null) return true;
             var wanted = LinesOf(target);
             var held = LinesOf(mine);
@@ -181,7 +197,8 @@ public static class SmartCompletion
     private static JsonNode FromPass(JsonNode fromPass, CompletionLine line, JsonNode? replaced)
     {
         var node = fromPass is JsonObject o ? (JsonObject)o.DeepClone() : new JsonObject { ["v"] = fromPass.DeepClone() };
-        node["t"] = "A";
+        // the line's tag as the rule gave it: A for a replaced or new line, the person's own for one brought in line (it stays validated)
+        node["t"] = string.IsNullOrEmpty(line.Line.Tag) ? "A" : line.Line.Tag;
         if (line.Rank > 0) node["i"] = line.Rank; else node.Remove("i");
         if (line.Line.Term) node["term"] = true;
         if (replaced is JsonObject old && old["unlinked"] is JsonArray refused && refused.Count > 0)

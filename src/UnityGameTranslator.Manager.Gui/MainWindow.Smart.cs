@@ -768,7 +768,7 @@ public partial class MainWindow
             var changes = await Task.Run(() =>
             {
                 string mine = File.ReadAllText(mineFile);
-                var completed = SmartCompletion.Of(mine, File.ReadAllText(passFile), false, retire);
+                var completed = SmartCompletion.Of(mine, File.ReadAllText(passFile), false, retire, OptimizationFiles.ReadHarmonized(folder));
                 return completed.Json is { } applied ? (OptimizationChanges.Of(mine, applied), (string?)null) : (null, completed.Failure);
             });
             button.IsEnabled = true;
@@ -802,7 +802,8 @@ public partial class MainWindow
         if (!hasMine) return true;
         long mine = Stamp(mineFile!), pass = Stamp(passFile);
         if (_applyWaits.TryGetValue(key, out var known) && known.Mine == mine && known.Pass == pass && known.Start == start) return known.Waits;
-        bool waits = SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start, retire);
+        var validated = operation == SmartOperations.Optimization ? OptimizationFiles.ReadHarmonized(Path.GetDirectoryName(passFile)!) : null;
+        bool waits = SmartCompletion.WouldChange(File.ReadAllText(mineFile!), File.ReadAllText(passFile), start, retire, validated);
         _applyWaits[key] = (mine, pass, start, waits);
         return waits;
     }
@@ -827,7 +828,7 @@ public partial class MainWindow
         var body = new StackPanel { Spacing = 6 };
         if (hasLines && start != SmartStart.ZeroEverything)
         {
-            completed = SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire);
+            completed = SmartCompletion.Of(mine!, json, fromZero: start == SmartStart.ZeroLinesOnly, retire: retire, validated: optimization ? OptimizationFiles.ReadHarmonized(folder) : null);
             if (completed.Json is null)
             {
                 await MessageAsync("Translation", "Nothing was changed. " + completed.Failure);

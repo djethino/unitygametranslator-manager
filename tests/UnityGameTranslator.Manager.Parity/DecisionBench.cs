@@ -12,13 +12,36 @@ internal static class DecisionBench
 {
     private static readonly string[] Closed = { "routing", "hypotheses-code", "shaping", "wrap", "lexicon" };
 
+    /// <summary>The routing question as a decision model is asked it; the wordings measured, by number.</summary>
+    public static JsonObject Routing(string source, int variant) => variant switch
+    {
+        0 => Choice($"How many of these texts, stored in one place of a video game's files, are written in {source}? Names, titles and single words written in {source} count as written in {source}.",
+            $"All of the texts, or nearly all, are written in {source}.",
+            $"Some of the texts are written in {source}, mixed with texts that are not: other languages, identifiers, file names, code.",
+            $"None of the texts is written in {source}."),
+        1 => Choice($"These texts are stored in one place of a video game's files. How many of them are {source} text written for a person to read: sentences, names, titles, single words?",
+            $"All of the texts, or nearly all, are {source} text written for a person to read.",
+            $"Some of the texts are {source} text written for a person to read, mixed with texts that are not: other languages, identifiers, file names, code.",
+            $"None of the texts is {source} text written for a person to read: they are another language, or identifiers, file names, code."),
+        2 => Choice($"These texts are stored in one place of a video game's files. How many of them are written in {source}? A name, a title or a single word written in {source} is written in {source}. An identifier used by the code, a file name or a code string is not, even when it is made of {source} words.",
+            $"All of the texts, or nearly all, are written in {source}.",
+            $"Some of the texts are written in {source}, mixed with texts that are not: other languages, identifiers, file names, code.",
+            $"None of the texts is written in {source}: they are another language, or identifiers, file names, code."),
+        _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+    };
+
+    private static JsonObject Choice(string instructions, string all, string some, string none) =>
+        new() { ["type"] = "choice", ["instructions"] = instructions, ["criteria"] = new JsonObject { ["all"] = all, ["some"] = some, ["none"] = none } };
+
     public static int Run(string[] args)
     {
         string source = args[1], url = args[3].TrimEnd('/'), model = args[4];
         int n = int.Parse(args[5]);
+        // a 7th argument chooses the wording of the routing question (0: the first one measured), and keeps the routing cases alone
+        int variant = args.Length > 6 ? int.Parse(args[6]) : 0;
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         int rightCases = 0, cases = 0;
-        foreach (var c in SmartActionCases.Build(source, args[2]).Where(x => Closed.Contains(x.Step)))
+        foreach (var c in SmartActionCases.Build(source, args[2]).Where(x => Closed.Contains(x.Step) && (args.Length <= 6 || x.Step == "routing")))
         {
             string q = c.Question.Replace("\r", "").TrimEnd();
             int cut = q.LastIndexOf('\n');
@@ -30,17 +53,7 @@ internal static class DecisionBench
             if (c.Step == "routing")
             {
                 state = q;
-                question = new JsonObject
-                {
-                    ["type"] = "choice",
-                    ["instructions"] = $"How many of these texts, stored in one place of a video game's files, are written in {source}? Names, titles and single words written in {source} count as written in {source}.",
-                    ["criteria"] = new JsonObject
-                    {
-                        ["all"] = $"All of the texts, or nearly all, are written in {source}.",
-                        ["some"] = $"Some of the texts are written in {source}, mixed with texts that are not: other languages, identifiers, file names, code.",
-                        ["none"] = $"None of the texts is written in {source}.",
-                    },
-                };
+                question = Routing(source, variant);
             }
             else
             {

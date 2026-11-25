@@ -27,6 +27,7 @@ internal static class Program
         if (args.Length > 6 && args[0] == "--question-variant") return QuestionVariant.Run(args);
         if (args.Length > 6 && args[0] == "--hypotheses-sample") return HypothesesSample.Run(args);
         if (args.Length > 5 && args[0] == "--decision-bench") return DecisionBench.Run(args);
+        if (args.Length > 7 && args[0] == "--decision-routing-sample") return DecisionRoutingSample.Run(args);
         // --routing-sample <smart folder> <server url> <model> <place>...: recorded language-detection questions asked again of a model, through the pass's door
         if (args.Length > 4 && args[0] == "--routing-sample") return RoutingSample.Run(args);
         // --smart-case <source> <target> <case name> <out json>: one test case of Smart defaults as it is sent (instruction, question, schema), to ask a server by hand and read its answer

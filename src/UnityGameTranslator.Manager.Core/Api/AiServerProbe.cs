@@ -126,8 +126,10 @@ public sealed record AiTrial(
 /// The mod does not know Ollama or LM Studio: it knows an OpenAI-compatible URL, which it tests
 /// with /v1/models. So the job here is not "is Ollama installed" but "what answers" — which also
 /// covers servers we never thought of, and a server running on another machine.
+///
+/// Decision models (a typed question, probabilities, no text) are asked in <c>AiServerProbe.Decision.cs</c>.
 /// </summary>
-public sealed class AiServerProbe
+public sealed partial class AiServerProbe
 {
     /// <summary>
     /// Ports worth trying, with the product that usually owns them. Only a starting point: the

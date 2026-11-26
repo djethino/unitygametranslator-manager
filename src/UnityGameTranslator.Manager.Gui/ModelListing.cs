@@ -55,4 +55,21 @@ internal sealed class ModelListing
 
         return models;
     }
+
+    /// <summary>
+    /// Which of the models just read are decision models (<see cref="AiServerProbe.DecisionModelsAsync"/>), with the gear turning while the server is asked: the lists of decision models
+    /// offer these, the general lists offer the others.
+    /// </summary>
+    public async Task<DecisionModels> ReadDecisionAsync(string url, string? key, IReadOnlyList<string> models)
+    {
+        _gear.IsVisible = true;
+        try { return await _probe.DecisionModelsAsync(url, models, key); }
+        finally { _gear.IsVisible = false; }
+    }
+
+    /// <summary>What a status line says of a server's models: how many, and how many of them are decision models.</summary>
+    public static string Said(IReadOnlyList<string> models, DecisionModels decision) =>
+        models.Count == 0 ? "This server holds no model yet."
+        : UnityGameTranslator.Common.Composition.Amount(models.Count, "model", "models") + " on this server"
+          + (decision.Models.Count > 0 ? $", {UnityGameTranslator.Common.Composition.Amount(decision.Models.Count, "decision model", "decision models")}." : ".");
 }

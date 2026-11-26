@@ -14,6 +14,12 @@ public sealed record LineSettings(string? GameContext, bool StrictSourceLanguage
     /// <summary>The mod's own defaults: deterministic first attempt, a little warmth to leave the basin of a failed one, the socle's attempts.</summary>
     public static readonly LineSettings Defaults = new(null, false, 0, null, 0.3, null, Placeholders.MaxAttempts);
 
+    /// <summary>
+    /// How sure a decision model must be that a place holds no text before Language detection sets it aside (<see cref="Model.SmartTuning.DecisionThreshold"/>). Not in <see cref="Said"/>:
+    /// a line of the translation does not depend on it; the routing's rule says it (<see cref="Questions.DecisionQuestions.Rule"/>).
+    /// </summary>
+    public double DecisionThreshold { get; init; } = 0.5;
+
     /// <summary>Said in the fingerprint of a step: an answer made at another warmth or with another seed is another question's.</summary>
     public string Said() => $"context={GameContext};strict={StrictSourceLanguage};temperature={Temperature};seed={Seed};repair={RepairTemperature};repairSeed={RepairSeed};attempts={Attempts}";
 }
@@ -35,7 +41,8 @@ public sealed record PassContext(string? Game, string SourceLanguage, string Tar
 /// <param name="Free">Whether the answer is free text asked the mod's way (<see cref="LineTranslation"/>: the attempts, the repairs, the checks of the placeholders) rather than a JSON object of a schema.</param>
 /// <param name="Drawn">Whether the step asks one question several times and keeps each answer (<see cref="AskedRoutes.Draw"/>): the model reads the question alone, never the number of its draw.</param>
 /// <param name="Listed">Whether the step's question holds a list written with <see cref="QuestionLines.End"/>: the ledger keeps a question with LF alone, so the line end is told by the rule.</param>
-public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons, bool Free = false, bool Drawn = false, bool Listed = false)
+/// <param name="Closed">Whether its answer is one of a few fixed ones (all/some/none, yes/no): a DECISION model may answer it (<see cref="DecisionQuestions"/>, analyse/smart-poc-pistes.md §8 bis).</param>
+public sealed record PassStep(string Id, string Kind, Func<PassContext, string>? Instruction, string? Schema, bool Reasons, bool Free = false, bool Drawn = false, bool Listed = false, bool Closed = false)
 {
     public bool IsAskable => Instruction is not null && (Schema is not null || Free);
 }
@@ -47,14 +54,14 @@ public static class PassSteps
     {
         new("hypotheses", "hypotheses", c => HypothesesQuestion.Instruction(c.SourceLanguage), HypothesesQuestion.Schema, true),
         new("hypotheses-merge", "hypotheses", _ => HypothesesQuestion.MergeInstruction, HypothesesQuestion.MergeSchema, true),
-        new("hypotheses-code", "hypotheses", _ => HypothesesQuestion.CodeInstruction, ShapingQuestion.YesNoSchema, false),
-        new("routing", "routing", c => RoutingInstruction.Of(c.Game, c.SourceLanguage, c.TargetLanguage), RoutingQuestion.AnswerSchema, false, Drawn: true, Listed: true),
+        new("hypotheses-code", "hypotheses", _ => HypothesesQuestion.CodeInstruction, ShapingQuestion.YesNoSchema, false, Closed: true),
+        new("routing", "routing", c => RoutingInstruction.Of(c.Game, c.SourceLanguage, c.TargetLanguage), RoutingQuestion.AnswerSchema, false, Drawn: true, Listed: true, Closed: true),
         new("selection", "selection", c => SelectionQuestion.Instruction(c.SourceLanguage), SelectionQuestion.Schema, true, Listed: true),
-        new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Listed: true),
+        new("shaping", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Listed: true, Closed: true),
         new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true, Listed: true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
-        new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Drawn: true),
-        new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
+        new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Drawn: true, Closed: true),
+        new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Closed: true),
         // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
         new("translation", "translation", TranslationWords, null, false, Free: true),
         new("glossary", "glossary", TranslationWords, null, false, Free: true),
@@ -203,17 +210,23 @@ public sealed class PassModel
         return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 
-    /// <summary>The model a step is asked of, as the ledger names it.</summary>
-    public string ModelOf(string step) => Choice(step).Model;
+    /// <summary>The model a step is asked of, as the ledger names it: the decision model of a closed step when one is chosen (<see cref="DecisionOf"/>), else the general model.</summary>
+    public string ModelOf(string step) => DecisionOf(step) ?? Choice(step).Model;
 
-    /// <summary>The level a step is asked at, as the ledger names it: « default » when the model's own.</summary>
-    public string EffortOf(string step) => Choice(step).Effort ?? "recommended";
+    /// <summary>The level a step is asked at, as the ledger names it: « default » when the model's own; « decision » for a decision model, which has no level.</summary>
+    public string EffortOf(string step) => DecisionOf(step) is not null ? "decision" : Choice(step).Effort ?? "recommended";
+
+    /// <summary>
+    /// The decision model a step's questions are asked of, or null: only a CLOSED step (<see cref="PassStep.Closed"/>), only when a person chose one for its kind
+    /// (<see cref="SmartChoice.Decision"/>). Its open steps, and a closed question too long for it, go to the general model of the same kind.
+    /// </summary>
+    public string? DecisionOf(string step) => Known(step).Closed ? _choiceOf(Known(step).Kind).Decision : null;
 
     /// <summary>The field a step's requests carry for the level chosen (null: none).</summary>
     private string? FieldOf(string step, SmartKindChoice choice) => SmartEfforts.Field(Known(step).Reasons, choice.Effort);
 
-    /// <summary>The fingerprint of the step's instruction and schema (<see cref="PassSteps.RuleOf"/>).</summary>
-    public string RuleOf(string step) => PassSteps.RuleOf(Known(step), _context);
+    /// <summary>The fingerprint of the step's instruction and schema (<see cref="PassSteps.RuleOf"/>), or of its decision question when a decision model answers it (<see cref="DecisionQuestions.Rule"/>).</summary>
+    public string RuleOf(string step) => DecisionOf(step) is not null ? DecisionQuestions.Rule(step, _context) : PassSteps.RuleOf(Known(step), _context);
 
     /// <summary>Gives each step its <see cref="PassAsker"/>, over this model, the ledger and the guard of one pass.</summary>
     public Func<string, PassAsker> Askers(QuestionLedger ledger, int pass, PassGuard? guard) =>
@@ -262,6 +275,32 @@ public sealed class PassModel
             PauseIfAGameRuns();
             var server = Server;
             if (Spaces.IsBlank(server.Url)) throw Refusal(step, "no AI server is set");
+
+            // 🔴 A CLOSED question goes to the decision model chosen for its kind (user, 2026-11-26): probabilities, no text, the answer handed back in the JSON the chain reads. One the
+            // model cannot read at once is asked of the general model of the same kind below, and the journal says so; any other failure is the decision model's, said as such.
+            if (DecisionOf(step) is { } decider && DecisionQuestions.For(step, AskedRoutes.Sent(question), _context) is { } decision)
+            {
+                var asDecider = new SmartKindChoice { Model = decider };
+                if (_current != decider)
+                {
+                    // a decision model loads itself with its first question; the model there before goes first, as for any change of model — never while a game runs
+                    if (GameRunning?.Invoke() is null) _probe.FreeOtherModelsAsync(server.Url!, decider, _stop, Heard).GetAwaiter().GetResult();
+                    _current = decider;
+                }
+                LastRequests++;
+                var decided = _probe.AskDecisionAsync(server.Url!, decider, decision.State, decision.Question, _stop, server.Key, Heard).GetAwaiter().GetResult();
+                if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); return read; }
+                var refused = decided.Failure ?? new AiFailure(AiFailureKind.Unreadable, Diagnostics.Sanitize.Url(server.Url!), decider, "the answer holds no probability");
+                if (DecisionQuestions.TooLong(refused.Said ?? refused.Body))
+                    PassJournal.DecisionTooLong(step, decider, choice.Model, refused);
+                else
+                {
+                    if (Waits(refused)) { Hold(step, asDecider, refused, server); continue; }
+                    if (refused.StopsAPass) throw Refusal(step, Said(refused, server), refused);
+                    PassJournal.NoAnswer(step, decider, "decision", Said(refused, server), refused);
+                    throw new QuestionNotRecorded(question, Said(refused, server), ModelCouldNot(refused));
+                }
+            }
 
             if (EnsureLoaded(step, choice, server) is { } down)
             {

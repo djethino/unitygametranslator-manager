@@ -38,6 +38,12 @@ public static class SmartKinds
     };
 
     public static SmartKind? Of(string id) => All.FirstOrDefault(k => k.Id == id);
+
+    /// <summary>
+    /// Whether a kind asks at least one CLOSED question (<see cref="Extraction.PassStep.Closed"/>): a choice among fixed answers or a yes/no, the questions a decision model may answer.
+    /// Only these kinds offer a decision model (user, 2026-11-26: « passes fermées les 2 choix »).
+    /// </summary>
+    public static bool AsksClosed(string id) => Extraction.PassSteps.All.Any(s => s.Kind == id && s.Closed);
 }
 
 /// <summary>
@@ -77,10 +83,23 @@ public static class SmartEfforts
     }
 }
 
-/// <summary>The model, and how hard it reasons, for one kind of action.</summary>
+/// <summary>The model, and how hard it reasons, for one kind of action; and the decision model its closed questions are asked of.</summary>
 public sealed class SmartKindChoice
 {
     [JsonPropertyName("model")] public string Model { get; set; } = "";
+
+    /// <summary>
+    /// The DECISION model the closed questions are asked of (<see cref="Extraction.PassStep.Closed"/>, POST /v1/systemone: probabilities, no text — analyse/smart-poc-pistes.md §8 bis).
+    /// On « All actions »: the model, or null for none. On a kind: null follows All actions, <see cref="NoDecision"/> is « none here, the general model answers », else the model.
+    /// It never replaces <see cref="Model"/>: a decision model writes nothing, so the open questions of the same kind, and a closed one too long for it, go to the general model.
+    /// </summary>
+    [JsonPropertyName("decision")] public string? Decision { get; set; }
+
+    /// <summary>What a kind holds when its closed questions go to the general model although All actions has a decision model.</summary>
+    public const string NoDecision = "";
+
+    /// <summary>Whether this choice holds anything at all: a model, or a decision of its own (a kind may change only its decision model).</summary>
+    [JsonIgnore] public bool HoldsAnything => IsSet || Decision is not null;
 
     /// <summary>One of <see cref="SmartEfforts.All"/>, or null for the model's own level.</summary>
     [JsonPropertyName("effort")] public string? Effort { get; set; }
@@ -88,13 +107,13 @@ public sealed class SmartKindChoice
     /// <summary>A choice with no model is nothing chosen.</summary>
     [JsonIgnore] public bool IsSet => !string.IsNullOrWhiteSpace(Model);
 
-    public SmartKindChoice Copy() => new() { Model = Model, Effort = Effort };
+    public SmartKindChoice Copy() => new() { Model = Model, Effort = Effort, Decision = Decision };
 
-    /// <summary>Whether two choices ask the same thing: nothing chosen is nothing chosen, whatever level it holds.</summary>
+    /// <summary>Whether two choices ask the same thing: nothing chosen is nothing chosen, whatever level it holds; and the same decision model.</summary>
     public static bool Same(SmartKindChoice? a, SmartKindChoice? b)
     {
         bool aSet = a is { IsSet: true }, bSet = b is { IsSet: true };
-        return aSet == bSet && (!aSet || (a!.Model == b!.Model && a.Effort == b.Effort));
+        return aSet == bSet && (!aSet || (a!.Model == b!.Model && a.Effort == b.Effort)) && a?.Decision == b?.Decision;
     }
 }
 
@@ -107,7 +126,7 @@ public sealed class SmartKindChoice
 public sealed class SmartTuning
 {
     /// <summary>What a pass uses when nothing is set: the deterministic first request, a little warmth to leave a failed one, the socle's attempts.</summary>
-    public static readonly SmartTuning Defaults = new() { Temperature = 0, RepairTemperature = 0.3, Seed = null, RepairSeed = null, Attempts = UnityGameTranslator.Common.Placeholders.MaxAttempts };
+    public static readonly SmartTuning Defaults = new() { Temperature = 0, RepairTemperature = 0.3, Seed = null, RepairSeed = null, Attempts = UnityGameTranslator.Common.Placeholders.MaxAttempts, DecisionThreshold = 0.5 };
 
     [JsonPropertyName("temperature")] public double Temperature { get; set; }
     [JsonPropertyName("repair_temperature")] public double RepairTemperature { get; set; } = 0.3;
@@ -115,7 +134,14 @@ public sealed class SmartTuning
     [JsonPropertyName("repair_seed")] public int? RepairSeed { get; set; }
     [JsonPropertyName("attempts")] public int Attempts { get; set; } = UnityGameTranslator.Common.Placeholders.MaxAttempts;
 
-    public SmartTuning Copy() => new() { Temperature = Temperature, RepairTemperature = RepairTemperature, Seed = Seed, RepairSeed = RepairSeed, Attempts = Attempts };
+    /// <summary>
+    /// How sure a DECISION model must be that a place of the game holds no text in its language before Language detection sets it aside (P(none) at least this). 0.5 is the
+    /// model's own most likely answer. Measured on the routing corpus (analyse/smart-poc-pistes.md §8 bis): higher keeps more lines seen in play and more texts for nothing.
+    /// The yes/no questions take the model's most likely answer (0.5) until they are measured (user, 2026-11-26: one threshold, in Advanced, for the routing).
+    /// </summary>
+    [JsonPropertyName("decision_threshold")] public double DecisionThreshold { get; set; } = 0.5;
+
+    public SmartTuning Copy() => new() { Temperature = Temperature, RepairTemperature = RepairTemperature, Seed = Seed, RepairSeed = RepairSeed, Attempts = Attempts, DecisionThreshold = DecisionThreshold };
 
     /// <summary>Whether two tunings ask the same way: null is <see cref="Defaults"/>, values compared as the socle clamps them.</summary>
     public static bool Same(SmartTuning? a, SmartTuning? b)
@@ -124,12 +150,16 @@ public sealed class SmartTuning
         return UnityGameTranslator.Common.LineTranslation.ClampTemperature(a.Temperature) == UnityGameTranslator.Common.LineTranslation.ClampTemperature(b.Temperature)
                && UnityGameTranslator.Common.LineTranslation.ClampTemperature(a.RepairTemperature) == UnityGameTranslator.Common.LineTranslation.ClampTemperature(b.RepairTemperature)
                && a.Seed == b.Seed && a.RepairSeed == b.RepairSeed
-               && UnityGameTranslator.Common.LineTranslation.ClampAttempts(a.Attempts) == UnityGameTranslator.Common.LineTranslation.ClampAttempts(b.Attempts);
+               && UnityGameTranslator.Common.LineTranslation.ClampAttempts(a.Attempts) == UnityGameTranslator.Common.LineTranslation.ClampAttempts(b.Attempts)
+               && ClampThreshold(a.DecisionThreshold) == ClampThreshold(b.DecisionThreshold);
     }
+
+    /// <summary>A threshold as it is used: between the model's most likely answer (0.5) and almost sure (0.99).</summary>
+    public static double ClampThreshold(double t) => double.IsNaN(t) ? 0.5 : Math.Min(0.99, Math.Max(0.5, t));
 
     /// <summary>How a line of the game is asked with this tuning, told what the game is about and whether lines in another language are skipped (the game's own config).</summary>
     public Extraction.LineSettings Lines(string? gameContext, bool strictSourceLanguage) =>
-        new(string.IsNullOrWhiteSpace(gameContext) ? null : gameContext, strictSourceLanguage, Temperature, Seed, RepairTemperature, RepairSeed, Attempts);
+        new(string.IsNullOrWhiteSpace(gameContext) ? null : gameContext, strictSourceLanguage, Temperature, Seed, RepairTemperature, RepairSeed, Attempts) { DecisionThreshold = ClampThreshold(DecisionThreshold) };
 }
 
 /// <summary>
@@ -168,6 +198,9 @@ public sealed class SmartSettings
     /// <summary>What is chosen for a kind: its own, else All actions, else null.</summary>
     public SmartKindChoice? ChoiceFor(string kind) => OwnChoiceFor(kind) ?? (All is { IsSet: true } a ? a : null);
 
+    /// <summary>The decision model a kind's closed questions are asked of: its own, else All actions's; null when none (<see cref="SmartResolver.DecisionOf"/>).</summary>
+    public string? DecisionFor(string kind) => SmartResolver.DecisionOf(kind, Kinds.GetValueOrDefault(kind), All);
+
     /// <summary>How a line is asked in every pass (<see cref="SmartTuning"/>); null: as measured (<see cref="SmartTuning.Defaults"/>).</summary>
     [JsonPropertyName("tuning")] public SmartTuning? Tuning { get; set; }
 
@@ -186,20 +219,20 @@ public sealed class SmartSettings
             || (HasOwnServer && (!string.Equals(AiUrl?.Trim(), decided.AiUrl?.Trim(), StringComparison.Ordinal) || (AiApiKey ?? "") != (decided.AiApiKey ?? "")))) n++;
         if (!SmartKindChoice.Same(All, decided.All)) n++;
         foreach (var kind in SmartKinds.All)
-            if (!SmartKindChoice.Same(OwnChoiceFor(kind.Id), decided.OwnChoiceFor(kind.Id))) n++;
+            if (!SmartKindChoice.Same(Kinds.GetValueOrDefault(kind.Id) is { HoldsAnything: true } a ? a : null, decided.Kinds.GetValueOrDefault(kind.Id) is { HoldsAnything: true } b ? b : null)) n++;
         if (!SmartTuning.Same(Tuning, decided.Tuning)) n++;
         return n;
     }
 
     /// <summary>Whether anything is chosen at all: a server, All actions, a kind or a tuning of its own.</summary>
-    [JsonIgnore] public bool IsEmpty => !HasOwnServer && All is not { IsSet: true } && !Kinds.Values.Any(k => k.IsSet) && SmartTuning.Same(Tuning, null);
+    [JsonIgnore] public bool IsEmpty => !HasOwnServer && All is not { HoldsAnything: true } && !Kinds.Values.Any(k => k.HoldsAnything) && SmartTuning.Same(Tuning, null);
 }
 
 /// <summary>Where a kind's choice comes from: this game's own, Smart defaults, or nowhere.</summary>
 public enum SmartChoiceSource { NotSet, Game, SmartDefaults, AllActions }
 
-/// <summary>What a kind of action is asked of, in a game, and where that came from.</summary>
-public sealed record SmartChoice(SmartKindChoice? Choice, SmartChoiceSource Source);
+/// <summary>What a kind of action is asked of, in a game, and where that came from; and the decision model its closed questions are asked of (null: none, the general model answers them).</summary>
+public sealed record SmartChoice(SmartKindChoice? Choice, SmartChoiceSource Source, string? Decision = null);
 
 /// <summary>THE ANSWER TO « which model for this kind, in this game? » — the game's own when it has one and says so, else Smart defaults.</summary>
 public static class SmartResolver
@@ -211,11 +244,25 @@ public static class SmartResolver
     {
         if (useDefaults == false)
         {
-            if (gameOwn is not null && gameOwn.TryGetValue(kind, out var own) && own.IsSet) return new SmartChoice(own, SmartChoiceSource.Game);
-            return gameOwnAll is { IsSet: true } ? new SmartChoice(gameOwnAll, SmartChoiceSource.Game) : new SmartChoice(null, SmartChoiceSource.NotSet);
+            var ownKind = gameOwn is not null && gameOwn.TryGetValue(kind, out var k) ? k : null;
+            string? gameDecision = DecisionOf(kind, ownKind, gameOwnAll);
+            if (ownKind is { IsSet: true }) return new SmartChoice(ownKind, SmartChoiceSource.Game, gameDecision);
+            return gameOwnAll is { IsSet: true } ? new SmartChoice(gameOwnAll, SmartChoiceSource.Game, gameDecision) : new SmartChoice(null, SmartChoiceSource.NotSet, gameDecision);
         }
-        if (defaults.OwnChoiceFor(kind) is { } c) return new SmartChoice(c, SmartChoiceSource.SmartDefaults);
-        return defaults.All is { IsSet: true } all ? new SmartChoice(all, SmartChoiceSource.AllActions) : new SmartChoice(null, SmartChoiceSource.NotSet);
+        string? decision = defaults.DecisionFor(kind);
+        if (defaults.OwnChoiceFor(kind) is { } c) return new SmartChoice(c, SmartChoiceSource.SmartDefaults, decision);
+        return defaults.All is { IsSet: true } all ? new SmartChoice(all, SmartChoiceSource.AllActions, decision) : new SmartChoice(null, SmartChoiceSource.NotSet, decision);
+    }
+
+    /// <summary>
+    /// The decision model a kind's closed questions are asked of: the kind's own (<see cref="SmartKindChoice.NoDecision"/>: none), else All actions's; null when none, and always null for a kind
+    /// that asks no closed question (<see cref="SmartKinds.AsksClosed"/>).
+    /// </summary>
+    public static string? DecisionOf(string kind, SmartKindChoice? own, SmartKindChoice? all)
+    {
+        if (!SmartKinds.AsksClosed(kind)) return null;
+        string? chosen = own?.Decision ?? all?.Decision;
+        return string.IsNullOrWhiteSpace(chosen) ? null : chosen;
     }
 
     /// <summary>How a line is asked in this game: its own tuning when it does not use Smart defaults (none of its own: as measured), else Smart defaults's (none: as measured).</summary>

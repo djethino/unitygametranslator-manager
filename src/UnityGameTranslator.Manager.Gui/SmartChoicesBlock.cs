@@ -43,6 +43,9 @@ public sealed class SmartChoicesBlock : StackPanel
     private const string NotSet = "Not set";
     private const string SameAsAll = "Same as All actions";
 
+    /// <summary>The tag of « None » in a kind's list of decision models: its closed questions go to the general model although All actions has a decision model.</summary>
+    private const string NoneTag = "-";
+
     private readonly SearchPicker _allModel = Picker();
     private readonly SearchPicker _allEffort = Picker();
     private readonly Dictionary<string, (SearchPicker Model, SearchPicker Effort)> _own = new(StringComparer.Ordinal);
@@ -54,6 +57,13 @@ public sealed class SmartChoicesBlock : StackPanel
     private readonly TextBlock _perActionHeader;
     private IReadOnlyList<string> _models = Array.Empty<string>();
     private bool _filling;
+
+    // ── decision models (user, 2026-11-26): closed questions only, offered where a kind asks one ──────────────────────
+    private readonly CheckBox _useDecision = new() { Content = "Use a decision model for closed questions", FontSize = 12 };
+    private readonly SearchPicker _allDecision = Picker();
+    private readonly Dictionary<string, SearchPicker> _ownDecision = new(StringComparer.Ordinal);
+    private IReadOnlyList<string> _decisionModels = Array.Empty<string>();
+    private string _whyNoDecision = "Press Refresh to read the models of the server.";
 
     /// <summary>Raised when somebody changes a row — never when the block is filled.</summary>
     public event EventHandler? Changed;
@@ -81,13 +91,24 @@ public sealed class SmartChoicesBlock : StackPanel
 
             var slot = new StackPanel();
             _testSlots[kind.Id] = slot;
+            // a kind that asks a closed question also offers its decision model, on a row of its own right under the model (user, 2026-11-26: the two choices of a closed
+            // action); three boxes on one row ran past the window's edge
+            var rows = new StackPanel { Spacing = 6 };
+            // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
+            rows.Children.Add(Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)));
+            if (SmartKinds.AsksClosed(kind.Id))
+            {
+                var decision = Picker();
+                _ownDecision[kind.Id] = decision;
+                decision.SelectionChanged += (_, _) => OnPicked();
+                rows.Children.Add(Row("", Labelled("Decision model", decision)));
+            }
             body.Children.Add(new StackPanel
             {
                 Spacing = 4,
                 Children =
                 {
-                    // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
-                    Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)),
+                    rows,
                     Note(kind.Does),
                     NeedsLine(kind),
                     slot,
@@ -107,11 +128,15 @@ public sealed class SmartChoicesBlock : StackPanel
 
         _allModel.SelectionChanged += (_, _) => OnPicked();
         _allEffort.SelectionChanged += (_, _) => OnPicked();
+        _allDecision.SelectionChanged += (_, _) => OnPicked();
+        _useDecision.IsCheckedChanged += (_, _) => OnPicked();
 
         FillLevels(_allEffort, null, null);
         foreach (var (id, pair) in _own) FillLevels(pair.Effort, id, null);
         Fill(_allModel, NotSet, null);
         foreach (var pair in _own.Values) Fill(pair.Model, SameAsAll, null);
+        FillDecision(_allDecision, null, null);
+        foreach (var picker in _ownDecision.Values) FillDecision(picker, SameAsAll, null);
         ShowEnabled();
     }
 
@@ -121,6 +146,10 @@ public sealed class SmartChoicesBlock : StackPanel
         panel.Children.Add(modelRowExtra is null ? Row("Model", _allModel) : Row("Model", _allModel, modelRowExtra));
         panel.Children.Add(Row("Reasoning", _allEffort));
         panel.Children.Add(Note("Used by every action that has no choice of its own. Recommended is the level each action was measured with."));
+        // the decision model: an option on what All actions asks, after the model it adds to (name-things-in-ui.md: an option goes after what it governs)
+        panel.Children.Add(_useDecision);
+        panel.Children.Add(Row("Decision model", _allDecision));
+        panel.Children.Add(Note("A decision model only picks an answer from a fixed list, fast and with its confidence. It answers the questions with a fixed answer (yes or no, all, some or none). The general model answers the others."));
         return panel;
     }
 
@@ -130,6 +159,10 @@ public sealed class SmartChoicesBlock : StackPanel
     private readonly SearchPicker _repairTemperature = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
     private readonly SearchPicker _attempts = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
     private readonly TextBox _seed = new() { Width = 120, Watermark = "None" };
+    private readonly SearchPicker _threshold = new() { Width = 120, TextOf = item => item.ToString() ?? "" };
+
+    /// <summary>The thresholds offered: from the model's most likely answer to almost sure.</summary>
+    private static readonly double[] Thresholds = { 0.5, 0.6, 0.7, 0.8, 0.9, 0.95 };
     private readonly TextBox _repairSeed = new() { Width = 120, Watermark = "None" };
     private readonly TextBlock _advancedHeader = new() { Text = "Advanced", FontSize = 12, Foreground = Palette.Of("TextSecondary") };
 
@@ -142,6 +175,8 @@ public sealed class SmartChoicesBlock : StackPanel
         FillNumbers(_temperature, AiTuningFields.Warmths.Select(w => (w, w)), SmartTuning.Defaults.Temperature, null);
         FillNumbers(_repairTemperature, AiTuningFields.Warmths.Select(w => (w, w)), SmartTuning.Defaults.RepairTemperature, null);
         FillNumbers(_attempts, Enumerable.Range(1, 10).Select(n => ((double)n, (double)n)), SmartTuning.Defaults.Attempts, null);
+        FillNumbers(_threshold, Thresholds.Select(t => (t, t)), SmartTuning.Defaults.DecisionThreshold, null);
+        _threshold.SelectionChanged += (_, _) => OnPicked();
         _temperature.SelectionChanged += (_, _) => OnPicked();
         _repairTemperature.SelectionChanged += (_, _) => OnPicked();
         _attempts.SelectionChanged += (_, _) => OnPicked();
@@ -157,6 +192,8 @@ public sealed class SmartChoicesBlock : StackPanel
                 Row("Repair", Labelled("Temperature", _repairTemperature), Labelled("Seed", _repairSeed)),
                 Row("Requests per line", _attempts),
                 Note("For every action. A repair asks again a line whose answer was refused. Higher temperature gives more varied answers. The same seed gives the same answer again, on the servers that support it."),
+                Row("Decision confidence", _threshold),
+                Note("Language detection with a decision model: a place is set aside only when the model is at least this sure it holds no text in the game's language. Higher keeps more text, and more text to translate."),
             },
         };
         return new Expander { Header = _advancedHeader, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -185,6 +222,7 @@ public sealed class SmartChoicesBlock : StackPanel
         {
             Temperature = NumberOf(_temperature, d.Temperature), RepairTemperature = NumberOf(_repairTemperature, d.RepairTemperature),
             Seed = SeedOf(_seed), RepairSeed = SeedOf(_repairSeed), Attempts = (int)NumberOf(_attempts, d.Attempts),
+            DecisionThreshold = NumberOf(_threshold, d.DecisionThreshold),
         };
         return SmartTuning.Same(shown, null) ? null : shown;
     }
@@ -196,17 +234,23 @@ public sealed class SmartChoicesBlock : StackPanel
         ModSettingControls.Select(_temperature, t.Temperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
         ModSettingControls.Select(_repairTemperature, t.RepairTemperature.ToString(System.Globalization.CultureInfo.InvariantCulture));
         ModSettingControls.Select(_attempts, ((double)t.Attempts).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        ModSettingControls.Select(_threshold, SmartTuning.ClampThreshold(t.DecisionThreshold).ToString(System.Globalization.CultureInfo.InvariantCulture));
         _seed.Text = t.Seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
         _repairSeed.Text = t.RepairSeed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
         _advancedHeader.Text = SmartTuning.Same(tuning, null) ? "Advanced" : "Advanced (changed)";
     }
 
-    /// <summary>The models the server holds, offered by every list. What is already chosen stays chosen even when the server no longer lists it.</summary>
-    public void SetModels(IReadOnlyList<string> models)
+    /// <summary>
+    /// The models the server holds, offered by every list. What is already chosen stays chosen even when the server no longer lists it. The decision models go to the lists of
+    /// decision models only: they write no text, so a general list never offers one (<paramref name="decision"/>; null: not known yet).
+    /// </summary>
+    public void SetModels(IReadOnlyList<string> models, DecisionModels? decision = null)
     {
-        _models = models;
+        _decisionModels = decision?.Models ?? Array.Empty<string>();
+        _whyNoDecision = decision is null ? "Press Refresh to read the models of the server." : decision.WhyNone ?? "";
+        _models = models.Where(m => !_decisionModels.Contains(m, StringComparer.Ordinal)).ToList();
         var current = Read();
-        Load(current.All, id => current.OwnChoiceFor(id), current.Tuning);
+        Load(current.All, id => current.Kinds.GetValueOrDefault(id), current.Tuning);
     }
 
     /// <summary>Puts a stored choice on screen. Nothing is raised: this is the screen being filled, not somebody choosing.</summary>
@@ -217,6 +261,8 @@ public sealed class SmartChoicesBlock : StackPanel
         {
             Fill(_allModel, NotSet, all is { IsSet: true } ? all.Model : null);
             FillLevels(_allEffort, null, all is { IsSet: true } ? all.Effort : null);
+            _useDecision.IsChecked = !string.IsNullOrWhiteSpace(all?.Decision);
+            FillDecision(_allDecision, null, string.IsNullOrWhiteSpace(all?.Decision) ? null : all!.Decision);
 
             foreach (var kind in SmartKinds.All)
             {
@@ -224,6 +270,8 @@ public sealed class SmartChoicesBlock : StackPanel
                 var (model, effort) = _own[kind.Id];
                 Fill(model, SameAsAll, choice is { IsSet: true } ? choice.Model : null);
                 FillLevels(effort, kind.Id, choice is { IsSet: true } ? choice.Effort : null);
+                if (_ownDecision.TryGetValue(kind.Id, out var decision))
+                    FillDecision(decision, SameAsAll, choice?.Decision is null ? null : choice.Decision == SmartKindChoice.NoDecision ? NoneTag : choice.Decision);
             }
             LoadTuning(tuning);
         }
@@ -240,7 +288,7 @@ public sealed class SmartChoicesBlock : StackPanel
     public SmartChoice Resolve(string kind)
     {
         var shown = ReadChoices();
-        return new SmartChoice(shown.ChoiceFor(kind), shown.OwnChoiceFor(kind) is null ? SmartChoiceSource.AllActions : SmartChoiceSource.SmartDefaults);
+        return new SmartChoice(shown.ChoiceFor(kind), shown.OwnChoiceFor(kind) is null ? SmartChoiceSource.AllActions : SmartChoiceSource.SmartDefaults, shown.DecisionFor(kind));
     }
 
     /// <summary>
@@ -345,10 +393,13 @@ public sealed class SmartChoicesBlock : StackPanel
     {
         var shown = new SmartSettings();
         shown.All = ChoiceOf(_allModel, _allEffort);
+        if (_useDecision.IsChecked == true && !string.IsNullOrEmpty(Tag(_allDecision))) shown.All.Decision = Tag(_allDecision);
         foreach (var kind in SmartKinds.All)
         {
             var choice = ChoiceOf(_own[kind.Id].Model, _own[kind.Id].Effort);
-            if (choice.IsSet) shown.Kinds[kind.Id] = choice;
+            if (_ownDecision.TryGetValue(kind.Id, out var decision) && Tag(decision) is { Length: > 0 } tag)
+                choice.Decision = tag == NoneTag ? SmartKindChoice.NoDecision : tag;
+            if (choice.HoldsAnything) shown.Kinds[kind.Id] = choice;
         }
         return shown;
     }
@@ -357,7 +408,7 @@ public sealed class SmartChoicesBlock : StackPanel
     public void WriteTo(SmartSettings target)
     {
         var shown = Read();
-        target.All = shown.All is { IsSet: true } ? shown.All : null;
+        target.All = shown.All is { HoldsAnything: true } ? shown.All : null;
         target.Kinds = shown.Kinds;
         target.Tuning = shown.Tuning;
     }
@@ -375,11 +426,25 @@ public sealed class SmartChoicesBlock : StackPanel
     {
         SetLevel(_allEffort, _allModel, "Choose a model first.");
 
+        // 🔴 a control that cannot act is greyed and says why, before the click (ux-rules.md): no decision model on this server, or the box not ticked
+        bool deciders = _decisionModels.Count > 0;
+        _useDecision.IsEnabled = deciders || _useDecision.IsChecked == true;
+        ToolTip.SetTip(_useDecision, deciders ? "The questions with a fixed answer go to the Decision model. Its confidence decides Language detection (Advanced)." : _whyNoDecision);
+        _allDecision.IsEnabled = _useDecision.IsChecked == true;
+        ToolTip.SetTip(_allDecision, _useDecision.IsChecked == true ? null : deciders ? "Tick Use a decision model for closed questions first." : _whyNoDecision);
+
         int differ = 0;
-        foreach (var (model, effort) in _own.Values)
+        foreach (var (id, (model, effort)) in _own)
         {
             SetLevel(effort, model, "This action follows All actions. Choose a model to give it its own level.");
-            if (!string.IsNullOrEmpty(Tag(model))) differ++;
+            bool own = !string.IsNullOrEmpty(Tag(model));
+            if (_ownDecision.TryGetValue(id, out var decision))
+            {
+                decision.IsEnabled = deciders || !string.IsNullOrEmpty(Tag(decision));
+                ToolTip.SetTip(decision, deciders ? "Same as All actions follows the decision model of All actions. None: the model of this action answers its questions with a fixed answer." : _whyNoDecision);
+                own |= !string.IsNullOrEmpty(Tag(decision));
+            }
+            if (own) differ++;
         }
 
         _perActionHeader.Text = differ == 0 ? "Per action" : $"Per action ({differ} differ)";
@@ -417,6 +482,23 @@ public sealed class SmartChoicesBlock : StackPanel
         foreach (var model in _models) box.Items.Add(new Choice(model, model));
         if (!string.IsNullOrEmpty(chosen) && !_models.Contains(chosen, StringComparer.Ordinal)) box.Items.Add(new Choice(chosen, chosen));
         ModSettingControls.Select(box, chosen ?? "");
+    }
+
+    /// <summary>
+    /// A list of decision models. On All actions (<paramref name="firstLabel"/> null) only the models; on a kind « Same as All actions », then « None », then the models. A chosen model
+    /// the server does not list stays.
+    /// </summary>
+    private void FillDecision(SearchPicker box, string? firstLabel, string? chosen)
+    {
+        box.Items.Clear();
+        if (firstLabel is not null)
+        {
+            box.Items.Add(new Choice("", firstLabel));
+            box.Items.Add(new Choice(NoneTag, "None"));
+        }
+        foreach (var model in _decisionModels) box.Items.Add(new Choice(model, model));
+        if (!string.IsNullOrEmpty(chosen) && chosen != NoneTag && !_decisionModels.Contains(chosen, StringComparer.Ordinal)) box.Items.Add(new Choice(chosen, chosen));
+        ModSettingControls.Select(box, chosen ?? (firstLabel is null ? _decisionModels.FirstOrDefault() ?? "" : ""));
     }
 
     private static void FillLevels(SearchPicker box, string? kind, string? chosen)

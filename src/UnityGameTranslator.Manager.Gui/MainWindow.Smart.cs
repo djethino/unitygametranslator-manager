@@ -37,6 +37,8 @@ public partial class MainWindow
         public SmartTuning? OwnTuning;
         public bool OwnTuningHeld;
         public IReadOnlyList<string> Models = Array.Empty<string>();
+        /// <summary>Which of <see cref="Models"/> are decision models; null until the server was read.</summary>
+        public DecisionModels? Decision;
         public string ModelsSaid = "";
 
         /// <summary>The option of the optimization (translate the keys captured with no translation) as ticked and not yet made real by a start: held for the session, dropped when it equals what the pass was started with.</summary>
@@ -421,8 +423,9 @@ public partial class MainWindow
 
         if (SmartUsesDefaults(path, decided))
         {
-            var all = smart.All is { IsSet: true } a ? $"{a.Model} (Reasoning {SmartEfforts.Label(a.Effort)})" : "Not set";
-            int differ = smart.Kinds.Values.Count(k => k.IsSet);
+            var all = (smart.All is { IsSet: true } a ? $"{a.Model} (Reasoning {SmartEfforts.Label(a.Effort)})" : "Not set")
+                      + (string.IsNullOrWhiteSpace(smart.All?.Decision) ? "" : $", decision model {smart.All!.Decision}");
+            int differ = smart.Kinds.Values.Count(k => k.HoldsAnything);
             panel.Children.Add(Note($"All actions: {all}" + (differ > 0 ? $". {differ} {(differ == 1 ? "action differs" : "actions differ")}." : "")
                                     + (SmartTuning.Same(smart.Tuning, null) ? "" : " Advanced settings changed.")));
             var open = new Button { Content = "Open Smart defaults", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left };
@@ -438,7 +441,7 @@ public partial class MainWindow
         var gear = new SpinningGear(string.Empty, size: 18) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0), IsVisible = false };
         var block = new SmartChoicesBlock("All actions of this game", refresh);
         block.Load(SmartOwnAll(path, decided), id => SmartOwn(path, decided).GetValueOrDefault(id), SmartOwnTuning(path, decided));
-        block.SetModels(held.Models);
+        block.SetModels(held.Models, held.Decision);
         // each action's test on its row, with this game's choices as they are on screen (user, 2026-11-23)
         _smartBlocks[path] = block;
         block.ShowTests(SmartTestsFor(path));
@@ -456,10 +459,12 @@ public partial class MainWindow
         UnityGameTranslator.Manager.Gui.Busy.OnClick(refresh, async () =>
         {
             if (server.Url is null) { Ui.Say(said, "There is no AI server to ask.", Tone.Warning); return; }
-            var models = await new ModelListing(_smartProbe, said, gear).ReadAsync(server.Url, server.Key, asked: true);
+            var listing = new ModelListing(_smartProbe, said, gear);
+            var models = await listing.ReadAsync(server.Url, server.Key, asked: true);
             if (models is null) return;
             held.Models = models;
-            held.ModelsSaid = $"{Composition.Amount(models.Count, "model", "models")} on this server.";
+            held.Decision = await listing.ReadDecisionAsync(server.Url, server.Key, models);
+            held.ModelsSaid = ModelListing.Said(models, held.Decision);
             RedrawSmart(report);
         });
 
@@ -486,8 +491,8 @@ public partial class MainWindow
         {
             var preference = _preferences.Read(path);
             preference.UseSmartDefaults = SmartUsesDefaults(path, decided);
-            preference.SmartOwnAll = SmartOwnAll(path, decided) is { IsSet: true } all ? all.Copy() : null;
-            var own = SmartOwn(path, decided).Where(p => p.Value.IsSet).ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal);
+            preference.SmartOwnAll = SmartOwnAll(path, decided) is { HoldsAnything: true } all ? all.Copy() : null;
+            var own = SmartOwn(path, decided).Where(p => p.Value.HoldsAnything).ToDictionary(p => p.Key, p => p.Value.Copy(), StringComparer.Ordinal);
             preference.SmartOwn = own.Count == 0 ? null : own;
             preference.SmartOwnTuning = SmartOwnTuning(path, decided)?.Copy();
             _preferences.Set(path, preference);

@@ -292,11 +292,11 @@ public sealed class SmartDefaultsWindow : Window
         var models = await new ModelListing(_probe, _status, _gear).ReadAsync(server.Url!, server.Key, asked);
         if (models is null) return;
 
-        _choices.SetModels(models);
+        var listing = new ModelListing(_probe, _status, _gear);
+        var decision = await listing.ReadDecisionAsync(server.Url!, server.Key, models);
+        _choices.SetModels(models, decision);
         RefreshTests();
-        var amount = Composition.Amount(models.Count, "model", "models");
-        Ui.Say(_status, models.Count == 0 ? "This server holds no model yet." : $"{amount} on this server.",
-               models.Count == 0 ? Tone.Warning : Tone.Success);
+        Ui.Say(_status, ModelListing.Said(models, decision), models.Count == 0 ? Tone.Warning : Tone.Success);
     }
 
     // ---------------------------------------------------------------- apply

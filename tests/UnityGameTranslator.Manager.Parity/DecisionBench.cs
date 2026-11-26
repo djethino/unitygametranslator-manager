@@ -19,10 +19,8 @@ internal static class DecisionBench
             $"All of the texts, or nearly all, are written in {source}.",
             $"Some of the texts are written in {source}, mixed with texts that are not: other languages, identifiers, file names, code.",
             $"None of the texts is written in {source}."),
-        1 => Choice($"These texts are stored in one place of a video game's files. How many of them are {source} text written for a person to read: sentences, names, titles, single words?",
-            $"All of the texts, or nearly all, are {source} text written for a person to read.",
-            $"Some of the texts are {source} text written for a person to read, mixed with texts that are not: other languages, identifiers, file names, code.",
-            $"None of the texts is {source} text written for a person to read: they are another language, or identifiers, file names, code."),
+        // the wording kept: the product's own (DecisionQuestions), never a copy of it
+        1 => UnityGameTranslator.Manager.Core.Extraction.Questions.DecisionQuestions.Routing(source),
         2 => Choice($"These texts are stored in one place of a video game's files. How many of them are written in {source}? A name, a title or a single word written in {source} is written in {source}. An identifier used by the code, a file name or a code string is not, even when it is made of {source} words.",
             $"All of the texts, or nearly all, are written in {source}.",
             $"Some of the texts are written in {source}, mixed with texts that are not: other languages, identifiers, file names, code.",
@@ -48,17 +46,8 @@ internal static class DecisionBench
                 ["false"] = "Each text is shown exactly as it is stored, or is not shown to the player at all.",
             },
         },
-        // 2: the chain's own question, and what « no » covers said in the criteria (wording 1 made the small d3 miss speaker tags)
-        2 => new JsonObject
-        {
-            ["type"] = "noul",
-            ["instructions"] = "Do these stored texts contain anything a player would NOT see on screen (ids, commands, speaker tags, escape codes written out, technical markers)?",
-            ["criteria"] = new JsonObject
-            {
-                ["true"] = "Inside the words a player reads, some texts hold a part the player does not see: a speaker tag, a command, a marker, an id, an escape code written out.",
-                ["false"] = "The texts are shown exactly as stored, or they are names and messages of the code that a player never reads.",
-            },
-        },
+        // the wording kept: the product's own (DecisionQuestions), never a copy of it
+        2 => UnityGameTranslator.Manager.Core.Extraction.Questions.DecisionQuestions.Shaping(),
         _ => throw new ArgumentOutOfRangeException(nameof(variant)),
     };
 

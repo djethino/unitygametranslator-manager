@@ -280,6 +280,10 @@ internal static class Program
         Run("ManagerLoadedModelsChecks.LettingGo", ManagerLoadedModelsChecks.LettingGo);
         Run("SmartSettingsChecks.Keeping", SmartSettingsChecks.Keeping);
         Run("SmartSettingsChecks.Tuning", SmartSettingsChecks.Tuning);
+        Run("DecisionChecks.Questions", DecisionChecks.Questions);
+        Run("DecisionChecks.Settings", DecisionChecks.Settings);
+        Run("DecisionChecks.Server", DecisionChecks.Server);
+        Run("DecisionChecks.Pass", DecisionChecks.Pass);
         Run("ClassShapesChecks.WhatUnitySerializes", ClassShapesChecks.WhatUnitySerializes);
         Run("GameTextAssetsChecks.WhatATextAssetIs", GameTextAssetsChecks.WhatATextAssetIs);
         Run("GameTextAssetsChecks.ReadFromFiles", GameTextAssetsChecks.ReadFromFiles);

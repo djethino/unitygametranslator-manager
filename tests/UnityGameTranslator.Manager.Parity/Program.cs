@@ -38,16 +38,17 @@ internal static class Program
             File.WriteAllText(args[4], System.Text.Json.JsonSerializer.Serialize(new { instruction = c.Instruction, question = c.Question, schema = c.Schema, right = c.RightReply }));
             return 0;
         }
-        // --smart-case-run <source> <target> <case name> <server url> <model>: one test case of Smart defaults run as the screen runs it (SmartActionRunner), its verdict
+        // --smart-case-run <source> <target> <case name> <server url> <model> [decision model]: one test case of Smart defaults run as the screen runs it (SmartActionRunner), its verdict
         if (args.Length > 5 && args[0] == "--smart-case-run")
         {
             // a case by its name, or every case of an action with « action:<id> »
             var all = UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(args[1], args[2]);
             var picked = args[3].StartsWith("action:", StringComparison.Ordinal) ? all.Where(x => x.Action == args[3][7..]).ToArray() : all.Where(x => x.Name == args[3]).ToArray();
             var server = new UnityGameTranslator.Manager.Core.Model.SmartServer(args[4], null, UnityGameTranslator.Manager.Core.Model.SmartServerSource.Own);
-            var choice = new UnityGameTranslator.Manager.Core.Model.SmartChoice(new UnityGameTranslator.Manager.Core.Model.SmartKindChoice { Model = args[5] }, UnityGameTranslator.Manager.Core.Model.SmartChoiceSource.AllActions);
+            var choice = new UnityGameTranslator.Manager.Core.Model.SmartChoice(new UnityGameTranslator.Manager.Core.Model.SmartKindChoice { Model = args[5] }, UnityGameTranslator.Manager.Core.Model.SmartChoiceSource.AllActions, args.Length > 6 && UnityGameTranslator.Manager.Core.Model.SmartKinds.AsksClosed("routing") ? args[6] : null);
             var probe = new UnityGameTranslator.Manager.Core.Api.AiServerProbe();
-            var results = UnityGameTranslator.Manager.Core.Api.SmartActionRunner.RunAsync(ctx => new PassModel(probe, server, _ => choice, ctx), probe, picked).GetAwaiter().GetResult();
+            // a decision model applies only to the kinds that ask a closed question, as the resolver says (SmartResolver.DecisionOf)
+            var results = UnityGameTranslator.Manager.Core.Api.SmartActionRunner.RunAsync(ctx => new PassModel(probe, server, kind => choice with { Decision = UnityGameTranslator.Manager.Core.Model.SmartKinds.AsksClosed(kind) ? choice.Decision : null }, ctx), probe, picked).GetAwaiter().GetResult();
             foreach (var r in results) foreach (var k in r.Cases) Console.WriteLine((k.Right ? "RIGHT" : "WRONG") + "  [" + k.Case.Name + "]  reply " + (k.Reply ?? "").Replace('\n', ' ') + "  " + (k.Failure ?? k.Refusal));
             return 0;
         }

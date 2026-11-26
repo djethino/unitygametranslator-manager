@@ -53,6 +53,16 @@ public static class PassJournal
         Journal.Event("SmartPass.Redrawn", $"step={step} action=\"{kind}\" model={model} level={effort ?? "recommended"} | {first.Account} | asked again at the repair temperature");
     }
 
+    /// <summary>
+    /// A closed question longer than what its decision model reads at once (its batch or its context), asked of the general model of the same kind instead (user, 2026-11-26). The ledger
+    /// keeps the answer under the step's rule: what answered it is said here.
+    /// </summary>
+    public static void DecisionTooLong(string step, string decider, string general, AiFailure refused)
+    {
+        string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;
+        Journal.Event("SmartPass.DecisionTooLong", $"step={step} action=\"{kind}\" decision_model={decider} | {refused.Account} | asked of the general model {general}");
+    }
+
     public static void LineLeft(string step, string model, string? effort, QuestionNotRecorded why)
     {
         string kind = SmartKinds.Of(PassSteps.Of(step)?.Kind ?? step)?.Label ?? step;

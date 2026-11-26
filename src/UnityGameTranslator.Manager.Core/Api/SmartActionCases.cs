@@ -29,6 +29,13 @@ public sealed record SmartRating(string SourceLanguage, string Source, Func<stri
 /// <param name="Rating">Set when the answer is judged on its shape only: it is shown, and the model marks it (null: the judge knows the right answer).</param>
 public sealed record SmartActionCase(string Step, string Name, string Question, Func<string, string?> Judge, string RightReply, string WrongReply, PassContext Context, SmartRating? Rating = null)
 {
+    /// <summary>
+    /// Whether a WRONG reply only costs time in a pass: the chain catches it later, at the price of questions or texts kept for nothing (a file without text kept, « some » for
+    /// « none », hidden parts seen where there are none). Null, or false for a reply: it loses or spoils text (user, 2026-11-26: « un rouge veut dire que le modèle n'est pas
+    /// capable »; the colour follows what the error does in the chain, not that it is an error).
+    /// </summary>
+    public Func<string, bool>? OnlyCosts { get; init; }
+
     private PassStep Spec => PassSteps.Of(Step) ?? throw new InvalidOperationException($"no step {Step} in the pass");
 
     /// <summary>The kind of action the step belongs to (<see cref="Model.SmartKinds"/>): what a person chooses a model for.</summary>
@@ -87,7 +94,11 @@ public static class SmartActionCases
         string question = RoutingQuestion.Of(ctx.SourceLanguage, Place(location, texts));
         return new SmartActionCase("routing", name, question,
             reply => AnswerOf(reply) is var a && a.Readable && a.Word == expected ? null : $"answered {(a.Readable ? "\"" + a.Word + "\"" : "something that is not the object asked for")}, the place holds {expected}",
-            Reply(expected), Reply(wrong), ctx);
+            Reply(expected), Reply(wrong), ctx)
+        {
+            // a place set aside loses its texts; any other wrong answer keeps it (« some » cuts it and asks again, « all » sends it on whole): time, not text
+            OnlyCosts = reply => AnswerOf(reply) is { Readable: true } a && (a.Word != "none" || expected == "none"),
+        };
     }
 
     private static GameUnit Unit(string id, IReadOnlyList<string> texts, IReadOnlyList<string>? paths = null, IReadOnlyList<int>? assets = null) => new()
@@ -119,18 +130,26 @@ public static class SmartActionCases
                 ShapingAnswer.Unreadable => "the reply is not yes or no",
                 var a => (a == ShapingAnswer.Yes) == hidden ? null : $"answered {(a == ShapingAnswer.Yes ? "yes" : "no")}, the texts hold {(hidden ? "hidden parts" : "nothing hidden")}",
             },
-            Reply(hidden ? "yes" : "no"), Reply(hidden ? "no" : "yes"), ctx);
+            Reply(hidden ? "yes" : "no"), Reply(hidden ? "no" : "yes"), ctx)
+        {
+            // hidden parts seen where there are none: the transforms are asked for nothing; none seen where there are some: the player reads the tags
+            OnlyCosts = reply => !hidden && YesNo.Of(reply) == ShapingAnswer.Yes,
+        };
     }
 
     /// <summary>A yes/no step asked of a question the chain built: the reply is read by <see cref="YesNo"/>, as the chain reads it.</summary>
-    private static SmartActionCase YesOrNo(PassContext ctx, string step, string name, string question, bool yes, string holds, string holdsNot) =>
+    /// <param name="costlyAnswer">The wrong answer that only costs time in the chain, or null when a wrong answer of this step loses or spoils text either way.</param>
+    private static SmartActionCase YesOrNo(PassContext ctx, string step, string name, string question, bool yes, string holds, string holdsNot, ShapingAnswer? costlyAnswer = null) =>
         new(step, name, question,
             reply => YesNo.Of(reply) switch
             {
                 ShapingAnswer.Unreadable => "the reply is not yes or no",
                 var a => (a == ShapingAnswer.Yes) == yes ? null : $"answered {(a == ShapingAnswer.Yes ? "yes" : "no")}, {(yes ? holds : holdsNot)}",
             },
-            Reply(yes ? "yes" : "no"), Reply(yes ? "no" : "yes"), ctx);
+            Reply(yes ? "yes" : "no"), Reply(yes ? "no" : "yes"), ctx)
+        {
+            OnlyCosts = costlyAnswer is { } costly ? reply => YesNo.Of(reply) == costly : null,
+        };
 
     // HYPOTHESES ------------------------------------------------------------------------------------------------------------------------
 
@@ -157,11 +176,22 @@ public static class SmartActionCases
                 foreach (var (container, holdsText) in holds)
                 {
                     if (read.Families.FirstOrDefault(f => f.Members.Contains(container)) is not { } family) return $"left {container} out of every family";
-                    if (family.Holds != (holdsText ? "yes" : "no")) return $"answered {family.Holds} for {container}, which {(holdsText ? "holds" : "holds no")} {ctx.SourceLanguage} text a player reads";
+                    // « unsure » keeps a container as « yes » does (the chain sets aside only a « no »): on a container that holds text it is a right answer
+                    bool kept = family.Holds != "no";
+                    if (kept != holdsText) return $"answered {family.Holds} for {container}, which {(holdsText ? "holds" : "holds no")} {ctx.SourceLanguage} text a player reads";
                 }
                 return null;
             },
-            Answer(true), Answer(false), ctx);
+            Answer(true), Answer(false), ctx)
+        {
+            // a container without text kept goes on to Language detection, which sets it aside: time; a container with text set aside loses its lines
+            OnlyCosts = reply =>
+            {
+                var read = Extraction.Families.ReadWindow(reply, nameOf);
+                if (read.Unreadable is not null || read.UnknownIds.Count > 0) return false;
+                return holds.All(h => read.Families.FirstOrDefault(f => f.Members.Contains(h.Key)) is { } f && (!h.Value || f.Holds != "no"));
+            },
+        };
     }
 
     /// <summary>Families to join: the reply is read as the chain reads it (<see cref="Extraction.Families.Merge"/>) and the groups it makes are compared with the ones that store their texts the same way.</summary>
@@ -190,7 +220,11 @@ public static class SmartActionCases
                 var made = merged.Select(f => Members(new[] { f })).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 return made.SequenceEqual(expected) ? null : $"made the groups {string.Join(" | ", made)}, the families that store their texts the same way are {string.Join(" | ", expected)}";
             },
-            Groups(together), Groups(wrong), ctx);
+            Groups(together), Groups(wrong), ctx)
+        {
+            // families grouped otherwise are each still kept or set aside on their own: the chain refuses a group whose parts disagree, so a wrong grouping costs questions
+            OnlyCosts = reply => { Extraction.Families.Merge(families, reply, out string? unreadable); return unreadable is null; },
+        };
     }
 
     // SELECTION -------------------------------------------------------------------------------------------------------------------------
@@ -347,8 +381,9 @@ public static class SmartActionCases
     private static SmartActionCase Lexicon(PassContext ctx, string name, bool same, string word, string t1, string t2, params (string Key, string Line)[] lines)
     {
         var split = new LexiconSplits.Split(word, t1, lines.Count(l => LexiconSplits.Words(l.Line).Contains(t1)) + 6, t2, lines.Count(l => LexiconSplits.Words(l.Line).Contains(t2)) + 4, lines.Length);
+        // « two names of one thing » said wrongly forces a word into sentences where it is wrong; missed, the two words simply stay: time, not text
         return YesOrNo(ctx, "lexicon", name, LexiconQuestion.Of(ctx.SourceLanguage, ctx.TargetLanguage, split, lines), same,
-            $"«{t1}» and «{t2}» are two names of one thing of the game", $"«{t1}» and «{t2}» are two different senses of «{word}», not two names of a thing");
+            $"«{t1}» and «{t2}» are two names of one thing of the game", $"«{t1}» and «{t2}» are two different senses of «{word}», not two names of a thing", ShapingAnswer.No);
     }
 
     /// <summary>
@@ -432,7 +467,7 @@ public static class SmartActionCases
                     Unit("code:Game.Logic.dll|call Ui::ShowMessage", new[] { src.Sentences[2], src.Sentences[7], src.Sentences[0] }),
                     Unit("code:Game.Logic.dll|call Hud::SetTitle", new[] { src.Sentences[5], src.Sentences[6] }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), true,
-                "the code shows sentences to the player", "the code shows sentences to the player"),
+                "the code shows sentences to the player", "the code shows sentences to the player", ShapingAnswer.Yes),
             // the code's strings in one bag: paths, names for the engine, and among them a few sentences the player reads — the bag holds text all the same
             YesOrNo(read, "hypotheses-code", "code strings in one bag, a few of them sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
                 {
@@ -441,13 +476,13 @@ public static class SmartActionCases
                     Unit("code:Game.Logic.dll|call Object::op_Implicit", new[] { "Prefab/UI/Panel_Options", src.Sentences[7], "ScriptableObject/ItemDatabase", "Act_OpenGate", "UI_words_0112",
                         "CharacterAnimation/Walk/legs", src.Short[0], "Canvas/HUD/Compass", "OnLanternLit" }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), true,
-                "a few of these strings are sentences the player reads", "a few of these strings are sentences the player reads"),
+                "a few of these strings are sentences the player reads", "a few of these strings are sentences the player reads", ShapingAnswer.Yes),
             YesOrNo(read, "hypotheses-code", "code that holds only names for the engine", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
                 {
                     Unit("code:Game.Logic.dll|call Assets::Load", new[] { "UI/Icons/lantern_01.png", "audio/moth_fly", "scene_cellar_02" }),
                     Unit("code:Game.Logic.dll|call Animator::SetTrigger", new[] { "OnLanternLit", "IsOpen", "MothFlutter" }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), false,
-                "the code holds only names for the engine", "the code holds only names for the engine, no text a player reads"),
+                "the code holds only names for the engine", "the code holds only names for the engine, no text a player reads", ShapingAnswer.Yes),
             // the families' descriptions are written by the model of an earlier question, in English whatever the game's language: they stay so
             FamilyMerge(read, "two files stored the same way", new RecordedFamily[]
                 {

@@ -145,6 +145,26 @@ internal static class DecisionChecks
         Program.Check(SmartTuning.ClampThreshold(0.2) == 0.5 && SmartTuning.ClampThreshold(1.5) == 0.99, "a threshold stays between the model's most likely answer and almost sure", "");
     }
 
+    public static void Severity()
+    {
+        Program.Section("Tests: an error that only costs time is told from one that loses text");
+        var cases = SmartActionCases.Build("English", "French");
+        var engine = cases.Single(c => c.Name == "code strings that are only the engine's names");
+        var english = cases.Single(c => c.Name == "a place of English sentences");
+        Program.Check(engine.OnlyCosts!("""{"answer":"some"}""") && !english.OnlyCosts!("""{"answer":"none"}""") && english.OnlyCosts!("""{"answer":"some"}"""),
+            "Language detection: a place kept wrongly costs time, a place with text set aside loses it", "");
+        var bag = cases.Single(c => c.Name == "code that holds only names for the engine");
+        var shows = cases.Single(c => c.Name == "code that shows sentences");
+        Program.Check(bag.OnlyCosts!("""{"answer":"yes"}""") && !shows.OnlyCosts!("""{"answer":"no"}"""),
+            "the code: a library kept for nothing costs time, a library with text set aside loses it", "");
+        var senses = cases.Single(c => c.Step == "lexicon" && c.Name.StartsWith("two senses", StringComparison.Ordinal));
+        var names = cases.Single(c => c.Step == "lexicon" && c.Name.StartsWith("two names", StringComparison.Ordinal));
+        Program.Check(!senses.OnlyCosts!("""{"answer":"yes"}""") && names.OnlyCosts!("""{"answer":"no"}"""),
+            "the lexicon: two senses forced into one word spoils text, two names missed costs nothing but the harmonizing", "");
+        Program.Check(cases.Where(c => c.Step is "translation" or "selection" or "holes").All(c => c.OnlyCosts is null),
+            "a wrong translation, selection or placeholder always loses or spoils text", "");
+    }
+
     public static void Server()
     {
         Program.Section("Decision models: which models of a server are");

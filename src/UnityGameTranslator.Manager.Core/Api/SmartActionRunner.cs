@@ -9,9 +9,12 @@ namespace UnityGameTranslator.Manager.Core.Api;
 /// <param name="SelfAssessment">For a case judged on its shape only (<see cref="SmartActionCase.Rating"/>): the model's own mark of its answer, out of 10, or null. Never a verdict.</param>
 /// <param name="Requests">What the answer cost: one request, or more when the pass's own rules asked again (the mod's repairs of a line, another draw of an empty answer). Said beside the verdict.</param>
 /// <param name="Redrawn">Why another draw was asked, when it was.</param>
-public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null, int Requests = 1, string? Redrawn = null, string? AnsweredBy = null, TimeSpan Loading = default)
+public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null, int Requests = 1, string? Redrawn = null, string? AnsweredBy = null, TimeSpan Loading = default, bool CostsOnly = false)
 {
     public bool Right => Refusal is null && Failure is null;
+
+    /// <summary>A wrong answer that loses or spoils text (not one that only costs time): what the red of a test means.</summary>
+    public bool Loses => Failure is not null && !CostsOnly;
 }
 
 /// <summary>What an action's cases say together.</summary>
@@ -26,6 +29,9 @@ public enum ActionVerdict
     /// <summary>Two cases or more were answered wrong.</summary>
     DoesNotHold,
 
+    /// <summary>Every wrong answer is one the chain catches later, at the price of questions or texts kept for nothing: no text lost (<see cref="SmartActionCase.OnlyCosts"/>).</summary>
+    CostsTime,
+
     /// <summary>The server took none of the questions: it does not take what the step asks for (a schema, a level). Nothing about the model.</summary>
     ServerRefused,
 
@@ -39,7 +45,7 @@ public enum ActionVerdict
 /// What a run of tests cost each model, read from its answers (user, 2026-11-26: « le temps total, le temps par modèle (chargement/utilisation), le nombre d'erreurs par
 /// modèle x/y et retry » — and as many models as the actions were given).
 /// </summary>
-public sealed record ModelRunSummary(string Model, TimeSpan Loading, TimeSpan Answering, int Right, int Asked, int Retried)
+public sealed record ModelRunSummary(string Model, TimeSpan Loading, TimeSpan Answering, int Right, int Asked, int Retried, int CostTime = 0, int LoseText = 0)
 {
     public static IReadOnlyList<ModelRunSummary> Of(IEnumerable<SmartCaseResult> cases) =>
         cases.Where(c => c.AnsweredBy is not null)
@@ -47,7 +53,7 @@ public sealed record ModelRunSummary(string Model, TimeSpan Loading, TimeSpan An
              .Select(g => new ModelRunSummary(g.Key,
                  TimeSpan.FromTicks(g.Sum(c => c.Loading.Ticks)),
                  TimeSpan.FromTicks(g.Sum(c => Math.Max(0, (c.Elapsed - c.Loading).Ticks))),
-                 g.Count(c => c.Right), g.Count(), g.Count(c => c.Requests > 1)))
+                 g.Count(c => c.Right), g.Count(), g.Count(c => c.Requests > 1), g.Count(c => c.Failure is not null && c.CostsOnly), g.Count(c => c.Loses)))
              .OrderByDescending(s => s.Asked).ToList();
 }
 
@@ -62,6 +68,7 @@ public sealed record SmartActionResult(string Action, IReadOnlyList<SmartCaseRes
         : Cases.Any(c => c.Refusal is not null) ? ActionVerdict.ServerRefused
         : Cases.Count < Asked ? ActionVerdict.NotAsked
         : Cases.All(c => c.Right) ? ActionVerdict.Holds
+        : !Cases.Any(c => c.Loses) ? ActionVerdict.CostsTime
         : Cases.Count(c => !c.Right) == 1 ? ActionVerdict.Almost
         : ActionVerdict.DoesNotHold;
 }
@@ -128,11 +135,12 @@ public static class SmartActionRunner
             string? answeredBy = model.LastAnsweredBy;
             var loading = model.LastLoading;
             string? failure = c.Judge(reply);
+            bool costsOnly = failure is not null && c.OnlyCosts?.Invoke(reply) == true;
             // an answer nobody wrote the right words for is marked by the model, as the translation test marks its lines — only an answer of the right shape: a wrong shape needs no mark
             int? mark = failure is null && c.Rating is { } rating && rating.TextOf(reply) is { } text
                 ? model.Rate(c.Step, rating.SourceLanguage, c.Context.TargetLanguage, rating.Source, text) : null;
             // read right after the answer and before the mark (which asks again): what THIS answer cost
-            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn, AnsweredBy: answeredBy, Loading: loading);
+            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn, AnsweredBy: answeredBy, Loading: loading, CostsOnly: costsOnly);
         }
         catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy, Loading: model.LastLoading); }
         // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows

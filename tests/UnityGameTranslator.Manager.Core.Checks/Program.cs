@@ -282,6 +282,7 @@ internal static class Program
         Run("SmartSettingsChecks.Tuning", SmartSettingsChecks.Tuning);
         Run("DecisionChecks.Questions", DecisionChecks.Questions);
         Run("DecisionChecks.Settings", DecisionChecks.Settings);
+        Run("DecisionChecks.Severity", DecisionChecks.Severity);
         Run("DecisionChecks.Server", DecisionChecks.Server);
         Run("DecisionChecks.Pass", DecisionChecks.Pass);
         Run("ClassShapesChecks.WhatUnitySerializes", ClassShapesChecks.WhatUnitySerializes);

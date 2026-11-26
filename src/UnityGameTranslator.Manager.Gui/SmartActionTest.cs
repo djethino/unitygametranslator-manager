@@ -212,18 +212,22 @@ public sealed class SmartActionTest
         var models = ModelRunSummary.Of(cases);
         var body = new StackPanel { Spacing = 2 };
         string Time(TimeSpan t) => t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds} s" : $"{t.TotalSeconds:F1} s";
-        int right = cases.Count(c => c.Right);
+        int right = cases.Count(c => c.Right), loses = cases.Count(c => c.Loses), costs = cases.Count(c => c.Failure is not null && c.CostsOnly);
+        // the configuration's score: right of asked, then what the errors do — red only when text is lost (user, 2026-11-26: « un score global de la configuration »)
         body.Children.Add(new TextBlock
         {
-            Text = (total is { } all ? $"Total {Time(all)} · " : "") + $"{right} of {cases.Count} right",
-            FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brush(right == cases.Count ? "StatusSuccess" : "StatusWarning"),
+            Text = $"Score {(cases.Count == 0 ? 0 : 100 * right / cases.Count)} % · {right} of {cases.Count} right"
+                   + (costs > 0 ? $" · {costs} cost time" : "") + (loses > 0 ? $" · {loses} lose text" : "")
+                   + (total is { } all ? $" · total {Time(all)}" : ""),
+            FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brush(loses > 0 ? "StatusError" : costs > 0 ? "StatusWarning" : "StatusSuccess"),
         });
         foreach (var m in models)
             body.Children.Add(new TextBlock
             {
                 Text = $"{m.Model}: loading {Time(m.Loading)} · answering {Time(m.Answering)} · {m.Right} of {m.Asked} right"
+                       + (m.CostTime > 0 ? $" · {m.CostTime} cost time" : "") + (m.LoseText > 0 ? $" · {m.LoseText} lose text" : "")
                        + (m.Retried > 0 ? $" · {Composition.Amount(m.Retried, "answer asked again", "answers asked again")}" : ""),
-                FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(m.Right == m.Asked ? "TextMuted" : "StatusWarning"),
+                FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(m.LoseText > 0 ? "StatusError" : m.CostTime > 0 ? "StatusWarning" : "TextMuted"),
             });
         return Card(body);
     }
@@ -239,6 +243,7 @@ public sealed class SmartActionTest
             ActionVerdict.Holds => ("holds", "StatusSuccess"),
             ActionVerdict.Almost => ("almost", "StatusWarning"),
             ActionVerdict.DoesNotHold => ("does not hold", "StatusError"),
+            ActionVerdict.CostsTime => ("costs time", "StatusWarning"),
             ActionVerdict.ServerRefused => ("not asked", "StatusWarning"),
             _ => ("not asked", "TextMuted"),
         };
@@ -264,7 +269,9 @@ public sealed class SmartActionTest
                 line += c.Redrawn is { } why ? $" · after {c.Requests} requests: {why}" : $" · after {c.Requests} requests: the answer was fixed and asked again";
             // which model answered, on every line: a decision model answers only some questions of an action, and the person checks it here (user, 2026-11-26)
             if (c.AnsweredBy is { } by) line += $" · {by}";
-            body.Children.Add(new TextBlock { Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(c.Right ? "TextMuted" : "StatusError") });
+            // amber for an error the chain catches at the price of time, red for one that loses or spoils text (user, 2026-11-26)
+            if (c.Failure is not null) line += c.CostsOnly ? " · costs time" : " · loses text";
+            body.Children.Add(new TextBlock { Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(c.Right ? "TextMuted" : c.CostsOnly ? "StatusWarning" : "StatusError") });
         }
         if (action.Cases.Count(c => c.Right && c.Requests > 1) is > 0 and var helped)
             body.Children.Add(Note($"{Composition.Amount(helped, "answer", "answers")} right only after the pass asked again. A pass does the same, at the cost of more time and requests."));

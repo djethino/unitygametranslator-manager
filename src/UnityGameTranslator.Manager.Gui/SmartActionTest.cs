@@ -38,6 +38,9 @@ public sealed class SmartActionTest
     /// <summary>The controls the row shows: the button with its cost, then what the last run came to.</summary>
     public Control View { get; }
 
+    /// <summary>The answers of this test's last run, read by the summary of « Test all »; empty until it ran, or when it was stopped.</summary>
+    internal IReadOnlyList<SmartCaseResult> LastCases { get; private set; } = Array.Empty<SmartCaseResult>();
+
     /// <summary>What « Test all » brings into view when this test ends: its last result, or the test itself.</summary>
     internal Control Latest => _output.Children.Count > 0 ? _output.Children[^1] : View;
 
@@ -149,7 +152,9 @@ public sealed class SmartActionTest
             _setBusy(null);
         }
 
+        LastCases = results?.SelectMany(r => r.Cases).ToList() ?? (IReadOnlyList<SmartCaseResult>)Array.Empty<SmartCaseResult>();
         if (results is null) return;
+        _output.Children.Add(SummaryOf(LastCases, null));
         _output.Children.Add(Note(AskedSaid(asked.Decision, choice)));
         foreach (var action in results) _output.Children.Add(Result(action));
     }
@@ -196,6 +201,30 @@ public sealed class SmartActionTest
         return allClosed
             ? $"Asked the decision model {decision}. A question too long for it goes to {generalSaid}."
             : $"Asked the decision model {decision} for the questions with a fixed answer, and {generalSaid} for the others.";
+    }
+
+    /// <summary>
+    /// The summary of a run: its time, then each model that answered — loading, answering, right of asked, retried. Under one test and after « Test all » alike.
+    /// </summary>
+    internal static Control SummaryOf(IReadOnlyList<SmartCaseResult> cases, TimeSpan? total)
+    {
+        var models = ModelRunSummary.Of(cases);
+        var body = new StackPanel { Spacing = 2 };
+        string Time(TimeSpan t) => t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds} s" : $"{t.TotalSeconds:F1} s";
+        int right = cases.Count(c => c.Right);
+        body.Children.Add(new TextBlock
+        {
+            Text = (total is { } all ? $"Total {Time(all)} · " : "") + $"{right} of {cases.Count} right",
+            FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brush(right == cases.Count ? "StatusSuccess" : "StatusWarning"),
+        });
+        foreach (var m in models)
+            body.Children.Add(new TextBlock
+            {
+                Text = $"{m.Model}: loading {Time(m.Loading)} · answering {Time(m.Answering)} · {m.Right} of {m.Asked} right"
+                       + (m.Retried > 0 ? $" · {Composition.Amount(m.Retried, "answer asked again", "answers asked again")}" : ""),
+                FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(m.Right == m.Asked ? "TextMuted" : "StatusWarning"),
+            });
+        return Card(body);
     }
 
     private string LevelWords(string? effort) => effort is { } chosen ? SmartEfforts.Label(chosen)
@@ -292,6 +321,9 @@ public sealed class SmartActionTests
         // the window follows the run while the person leaves the scroll alone (ScrollFollow)
         var follow = new ScrollFollow();
         if (_order.FirstOrDefault() is { } first) follow.Start(first.View);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var ran = new List<SmartActionTest>();
+        Summary.Children.Clear();
         try
         {
             foreach (var test in _order)
@@ -302,6 +334,7 @@ public sealed class SmartActionTests
                 var running = test.RunNowAsync();
                 follow.Show(test.Latest);
                 await running;
+                ran.Add(test);
                 follow.Show(test.Latest);
             }
         }
@@ -311,7 +344,17 @@ public sealed class SmartActionTests
             _all = null;
             AllChanged?.Invoke();
         }
+        // the summary of the whole run, under « Test all » and brought into view: every model the actions were given, each with its time and its errors
+        var cases = ran.SelectMany(t => t.LastCases).ToList();
+        if (cases.Count > 0)
+        {
+            Summary.Children.Add(SmartActionTest.SummaryOf(cases, clock.Elapsed));
+            follow.Show(Summary);
+        }
     }
+
+    /// <summary>Where the summary of « Test all » is shown, under its button (<see cref="SmartChoicesBlock"/> places it).</summary>
+    public StackPanel Summary { get; } = new() { Spacing = 4 };
 
     /// <summary>Stops « Test all »: the test that runs now, and every one after it.</summary>
     public void StopRunningAll()

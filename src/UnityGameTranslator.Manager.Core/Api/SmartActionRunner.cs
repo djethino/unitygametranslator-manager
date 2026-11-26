@@ -9,7 +9,7 @@ namespace UnityGameTranslator.Manager.Core.Api;
 /// <param name="SelfAssessment">For a case judged on its shape only (<see cref="SmartActionCase.Rating"/>): the model's own mark of its answer, out of 10, or null. Never a verdict.</param>
 /// <param name="Requests">What the answer cost: one request, or more when the pass's own rules asked again (the mod's repairs of a line, another draw of an empty answer). Said beside the verdict.</param>
 /// <param name="Redrawn">Why another draw was asked, when it was.</param>
-public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null, int Requests = 1, string? Redrawn = null, string? AnsweredBy = null)
+public sealed record SmartCaseResult(SmartActionCase Case, string? Reply, string? Failure, string? Refusal, TimeSpan Elapsed, int? SelfAssessment = null, int Requests = 1, string? Redrawn = null, string? AnsweredBy = null, TimeSpan Loading = default)
 {
     public bool Right => Refusal is null && Failure is null;
 }
@@ -35,6 +35,22 @@ public enum ActionVerdict
 
 /// <param name="Cases">The cases asked, in order; fewer than the action has when the run was stopped.</param>
 /// <param name="Asked">How many cases the action has.</param>
+/// <summary>
+/// What a run of tests cost each model, read from its answers (user, 2026-11-26: « le temps total, le temps par modèle (chargement/utilisation), le nombre d'erreurs par
+/// modèle x/y et retry » — and as many models as the actions were given).
+/// </summary>
+public sealed record ModelRunSummary(string Model, TimeSpan Loading, TimeSpan Answering, int Right, int Asked, int Retried)
+{
+    public static IReadOnlyList<ModelRunSummary> Of(IEnumerable<SmartCaseResult> cases) =>
+        cases.Where(c => c.AnsweredBy is not null)
+             .GroupBy(c => c.AnsweredBy!, StringComparer.Ordinal)
+             .Select(g => new ModelRunSummary(g.Key,
+                 TimeSpan.FromTicks(g.Sum(c => c.Loading.Ticks)),
+                 TimeSpan.FromTicks(g.Sum(c => Math.Max(0, (c.Elapsed - c.Loading).Ticks))),
+                 g.Count(c => c.Right), g.Count(), g.Count(c => c.Requests > 1)))
+             .OrderByDescending(s => s.Asked).ToList();
+}
+
 public sealed record SmartActionResult(string Action, IReadOnlyList<SmartCaseResult> Cases, int Asked)
 {
     /// <summary>
@@ -101,17 +117,18 @@ public static class SmartActionRunner
             int requests = model.LastRequests;
             string? redrawn = model.LastRedrawn;
             string? answeredBy = model.LastAnsweredBy;
+            var loading = model.LastLoading;
             string? failure = c.Judge(reply);
             // an answer nobody wrote the right words for is marked by the model, as the translation test marks its lines — only an answer of the right shape: a wrong shape needs no mark
             int? mark = failure is null && c.Rating is { } rating && rating.TextOf(reply) is { } text
                 ? model.Rate(c.Step, rating.SourceLanguage, c.Context.TargetLanguage, rating.Source, text) : null;
             // read right after the answer and before the mark (which asks again): what THIS answer cost
-            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn, AnsweredBy: answeredBy);
+            return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn, AnsweredBy: answeredBy, Loading: loading);
         }
-        catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
+        catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy, Loading: model.LastLoading); }
         // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows
-        catch (QuestionNotRecorded refusedRequest) when (probe.LastFailure is { Kind: AiFailureKind.Refused }) { return new SmartCaseResult(c, null, null, refusedRequest.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
-        catch (QuestionNotRecorded left) when (left.Final) { return new SmartCaseResult(c, null, "no usable answer: " + left.Reason, null, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
-        catch (QuestionNotRecorded left) { return new SmartCaseResult(c, null, null, left.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
+        catch (QuestionNotRecorded refusedRequest) when (probe.LastFailure is { Kind: AiFailureKind.Refused }) { return new SmartCaseResult(c, null, null, refusedRequest.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy, Loading: model.LastLoading); }
+        catch (QuestionNotRecorded left) when (left.Final) { return new SmartCaseResult(c, null, "no usable answer: " + left.Reason, null, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy, Loading: model.LastLoading); }
+        catch (QuestionNotRecorded left) { return new SmartCaseResult(c, null, null, left.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy, Loading: model.LastLoading); }
     }
 }

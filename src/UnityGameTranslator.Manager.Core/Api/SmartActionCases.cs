@@ -165,19 +165,28 @@ public static class SmartActionCases
     }
 
     /// <summary>Families to join: the reply is read as the chain reads it (<see cref="Extraction.Families.Merge"/>) and the groups it makes are compared with the ones that store their texts the same way.</summary>
-    private static SmartActionCase FamilyMerge(PassContext ctx, string name, IReadOnlyList<RecordedFamily> families, int[][] together)
+    /// <param name="mixingOnly">
+    /// Judge only what harms the chain: a group of a family that holds a player's text with one that does not (user, 2026-11-26). Two families without text grouped are
+    /// both set aside anyway, and « stored the same way » leaves room to group two lists of names.
+    /// </param>
+    private static SmartActionCase FamilyMerge(PassContext ctx, string name, IReadOnlyList<RecordedFamily> families, int[][] together, bool mixingOnly = false)
     {
         string Members(IEnumerable<RecordedFamily> f) => string.Join("+", f.SelectMany(x => x.Members).OrderBy(m => m, StringComparer.Ordinal));
         var expected = together.Select(g => Members(g.Select(i => families[i - 1]))).OrderBy(x => x, StringComparer.Ordinal).ToList();
         string Groups(IEnumerable<int[]> g) => JsonSerializer.Serialize(new { groups = g.Select((ids, n) => new { name = "Group " + (n + 1), ids = ids.Select(i => "F" + i).ToArray() }).ToArray() });
         // the wrong answer joins the first family of each of the two first groups and leaves the rest alone: well formed, never the right grouping
-        var wrong = new List<int[]> { new[] { together[0][0], together[1][0] } };
-        wrong.AddRange(Enumerable.Range(1, families.Count).Where(i => i != together[0][0] && i != together[1][0]).Select(i => new[] { i }));
+        // judged on mixing only, the wrong answer is the one mixing: a family that holds text grouped with one that does not
+        int first = mixingOnly ? Enumerable.Range(1, families.Count).First(i => families[i - 1].Holds == "yes") : together[0][0];
+        int second = mixingOnly ? Enumerable.Range(1, families.Count).First(i => families[i - 1].Holds == "no") : together[1][0];
+        var wrong = new List<int[]> { new[] { first, second } };
+        wrong.AddRange(Enumerable.Range(1, families.Count).Where(i => i != first && i != second).Select(i => new[] { i }));
         return new SmartActionCase("hypotheses-merge", name, Extraction.Families.MergeUser(families),
             reply =>
             {
-                var merged = Extraction.Families.Merge(families, reply, out string? unreadable);
+                var mixed = new List<string>();
+                var merged = Extraction.Families.Merge(families, reply, out string? unreadable, mixed);
                 if (unreadable is not null) return "the reply is not the list of groups asked for";
+                if (mixingOnly) return mixed.Count == 0 ? null : "grouped a family that holds a player's text with one that does not: " + string.Join("; ", mixed);
                 var made = merged.Select(f => Members(new[] { f })).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 return made.SequenceEqual(expected) ? null : $"made the groups {string.Join(" | ", made)}, the families that store their texts the same way are {string.Join(" | ", expected)}";
             },
@@ -464,7 +473,7 @@ public static class SmartActionCases
                     new("Story lines", new[] { "component:StoryTable" }, "yes", "a table of keys, each with one column per language holding the line"),
                     new("Line-break characters", new[] { "component:FontRules" }, "no", "a string of punctuation marks a font may not start or end a line with"),
                 },
-                new[] { new[] { 1 }, new[] { 2 }, new[] { 3 }, new[] { 4 } }),
+                new[] { new[] { 1 }, new[] { 2 }, new[] { 3 }, new[] { 4 } }, mixingOnly: true),
 
             // SELECTION — « which texts of each unit does a player read in the source language? »
             TermsPerLanguage(read, src, other),

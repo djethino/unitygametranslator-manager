@@ -264,6 +264,9 @@ public sealed class PassModel
     /// <summary>The model that answered the last question — the decision model or the general one — read by the tests to say it beside each answer (user, 2026-11-26).</summary>
     public string? LastAnsweredBy { get; private set; }
 
+    /// <summary>How long the last question waited for its model to be loaded (zero when it was there already): a test's summary tells loading from answering.</summary>
+    public TimeSpan LastLoading { get; private set; }
+
     private string AskWith(string step, string question, Func<string, string?> earlier)
     {
         var spec = Known(step);
@@ -272,6 +275,7 @@ public sealed class PassModel
         LastRequests = 0;
         LastRedrawn = null;
         LastAnsweredBy = null;
+        LastLoading = TimeSpan.Zero;
 
         // 🔴 THE SAME QUESTION until the server answers: a pass that cannot reach it waits (PassWait) and asks again; nothing is recorded or marked unanswered meanwhile
         while (true)
@@ -288,9 +292,15 @@ public sealed class PassModel
                 bool loading = _current != decider;
                 if (loading)
                 {
-                    // a decision model loads itself with its first question; the model there before goes first, as for any change of model — never while a game runs
+                    // a decision model loads itself with its first question; the model there before goes first, as for any change of model — never while a game runs.
+                    // A one-word question loads it, so its loading is timed apart from the answers (the summary of a test says both)
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
                     if (GameRunning?.Invoke() is null) _probe.FreeOtherModelsAsync(server.Url!, decider, _stop, Heard).GetAwaiter().GetResult();
                     _current = decider;
+                    _probe.AskDecisionAsync(server.Url!, decider, "Hello", new System.Text.Json.Nodes.JsonObject { ["type"] = "noul", ["instructions"] = "Is this a greeting?" }, _stop, server.Key, Heard, loading: true)
+                        .GetAwaiter().GetResult();
+                    LastLoading += clock.Elapsed;
+                    loading = false;
                 }
                 LastRequests++;
                 LastAnsweredBy = decider;
@@ -451,10 +461,12 @@ public sealed class PassModel
     private AiFailure? EnsureLoaded(string step, SmartKindChoice choice, SmartServer server)
     {
         if (_current == choice.Model) return null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         // 🔴 a model that is not this pass's is never taken off the server while a game runs: it may be the one the game loaded (the pass is paused at its next request, PauseIfAGameRuns)
         if (GameRunning?.Invoke() is null) _probe.FreeOtherModelsAsync(server.Url!, choice.Model, _stop, Heard).GetAwaiter().GetResult();
         _current = choice.Model;
         var failure = _probe.LoadModelAsync(server.Url!, choice.Model, FieldOf(step, choice), _stop, server.Key, Heard).GetAwaiter().GetResult();
+        LastLoading += clock.Elapsed;
         if (failure is null) return null;
         _current = null;
         // a server that is not there is said by the caller (it waits for it, or stops); what the loading itself is refused, the question will say in its own words

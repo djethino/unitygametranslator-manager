@@ -424,6 +424,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 Row("Tests", Labelled("From", from), Labelled("Into", into), TestAllButton(tests)),
                 Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English, or from French into English."),
                 unwritten,
+                Held(tests.Summary),
             },
         };
     }
@@ -432,6 +433,13 @@ public sealed class SmartChoicesBlock : StackPanel
     /// « Test all »: every action's test, one after the other, each with its results on its own row; « Stop » while it runs, which stops the test in hand and every one after it.
     /// It follows the tests' state, so a block drawn again during a run shows « Stop ».
     /// </summary>
+    /// <summary>A view the tests hold across drawings of the block: taken from the drawing that held it before.</summary>
+    private static Control Held(Control view)
+    {
+        if (view.Parent is Panel held) held.Children.Remove(view);
+        return view;
+    }
+
     private static Button TestAllButton(SmartActionTests tests)
     {
         var button = new Button { FontSize = 12, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };

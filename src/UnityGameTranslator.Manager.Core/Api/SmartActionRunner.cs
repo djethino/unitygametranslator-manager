@@ -108,10 +108,10 @@ public static class SmartActionRunner
             // read right after the answer and before the mark (which asks again): what THIS answer cost
             return new SmartCaseResult(c, reply, failure, null, TimeSpan.Zero, mark, Requests: Math.Max(1, requests), Redrawn: redrawn, AnsweredBy: answeredBy);
         }
-        catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero); }
+        catch (PassRefused refused) { return new SmartCaseResult(c, null, null, refused.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
         // the server refused the REQUEST (a schema, a parameter it does not take): the pass would leave every such question unanswered, and it says nothing of what the model knows
-        catch (QuestionNotRecorded refusedRequest) when (probe.LastFailure is { Kind: AiFailureKind.Refused }) { return new SmartCaseResult(c, null, null, refusedRequest.Reason, TimeSpan.Zero); }
-        catch (QuestionNotRecorded left) when (left.Final) { return new SmartCaseResult(c, null, "no usable answer: " + left.Reason, null, TimeSpan.Zero); }
-        catch (QuestionNotRecorded left) { return new SmartCaseResult(c, null, null, left.Reason, TimeSpan.Zero); }
+        catch (QuestionNotRecorded refusedRequest) when (probe.LastFailure is { Kind: AiFailureKind.Refused }) { return new SmartCaseResult(c, null, null, refusedRequest.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
+        catch (QuestionNotRecorded left) when (left.Final) { return new SmartCaseResult(c, null, "no usable answer: " + left.Reason, null, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
+        catch (QuestionNotRecorded left) { return new SmartCaseResult(c, null, null, left.Reason, TimeSpan.Zero, AnsweredBy: model.LastAnsweredBy); }
     }
 }

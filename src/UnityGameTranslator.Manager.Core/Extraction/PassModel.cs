@@ -293,8 +293,9 @@ public sealed class PassModel
                     _current = decider;
                 }
                 LastRequests++;
+                LastAnsweredBy = decider;
                 var decided = _probe.AskDecisionAsync(server.Url!, decider, decision.State, decision.Question, _stop, server.Key, Heard, loading).GetAwaiter().GetResult();
-                if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); LastAnsweredBy = decider; return read; }
+                if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); return read; }
                 var refused = decided.Failure ?? new AiFailure(AiFailureKind.Unreadable, Diagnostics.Sanitize.Url(server.Url!), decider, "the answer holds no probability");
                 if (DecisionQuestions.TooLong(refused.Said ?? refused.Body))
                     PassJournal.DecisionTooLong(step, decider, choice.Model, refused);

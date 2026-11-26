@@ -108,8 +108,8 @@ public sealed class SmartChoicesBlock : StackPanel
                 _ownDecision[kind.Id] = decision;
                 decision.SelectionChanged += (_, _) => OnPicked();
                 // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
-                var generalFields = Row("", Labelled("Model", model), Labelled("Reasoning", effort));
-                var decisionField = Row("", Labelled("Model", decision));
+                var generalFields = Row("", Labelled("General model", model), Labelled("Reasoning", effort));
+                var decisionField = Row("", Labelled("Decision model", decision));
                 var others = Note(OthersOf(kind.Id));
                 _switch[kind.Id] = (general, decide, generalFields, decisionField, others);
                 general.IsCheckedChanged += (_, _) => { ShowSwitch(kind.Id); OnPicked(); };
@@ -178,7 +178,7 @@ public sealed class SmartChoicesBlock : StackPanel
     private Control AllRows(Control? modelRowExtra)
     {
         var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(modelRowExtra is null ? Row("Model", _allModel) : Row("Model", _allModel, modelRowExtra));
+        panel.Children.Add(modelRowExtra is null ? Row("General model", _allModel) : Row("General model", _allModel, modelRowExtra));
         panel.Children.Add(Row("Reasoning", _allEffort));
         panel.Children.Add(Note("Used by every action that has no choice of its own. Recommended is the level each action was measured with."));
         // the decision model: an option on what All actions asks, after the model it adds to (name-things-in-ui.md: an option goes after what it governs)

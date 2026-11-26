@@ -421,7 +421,7 @@ public sealed class SmartChoicesBlock : StackPanel
             Children =
             {
                 // from one language to the other, as every screen of the Manager reads them; « Test all » runs each action's test after the other (user, 2026-11-24)
-                Row("Tests", Labelled("From", from), Labelled("Into", into), TestAllButton(tests)),
+                Row("Tests", Labelled("From", from), Labelled("Into", into), Labelled("Runs", RunsPicker(tests)), TestAllButton(tests)),
                 Note("The tests of each action, under Per action, are asked in these languages. Actions that write the translation are asked from English, or from French into English."),
                 unwritten,
                 Held(tests.Summary),
@@ -433,6 +433,20 @@ public sealed class SmartChoicesBlock : StackPanel
     /// « Test all »: every action's test, one after the other, each with its results on its own row; « Stop » while it runs, which stops the test in hand and every one after it.
     /// It follows the tests' state, so a block drawn again during a run shows « Stop ».
     /// </summary>
+    /// <summary>
+    /// How many times each test asks its questions: once by default; two or three tell a model right each time from one right by chance (the same case passed 3 of 8 times on one
+    /// model, 2026-11-25). Held by the tests, never written.
+    /// </summary>
+    private static SearchPicker RunsPicker(SmartActionTests tests)
+    {
+        var picker = new SearchPicker { Width = 70, TextOf = item => item.ToString() ?? "" };
+        foreach (int n in new[] { 1, 2, 3 }) picker.Items.Add(new Choice(n.ToString(System.Globalization.CultureInfo.InvariantCulture), n.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        ModSettingControls.Select(picker, tests.Runs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        picker.SelectionChanged += (_, _) => { if (int.TryParse(ModSettingControls.Tag(picker), out int n)) { tests.Runs = n; tests.RefreshAll(); } };
+        ToolTip.SetTip(picker, "How many times each test asks its questions. More runs show whether a model is right each time or only by chance.");
+        return picker;
+    }
+
     /// <summary>A view the tests hold across drawings of the block: taken from the drawing that held it before.</summary>
     private static Control Held(Control view)
     {

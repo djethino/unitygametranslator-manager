@@ -93,7 +93,8 @@ public sealed class SmartActionTest
         var cost = SmartActionRunner.Cost(cases);
         var url = _server().Url ?? "";
         bool paid = url.Length > 0 && !Endpoints.IsOnYourOwnNetwork(url);
-        Ui.Say(_cost, $"{Composition.Amount(cost.Cases, "question", "questions")} from {asked}, about {cost.AboutTokens:N0} tokens." + (paid ? " An online service bills each one." : ""),
+        int runs = Math.Max(1, _owner.Runs);
+        Ui.Say(_cost, $"{Composition.Amount(cost.Cases * runs, "question", "questions")} from {asked}, about {cost.AboutTokens * runs:N0} tokens." + (runs > 1 ? $" ({runs} runs)" : "") + (paid ? " An online service bills each one." : ""),
             paid ? Tone.Warning : Tone.Neutral);
 
         if (_stop is not null) return;
@@ -117,7 +118,10 @@ public sealed class SmartActionTest
 
         var asked = _choices(_kind.Id);
         var choice = asked.Choice!;
-        var waiting = new SpinningGear($"Question 1 of {cases.Count}...");
+        // asked several times when the screen says so (user, 2026-11-26): a model right once by chance is told from one right each time
+        int runs = Math.Max(1, _owner.Runs);
+        int total = cases.Count * runs;
+        var waiting = new SpinningGear($"Question 1 of {total}...");
         _output.Children.Add(waiting);
         int done = 0;
         IReadOnlyList<SmartActionResult>? results = null;
@@ -127,18 +131,27 @@ public sealed class SmartActionTest
         PassModel DoorFor(PassContext context) => new(_probe, server, k => resolved.TryGetValue(k, out var c) ? c : new SmartChoice(null, SmartChoiceSource.NotSet), context, stop)
         {
             // the loading of a model and the characters coming are said as a pass says them
-            Heard = text => Dispatcher.UIThread.Post(() => waiting.Message = $"Question {Math.Min(done + 1, cases.Count)} of {cases.Count}: {text}"),
+            Heard = text => Dispatcher.UIThread.Post(() => waiting.Message = $"Question {Math.Min(done + 1, total)} of {total}: {text}"),
         };
 
         // try/finally, not a defensive catch: the buttons come back whatever happens, and a stop is a path the person asked for
         try
         {
-            results = await SmartActionRunner.RunAsync(DoorFor, _probe, cases, _stop.Token, loaded: loaded,
-                progress: _ => Dispatcher.UIThread.Post(() =>
-                {
-                    done++;
-                    waiting.Message = done < cases.Count ? $"Question {done + 1} of {cases.Count}..." : "Finishing...";
-                }));
+            var all = new List<SmartActionResult>();
+            for (int run = 0; run < runs; run++)
+            {
+                var once = await SmartActionRunner.RunAsync(DoorFor, _probe, cases, _stop.Token, loaded: loaded,
+                    progress: _ => Dispatcher.UIThread.Post(() =>
+                    {
+                        done++;
+                        waiting.Message = done < total ? $"Question {done + 1} of {total}..." : "Finishing...";
+                    }));
+                all.AddRange(once);
+                // the next run starts with the model this one ended with
+                loaded = once.SelectMany(r => r.Cases).LastOrDefault(c => c.AnsweredBy is not null)?.AnsweredBy ?? loaded;
+            }
+            // one result per action, its cases of every run together: the verdict and the summary read them all
+            results = all.GroupBy(r => r.Action).Select(g => new SmartActionResult(g.Key, g.SelectMany(r => r.Cases).ToList(), g.Sum(r => r.Asked))).ToList();
         }
         catch (OperationCanceledException) when (_stop?.IsCancellationRequested == true)
         {
@@ -155,9 +168,9 @@ public sealed class SmartActionTest
 
         LastCases = results?.SelectMany(r => r.Cases).ToList() ?? (IReadOnlyList<SmartCaseResult>)Array.Empty<SmartCaseResult>();
         if (results is null) return;
-        _output.Children.Add(SummaryOf(LastCases, null));
+        _output.Children.Add(SummaryOf(LastCases, null, runs));
         _output.Children.Add(Note(AskedSaid(asked.Decision, choice)));
-        foreach (var action in results) _output.Children.Add(Result(action));
+        foreach (var action in results) _output.Children.Add(Result(action, runs));
     }
 
     /// <summary>
@@ -207,7 +220,7 @@ public sealed class SmartActionTest
     /// <summary>
     /// The summary of a run: its time, then each model that answered — loading, answering, right of asked, retried. Under one test and after « Test all » alike.
     /// </summary>
-    internal static Control SummaryOf(IReadOnlyList<SmartCaseResult> cases, TimeSpan? total)
+    internal static Control SummaryOf(IReadOnlyList<SmartCaseResult> cases, TimeSpan? total, int runs = 1)
     {
         var models = ModelRunSummary.Of(cases);
         var body = new StackPanel { Spacing = 2 };
@@ -218,6 +231,7 @@ public sealed class SmartActionTest
         {
             Text = $"Score {(cases.Count == 0 ? 0 : 100 * right / cases.Count)} % · {right} of {cases.Count} right"
                    + (costs > 0 ? $" · {costs} cost time" : "") + (loses > 0 ? $" · {loses} lose text" : "")
+                   + (runs > 1 ? $" · {runs} runs, {cases.GroupBy(c => (c.Case.Name, c.Case.Step)).Count(g => g.All(c => c.Right) || g.All(c => !c.Right))} of {cases.GroupBy(c => (c.Case.Name, c.Case.Step)).Count()} cases the same each run" : "")
                    + (total is { } all ? $" · total {Time(all)}" : ""),
             FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brush(loses > 0 ? "StatusError" : costs > 0 ? "StatusWarning" : "StatusSuccess"),
         });
@@ -236,7 +250,7 @@ public sealed class SmartActionTest
         : $"{SmartEfforts.Label(null)} ({SmartEfforts.RecommendedSaid(PassSteps.All.Where(s => s.Kind == _kind.Id).Select(s => s.Reasons))})";
 
     /// <summary>What the action came to: its verdict, then each question with its time or what was wrong.</summary>
-    private static Control Result(SmartActionResult action)
+    private static Control Result(SmartActionResult action, int runs = 1)
     {
         var (mark, colour) = action.Verdict switch
         {
@@ -256,6 +270,25 @@ public sealed class SmartActionTest
             FontSize = 12,
             Foreground = Brush(colour),
         });
+        // asked several times: one line per case, how many runs it was right in — its errors said once each (user, 2026-11-26)
+        if (runs > 1)
+        {
+            foreach (var g in action.Cases.GroupBy(c => c.Case.Name))
+            {
+                var list = g.ToList();
+                int ok = list.Count(c => c.Right);
+                var worst = list.FirstOrDefault(c => c.Loses) ?? list.FirstOrDefault(c => !c.Right);
+                string line = $"{g.Key}: right in {ok} of {list.Count} runs ({list.Average(c => c.Elapsed.TotalSeconds):F1}s each)";
+                if (worst is not null) line += " · " + (worst.Refusal ?? worst.Failure) + (worst.Refusal is not null ? "" : worst.CostsOnly ? " · costs time" : " · loses text");
+                if (list.Select(c => c.AnsweredBy).Distinct().ToList() is { Count: 1 } by && by[0] is { } model) line += $" · {model}";
+                body.Children.Add(new TextBlock
+                {
+                    Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                    Foreground = Brush(worst is null ? "TextMuted" : worst.Loses ? "StatusError" : "StatusWarning"),
+                });
+            }
+            return Card(body);
+        }
         foreach (var c in action.Cases)
         {
             // a case judged on its shape only says so, shows the answer to read, and the model's own mark beside it — never in place of a verdict (as the translation test)
@@ -305,6 +338,9 @@ public sealed class SmartActionTests
 
     /// <summary>The language it is translated into, the catalogue's name.</summary>
     public string Target { get; set; }
+
+    /// <summary>How many times each test asks its questions (1 to 3): an option of the screen, never written (user, 2026-11-26: « il faudrait que ce soit une option »).</summary>
+    public int Runs { get; set; } = 1;
 
     internal void Add(string kind, SmartActionTest test) { _byKind[kind] = test; _order.Add(test); }
 
@@ -357,7 +393,7 @@ public sealed class SmartActionTests
         var cases = ran.SelectMany(t => t.LastCases).ToList();
         if (cases.Count > 0)
         {
-            Summary.Children.Add(SmartActionTest.SummaryOf(cases, clock.Elapsed));
+            Summary.Children.Add(SmartActionTest.SummaryOf(cases, clock.Elapsed, Math.Max(1, Runs)));
             follow.Show(Summary);
         }
     }

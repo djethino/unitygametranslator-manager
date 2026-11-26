@@ -202,7 +202,7 @@ public sealed class SmartDefaultsWindow : Window
             _filling = false;
         }
 
-        _choices.Load(decided.All, id => decided.OwnChoiceFor(id), decided.Tuning);
+        _choices.Load(decided.All, id => decided.Kinds.GetValueOrDefault(id), decided.Tuning);
         ShowServer();
         RefreshApply();
         RefreshTests();

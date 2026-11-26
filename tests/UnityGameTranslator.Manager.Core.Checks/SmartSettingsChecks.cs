@@ -81,7 +81,7 @@ internal static class SmartSettingsChecks
             store.Current.Smart.AiApiKey = "sk-the-secret-key";
             store.Current.Smart.Kinds["routing"] = new SmartKindChoice { Model = "model-a", Effort = "none" };
             store.Current.Smart.Kinds["holes"] = new SmartKindChoice { Model = "model-b" };
-            store.Current.Smart.Kinds["shaping"] = new SmartKindChoice { Model = "", Effort = "low" };   // a level with no model is nothing chosen
+            store.Current.Smart.Kinds["shaping"] = new SmartKindChoice { Model = "", Effort = "low" };   // a level with no model: All actions's model at that level, and here All actions has none
             store.Save(store.Current);
 
             string onDisk = File.ReadAllText(Path.Combine(folder, InstallerSettings.FileName));
@@ -128,7 +128,9 @@ internal static class SmartSettingsChecks
         edited.All!.Effort = "low"; edited.Kinds["routing"] = new SmartKindChoice { Model = "r" }; edited.Kinds["holes"] = new SmartKindChoice { Model = "" }; edited.AiUrl = null;
         Program.Check(edited.ChangesFrom(decided) == 4, "the server, All actions and each kind count one each (a kind set back to nothing counts too)", edited.ChangesFrom(decided).ToString());
         var blankLevel = decided.Copy(); blankLevel.Kinds["glossary"] = new SmartKindChoice { Model = "", Effort = "low" };
-        Program.Check(blankLevel.ChangesFrom(decided) == 0, "a level with no model is nothing chosen, so it is no change", "");
+        // 🔴 changed on the user's word (2026-11-26, « reasoning … devrait être actif »): a level with no model of its own is All actions's model at that level
+        Program.Check(blankLevel.ChangesFrom(decided) == 1 && blankLevel.ChoiceFor("glossary") is { Effort: "low" } g && g.Model == decided.All!.Model,
+            "a level with no model of its own is a choice: All actions's model, at that level", "");
         var chainWord = new System.Text.RegularExpressions.Regex(@"\bplaces?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         Program.Check(SmartKinds.All.All(k => k.Does.EndsWith('.') && !chainWord.IsMatch(k.Does) && !chainWord.IsMatch(k.Label)),
             "the lines of the kinds are one sentence each and use no word of the chain's own (place)", "");

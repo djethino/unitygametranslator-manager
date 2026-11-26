@@ -43,9 +43,6 @@ public sealed class SmartChoicesBlock : StackPanel
     private const string NotSet = "Not set";
     private const string SameAsAll = "Same as All actions";
 
-    /// <summary>The tag of « None » in a kind's list of decision models: its closed questions go to the general model although All actions has a decision model.</summary>
-    private const string NoneTag = "-";
-
     private readonly SearchPicker _allModel = Picker();
     private readonly SearchPicker _allEffort = Picker();
     private readonly Dictionary<string, (SearchPicker Model, SearchPicker Effort)> _own = new(StringComparer.Ordinal);
@@ -62,6 +59,15 @@ public sealed class SmartChoicesBlock : StackPanel
     private readonly CheckBox _useDecision = new() { Content = "Use a decision model for closed questions", FontSize = 12 };
     private readonly SearchPicker _allDecision = Picker();
     private readonly Dictionary<string, SearchPicker> _ownDecision = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The switch of a kind that asks a closed question: which model answers them — the general one (its list and its level shown) or a decision model (its list only, no level:
+    /// a decision model does not reason). One field at a time (user, 2026-11-26: « un switch … et 1 seul champ »).
+    /// </summary>
+    private readonly Dictionary<string, (RadioButton General, RadioButton Decision, Control GeneralFields, Control DecisionField, Control Others)> _switch = new(StringComparer.Ordinal);
+
+    /// <summary>All actions's decision model as it was before the last change of it: a kind that followed it keeps following the new one.</summary>
+    private string? _shownAllDecision;
     private IReadOnlyList<string> _decisionModels = Array.Empty<string>();
     private string _whyNoDecision = "Press Refresh to read the models of the server.";
 
@@ -91,18 +97,31 @@ public sealed class SmartChoicesBlock : StackPanel
 
             var slot = new StackPanel();
             _testSlots[kind.Id] = slot;
-            // a kind that asks a closed question also offers its decision model, on a row of its own right under the model (user, 2026-11-26: the two choices of a closed
-            // action); three boxes on one row ran past the window's edge
             var rows = new StackPanel { Spacing = 6 };
-            // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
-            rows.Children.Add(Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)));
             if (SmartKinds.AsksClosed(kind.Id))
             {
+                // the switch on the action's own line, then ONE field: the general model with its level, or the decision model (user, 2026-11-26)
+                string group = $"{kind.Id}-{GetHashCode()}";
+                var general = new RadioButton { Content = "General model", GroupName = group, FontSize = 12, IsChecked = true };
+                var decide = new RadioButton { Content = "Decision model", GroupName = group, FontSize = 12 };
                 var decision = Picker();
                 _ownDecision[kind.Id] = decision;
                 decision.SelectionChanged += (_, _) => OnPicked();
-                rows.Children.Add(Row("", Labelled("Decision model", decision)));
+                // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
+                var generalFields = Row("", Labelled("Model", model), Labelled("Reasoning", effort));
+                var decisionField = Row("", Labelled("Model", decision));
+                var others = Note(OthersOf(kind.Id));
+                _switch[kind.Id] = (general, decide, generalFields, decisionField, others);
+                general.IsCheckedChanged += (_, _) => { ShowSwitch(kind.Id); OnPicked(); };
+                decide.IsCheckedChanged += (_, _) => { ShowSwitch(kind.Id); OnPicked(); };
+                rows.Children.Add(Row(kind.Label, general, decide));
+                rows.Children.Add(generalFields);
+                rows.Children.Add(decisionField);
+                rows.Children.Add(others);
             }
+            else
+                // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
+                rows.Children.Add(Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)));
             body.Children.Add(new StackPanel
             {
                 Spacing = 4,
@@ -136,8 +155,24 @@ public sealed class SmartChoicesBlock : StackPanel
         Fill(_allModel, NotSet, null);
         foreach (var pair in _own.Values) Fill(pair.Model, SameAsAll, null);
         FillDecision(_allDecision, null, null);
-        foreach (var picker in _ownDecision.Values) FillDecision(picker, SameAsAll, null);
+        foreach (var picker in _ownDecision.Values) FillDecision(picker, null, null);
+        foreach (var id in _switch.Keys) ShowSwitch(id);
         ShowEnabled();
+    }
+
+    /// <summary>What the general model still answers in a kind whose closed questions go to a decision model: said under the field, since it is not on screen.</summary>
+    private static string OthersOf(string kind) => kind == "routing"
+        ? "A question too long for the decision model goes to the model of All actions."
+        : "The other questions of this action go to the model of All actions.";
+
+    /// <summary>One field at a time: the general model and its level, or the decision model and what the general model still answers.</summary>
+    private void ShowSwitch(string kind)
+    {
+        var (_, decide, generalFields, decisionField, others) = _switch[kind];
+        bool decides = decide.IsChecked == true;
+        generalFields.IsVisible = !decides;
+        decisionField.IsVisible = decides;
+        others.IsVisible = decides;
     }
 
     private Control AllRows(Control? modelRowExtra)
@@ -261,17 +296,27 @@ public sealed class SmartChoicesBlock : StackPanel
         {
             Fill(_allModel, NotSet, all is { IsSet: true } ? all.Model : null);
             FillLevels(_allEffort, null, all is { IsSet: true } ? all.Effort : null);
-            _useDecision.IsChecked = !string.IsNullOrWhiteSpace(all?.Decision);
-            FillDecision(_allDecision, null, string.IsNullOrWhiteSpace(all?.Decision) ? null : all!.Decision);
+            string? allDecision = string.IsNullOrWhiteSpace(all?.Decision) ? null : all!.Decision;
+            _useDecision.IsChecked = allDecision is not null;
+            FillDecision(_allDecision, null, allDecision);
+            _shownAllDecision = allDecision;
 
             foreach (var kind in SmartKinds.All)
             {
                 var choice = own(kind.Id);
                 var (model, effort) = _own[kind.Id];
                 Fill(model, SameAsAll, choice is { IsSet: true } ? choice.Model : null);
-                FillLevels(effort, kind.Id, choice is { IsSet: true } ? choice.Effort : null);
-                if (_ownDecision.TryGetValue(kind.Id, out var decision))
-                    FillDecision(decision, SameAsAll, choice?.Decision is null ? null : choice.Decision == SmartKindChoice.NoDecision ? NoneTag : choice.Decision);
+                FillLevels(effort, kind.Id, choice?.Effort);
+                if (_switch.TryGetValue(kind.Id, out var sw))
+                {
+                    // the switch shows what answers the closed questions: the kind's own, else what All actions says (a decision model ticked there turns every following row)
+                    bool decides = SmartResolver.DecisionOf(kind.Id, choice, all) is not null;
+                    sw.Decision.IsChecked = decides;
+                    sw.General.IsChecked = !decides;
+                    FillDecision(_ownDecision[kind.Id], allDecision is null ? null : SameAsAll,
+                                 string.IsNullOrWhiteSpace(choice?.Decision) ? null : choice!.Decision);
+                    ShowSwitch(kind.Id);
+                }
             }
             LoadTuning(tuning);
         }
@@ -288,7 +333,7 @@ public sealed class SmartChoicesBlock : StackPanel
     public SmartChoice Resolve(string kind)
     {
         var shown = ReadChoices();
-        return new SmartChoice(shown.ChoiceFor(kind), shown.OwnChoiceFor(kind) is null ? SmartChoiceSource.AllActions : SmartChoiceSource.SmartDefaults, shown.DecisionFor(kind));
+        return new SmartChoice(shown.ChoiceFor(kind), shown.Kinds.GetValueOrDefault(kind) is { IsSet: true } or { Effort: not null } ? SmartChoiceSource.SmartDefaults : SmartChoiceSource.AllActions, shown.DecisionFor(kind));
     }
 
     /// <summary>
@@ -389,16 +434,34 @@ public sealed class SmartChoicesBlock : StackPanel
     }
 
     /// <summary>The models and levels on screen, without the tuning.</summary>
-    private SmartSettings ReadChoices()
+    private SmartSettings ReadChoices() => ReadChoices(ShownAllDecision());
+
+    /// <summary>All actions's decision model as the screen shows it: the box ticked and a model chosen, else none.</summary>
+    private string? ShownAllDecision() => _useDecision.IsChecked == true && Tag(_allDecision) is { Length: > 0 } d ? d : null;
+
+    /// <summary>
+    /// The models and levels on screen, each kind's switch read against <paramref name="allDecision"/>: a switch that says what All actions says follows it (nothing kept),
+    /// one that says otherwise is kept — « General model » under a decision model of All actions as None, « Decision model » with no own model as All actions's.
+    /// </summary>
+    private SmartSettings ReadChoices(string? allDecision)
     {
         var shown = new SmartSettings();
         shown.All = ChoiceOf(_allModel, _allEffort);
-        if (_useDecision.IsChecked == true && !string.IsNullOrEmpty(Tag(_allDecision))) shown.All.Decision = Tag(_allDecision);
+        if (allDecision is not null) shown.All.Decision = allDecision;
         foreach (var kind in SmartKinds.All)
         {
             var choice = ChoiceOf(_own[kind.Id].Model, _own[kind.Id].Effort);
-            if (_ownDecision.TryGetValue(kind.Id, out var decision) && Tag(decision) is { Length: > 0 } tag)
-                choice.Decision = tag == NoneTag ? SmartKindChoice.NoDecision : tag;
+            if (_switch.TryGetValue(kind.Id, out var sw))
+            {
+                if (sw.Decision.IsChecked == true)
+                {
+                    // a decision model answers the closed questions; the others go to All actions's model, so nothing of the general field is kept
+                    string? own = Tag(_ownDecision[kind.Id]) is { Length: > 0 } t ? t : null;
+                    choice = new SmartKindChoice { Decision = own is not null && own != allDecision ? own : null };
+                    if (allDecision is null && own is null) choice.Decision = _decisionModels.FirstOrDefault();
+                }
+                else if (allDecision is not null) choice.Decision = SmartKindChoice.NoDecision;
+            }
             if (choice.HoldsAnything) shown.Kinds[kind.Id] = choice;
         }
         return shown;
@@ -416,6 +479,14 @@ public sealed class SmartChoicesBlock : StackPanel
     private void OnPicked()
     {
         if (_filling) return;
+        string? allDecision = ShownAllDecision();
+        if (allDecision != _shownAllDecision)
+        {
+            // the kinds are read against what All actions said BEFORE: a row that followed it follows the new one (user, 2026-11-26: « on change … le default pour les lignes concernées »)
+            var kept = ReadChoices(_shownAllDecision);
+            kept.All!.Decision = allDecision;
+            Load(kept.All, id => kept.Kinds.GetValueOrDefault(id), ReadTuning());
+        }
         ShowEnabled();
         _advancedHeader.Text = ReadTuning() is null ? "Advanced" : "Advanced (changed)";
         Changed?.Invoke(this, EventArgs.Empty);
@@ -433,18 +504,14 @@ public sealed class SmartChoicesBlock : StackPanel
         _allDecision.IsEnabled = _useDecision.IsChecked == true;
         ToolTip.SetTip(_allDecision, _useDecision.IsChecked == true ? null : deciders ? "Tick Use a decision model for closed questions first." : _whyNoDecision);
 
-        int differ = 0;
-        foreach (var (id, (model, effort)) in _own)
+        // 🔴 a kind's level is always open (user, 2026-11-26): with All actions's model it is that model at this action's level
+        var choices = ReadChoices();
+        int differ = choices.Kinds.Count;
+        foreach (var (id, (_, effort)) in _own) RelabelFirstLevel(effort, id, choices);
+        foreach (var (id, sw) in _switch)
         {
-            SetLevel(effort, model, "This action follows All actions. Choose a model to give it its own level.");
-            bool own = !string.IsNullOrEmpty(Tag(model));
-            if (_ownDecision.TryGetValue(id, out var decision))
-            {
-                decision.IsEnabled = deciders || !string.IsNullOrEmpty(Tag(decision));
-                ToolTip.SetTip(decision, deciders ? "Same as All actions follows the decision model of All actions. None: the model of this action answers its questions with a fixed answer." : _whyNoDecision);
-                own |= !string.IsNullOrEmpty(Tag(decision));
-            }
-            if (own) differ++;
+            sw.Decision.IsEnabled = deciders || sw.Decision.IsChecked == true;
+            ToolTip.SetTip(sw.Decision, deciders ? "A decision model answers the questions with a fixed answer of this action." : _whyNoDecision);
         }
 
         _perActionHeader.Text = differ == 0 ? "Per action" : $"Per action ({differ} differ)";
@@ -485,20 +552,36 @@ public sealed class SmartChoicesBlock : StackPanel
     }
 
     /// <summary>
-    /// A list of decision models. On All actions (<paramref name="firstLabel"/> null) only the models; on a kind « Same as All actions », then « None », then the models. A chosen model
-    /// the server does not list stays.
+    /// A list of decision models: « Same as All actions » first when <paramref name="firstLabel"/> is given (a kind, while All actions has one), then the models. A chosen model the
+    /// server does not list stays. « None » is never a line: the switch of the kind says it.
     /// </summary>
     private void FillDecision(SearchPicker box, string? firstLabel, string? chosen)
     {
         box.Items.Clear();
-        if (firstLabel is not null)
-        {
-            box.Items.Add(new Choice("", firstLabel));
-            box.Items.Add(new Choice(NoneTag, "None"));
-        }
+        if (firstLabel is not null) box.Items.Add(new Choice("", firstLabel));
         foreach (var model in _decisionModels) box.Items.Add(new Choice(model, model));
-        if (!string.IsNullOrEmpty(chosen) && chosen != NoneTag && !_decisionModels.Contains(chosen, StringComparer.Ordinal)) box.Items.Add(new Choice(chosen, chosen));
+        if (!string.IsNullOrEmpty(chosen) && !_decisionModels.Contains(chosen, StringComparer.Ordinal)) box.Items.Add(new Choice(chosen, chosen));
         ModSettingControls.Select(box, chosen ?? (firstLabel is null ? _decisionModels.FirstOrDefault() ?? "" : ""));
+    }
+
+    /// <summary>
+    /// The first level of a kind says what « nothing of its own » is NOW: Recommended for this action, or All actions's level when the kind takes All actions's model and
+    /// All actions set one. Said again when All actions changes; the selection does not move.
+    /// </summary>
+    private void RelabelFirstLevel(SearchPicker box, string kind, SmartSettings shown)
+    {
+        string recommended = LevelsFor(kind)[0].Label;
+        bool followsModel = shown.Kinds.GetValueOrDefault(kind) is not { IsSet: true };
+        string label = followsModel && shown.All is { IsSet: true, Effort: { } level } ? $"{SmartEfforts.Label(level)} (All actions)" : recommended;
+        if (box.Items.Count == 0 || box.Items[0] is not Choice first || first.Label == label) return;
+        string? tag = Tag(box);
+        _filling = true;
+        try
+        {
+            box.Items[0] = new Choice("", label);
+            ModSettingControls.Select(box, tag ?? "");
+        }
+        finally { _filling = false; }
     }
 
     private static void FillLevels(SearchPicker box, string? kind, string? chosen)

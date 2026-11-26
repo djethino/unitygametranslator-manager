@@ -98,8 +98,8 @@ public sealed class SmartKindChoice
     /// <summary>What a kind holds when its closed questions go to the general model although All actions has a decision model.</summary>
     public const string NoDecision = "";
 
-    /// <summary>Whether this choice holds anything at all: a model, or a decision of its own (a kind may change only its decision model).</summary>
-    [JsonIgnore] public bool HoldsAnything => IsSet || Decision is not null;
+    /// <summary>Whether this choice holds anything at all: a model, a level or a decision of its own (a kind may change only its level, or only its decision model).</summary>
+    [JsonIgnore] public bool HoldsAnything => IsSet || Effort is not null || Decision is not null;
 
     /// <summary>One of <see cref="SmartEfforts.All"/>, or null for the model's own level.</summary>
     [JsonPropertyName("effort")] public string? Effort { get; set; }
@@ -109,12 +109,12 @@ public sealed class SmartKindChoice
 
     public SmartKindChoice Copy() => new() { Model = Model, Effort = Effort, Decision = Decision };
 
-    /// <summary>Whether two choices ask the same thing: nothing chosen is nothing chosen, whatever level it holds; and the same decision model.</summary>
-    public static bool Same(SmartKindChoice? a, SmartKindChoice? b)
-    {
-        bool aSet = a is { IsSet: true }, bSet = b is { IsSet: true };
-        return aSet == bSet && (!aSet || (a!.Model == b!.Model && a.Effort == b.Effort)) && a?.Decision == b?.Decision;
-    }
+    /// <summary>
+    /// Whether two choices ask the same thing: the same model, the same level and the same decision model. A level is a choice even without a model of its own: the kind keeps
+    /// All actions's model at its own level (user, 2026-11-26: « reasoning … devrait être actif »).
+    /// </summary>
+    public static bool Same(SmartKindChoice? a, SmartKindChoice? b) =>
+        (a?.IsSet == true ? a.Model : "") == (b?.IsSet == true ? b.Model : "") && a?.Effort == b?.Effort && a?.Decision == b?.Decision;
 }
 
 /// <summary>
@@ -195,8 +195,8 @@ public sealed class SmartSettings
     /// <summary>What a kind's own choice is, or null when it follows All actions.</summary>
     public SmartKindChoice? OwnChoiceFor(string kind) => Kinds.TryGetValue(kind, out var c) && c.IsSet ? c : null;
 
-    /// <summary>What is chosen for a kind: its own, else All actions, else null.</summary>
-    public SmartKindChoice? ChoiceFor(string kind) => OwnChoiceFor(kind) ?? (All is { IsSet: true } a ? a : null);
+    /// <summary>What is chosen for a kind: its own model (at its own level), else All actions's model at the kind's own level when it has one, else null (<see cref="SmartResolver.Merge"/>).</summary>
+    public SmartKindChoice? ChoiceFor(string kind) => SmartResolver.Merge(Kinds.GetValueOrDefault(kind), All);
 
     /// <summary>The decision model a kind's closed questions are asked of: its own, else All actions's; null when none (<see cref="SmartResolver.DecisionOf"/>).</summary>
     public string? DecisionFor(string kind) => SmartResolver.DecisionOf(kind, Kinds.GetValueOrDefault(kind), All);
@@ -246,12 +246,24 @@ public static class SmartResolver
         {
             var ownKind = gameOwn is not null && gameOwn.TryGetValue(kind, out var k) ? k : null;
             string? gameDecision = DecisionOf(kind, ownKind, gameOwnAll);
-            if (ownKind is { IsSet: true }) return new SmartChoice(ownKind, SmartChoiceSource.Game, gameDecision);
-            return gameOwnAll is { IsSet: true } ? new SmartChoice(gameOwnAll, SmartChoiceSource.Game, gameDecision) : new SmartChoice(null, SmartChoiceSource.NotSet, gameDecision);
+            return Merge(ownKind, gameOwnAll) is { } mine ? new SmartChoice(mine, SmartChoiceSource.Game, gameDecision) : new SmartChoice(null, SmartChoiceSource.NotSet, gameDecision);
         }
         string? decision = defaults.DecisionFor(kind);
-        if (defaults.OwnChoiceFor(kind) is { } c) return new SmartChoice(c, SmartChoiceSource.SmartDefaults, decision);
-        return defaults.All is { IsSet: true } all ? new SmartChoice(all, SmartChoiceSource.AllActions, decision) : new SmartChoice(null, SmartChoiceSource.NotSet, decision);
+        var own = defaults.Kinds.GetValueOrDefault(kind);
+        var merged = Merge(own, defaults.All);
+        if (merged is null) return new SmartChoice(null, SmartChoiceSource.NotSet, decision);
+        return new SmartChoice(merged, own is { IsSet: true } or { Effort: not null } ? SmartChoiceSource.SmartDefaults : SmartChoiceSource.AllActions, decision);
+    }
+
+    /// <summary>
+    /// A kind's own choice laid over All actions: its own model at its own level; else All actions's model at the kind's own level when it has one (a level chosen without a
+    /// model of its own), else All actions's; null when neither has a model.
+    /// </summary>
+    public static SmartKindChoice? Merge(SmartKindChoice? own, SmartKindChoice? all)
+    {
+        if (own is { IsSet: true }) return own;
+        if (all is not { IsSet: true }) return null;
+        return own?.Effort is { } level ? new SmartKindChoice { Model = all.Model, Effort = level, Decision = all.Decision } : all;
     }
 
     /// <summary>

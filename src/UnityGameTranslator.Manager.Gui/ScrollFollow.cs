@@ -28,10 +28,16 @@ internal sealed class ScrollFollow
     {
         if (_takenOver) return;
         Attach(target);
-        _ownMove = true;
-        target.BringIntoView();
-        // the move happens in the layout pass that follows; it is ours until that pass is over
-        Dispatcher.UIThread.Post(() => _ownMove = false, DispatcherPriority.Background);
+        // 🔴 after the layout pass: a control just added has no place yet, and brought into view then it stopped short of it (user, 2026-11-26: « il scroll un peu au
+        // dessus » of the turning gear). The move is ours until the pass that makes it is over.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_takenOver) return;
+            _ownMove = true;
+            // with some room under it, so the step in hand never sits against the window's bottom edge
+            target.BringIntoView(new Avalonia.Rect(0, 0, target.Bounds.Width, target.Bounds.Height + 40));
+            Dispatcher.UIThread.Post(() => _ownMove = false, DispatcherPriority.Background);
+        }, DispatcherPriority.Background);
     }
 
     private void Attach(Control control)

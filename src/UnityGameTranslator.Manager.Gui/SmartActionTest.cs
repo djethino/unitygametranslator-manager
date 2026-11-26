@@ -298,8 +298,10 @@ public sealed class SmartActionTests
             {
                 if (_all.IsCancellationRequested) break;
                 if (!test.Runnable) continue;
-                follow.Show(test.View);
-                await test.RunNowAsync();
+                // the test puts its turning gear at its bottom as it starts: that is what is brought into view, the step in hand
+                var running = test.RunNowAsync();
+                follow.Show(test.Latest);
+                await running;
                 follow.Show(test.Latest);
             }
         }

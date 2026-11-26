@@ -129,11 +129,20 @@ public static partial class ExtractionReplay
         }
         static bool Yes(string? reply) => reply is not null && YesNo.Of(reply) == ShapingAnswer.Yes;
 
+        // 🔴 every « anything hidden? » first, then the transformations: the two are often asked of two models (a decision model answers the yes/no, a general model writes
+        // the transforms), and asked unit by unit the server swapped models twice per unit with hidden parts (user, 2026-11-26). The answers are recorded by question,
+        // so the order changes no answer.
+        var hiddenOf = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var u in kept)
+        {
+            asked++;
+            hiddenOf[u.Id] = Yes(Reply(hiddenAnswers, ShapingQuestion.HiddenPartsQuestion(ShapingQuestion.Facts(u))));
+        }
+
         foreach (var u in kept)
         {
             string facts = ShapingQuestion.Facts(u);
-            asked++;
-            bool hasHidden = Yes(Reply(hiddenAnswers, ShapingQuestion.HiddenPartsQuestion(facts)));
+            bool hasHidden = hiddenOf[u.Id];
             log.Append($"=== {u.Id}\n{facts}hidden parts: {(hasHidden ? "yes" : "no")}\n");
             // The stored form stays, whatever follows: the shown form is ADDED beside it, never in its place.
             result.Add(u);

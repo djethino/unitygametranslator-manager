@@ -63,8 +63,8 @@ internal static class DecisionChecks
     public static void Questions()
     {
         Program.Section("Decision models: the closed questions as they read them");
-        Program.Check(PassSteps.All.Where(s => s.Closed).Select(s => s.Id).OrderBy(x => x).SequenceEqual(new[] { "hypotheses-code", "lexicon", "routing", "shaping", "wrap" }),
-            "the closed steps are the ones with a fixed answer: routing (all/some/none), the code of a family, the shaping's yes/no, the wrap, the lexicon",
+        Program.Check(PassSteps.All.Where(s => s.Closed).Select(s => s.Id).OrderBy(x => x).SequenceEqual(new[] { "hypotheses-code", "lexicon", "routing", "shaping" }),
+            "the closed steps are the ones with a fixed answer: routing (all/some/none), the code of a family, the shaping's yes/no, the lexicon — never the wrap, asked in the middle of the translation",
             string.Join(", ", PassSteps.All.Where(s => s.Closed).Select(s => s.Id)));
         Program.Check(PassSteps.All.Where(s => s.Closed).All(s => !s.Free && s.Schema is RoutingQuestion.AnswerSchema or ShapingQuestion.YesNoSchema),
             "every closed step's answer is one of the two schemas the decision reply is written in", "");
@@ -88,9 +88,9 @@ internal static class DecisionChecks
         var place = P("""{"choice":"none","probabilities":{"all":0.1,"some":0.3,"none":0.6}}""");
         Program.Check(AnswerOf(DecisionQuestions.Reply("routing", place, 0.5)!) == "none" && AnswerOf(DecisionQuestions.Reply("routing", place, 0.7)!) == "some",
             "a place is set aside only when the model is at least as sure as the threshold; otherwise the likelier of all and some", "");
-        Program.Check(AnswerOf(DecisionQuestions.Reply("wrap", P("""{"noul":0.51}"""), 0.9)!) == "yes" && AnswerOf(DecisionQuestions.Reply("lexicon", P("""{"noul":0.49}"""), 0.5)!) == "no",
+        Program.Check(AnswerOf(DecisionQuestions.Reply("shaping", P("""{"noul":0.51}"""), 0.9)!) == "yes" && AnswerOf(DecisionQuestions.Reply("lexicon", P("""{"noul":0.49}"""), 0.5)!) == "no",
             "a yes/no is yes from 0.5, whatever the routing's threshold", "");
-        Program.Check(DecisionQuestions.Reply("wrap", P("""{"choice":"x"}"""), 0.5) is null, "a reply with no probability is no answer", "");
+        Program.Check(DecisionQuestions.Reply("lexicon", P("""{"choice":"x"}"""), 0.5) is null, "a reply with no probability is no answer", "");
 
         var at5 = DecisionQuestions.Rule("routing", Context);
         var at9 = DecisionQuestions.Rule("routing", Context with { Lines = LineSettings.Defaults with { } });
@@ -194,10 +194,20 @@ internal static class DecisionChecks
         var refusing = new Stub { Deciders = { "d3" }, DecisionError = """{"error":"model does not support decisions"}""" };
         var refused = new PassModel(ProbeOver(refusing), server, chosen, Context);
         bool notRecorded = false;
-        try { refused.Ask("wrap", "Text:\nA\n\n(⏎ is a line break.) Does a sentence of this text go on from one line to the next, a line ending in the middle of it?"); }
+        try { refused.Ask("lexicon", "Lines:\n- a\nIs «a» in these lines the name of a thing of this game?"); }
         catch (QuestionNotRecorded) { notRecorded = true; }
         Program.Check(notRecorded && !refusing.Requests.Any(r => r.Path.EndsWith("/chat/completions", StringComparison.Ordinal)),
             "any other refusal is the decision model's, said as such: never answered behind its back by the general model", "");
+
+        // the questions of one model together: Text files asks windows and merges (general) around its code questions (decision) — one change of model, not two
+        var ordered = new Stub { Deciders = { "d3" } };
+        var probe = ProbeOver(ordered);
+        SmartActionRunner.RunAsync(ctx => new PassModel(probe, server, chosen, ctx), probe, SmartActionCases.Build("English", "French").Where(c => c.Action == "hypotheses").ToList())
+            .GetAwaiter().GetResult();
+        var asked = ordered.Requests.Where(r => r.Path.EndsWith("/systemone", StringComparison.Ordinal) || r.Path.EndsWith("/chat/completions", StringComparison.Ordinal))
+                                    .Select(r => r.Path.EndsWith("/systemone", StringComparison.Ordinal)).ToList();
+        int changes = asked.Zip(asked.Skip(1)).Count(p => p.First != p.Second);
+        Program.Check(changes == 1, "a test asks the questions of one model together: one change of model in an action asked of two", $"{changes} changes");
 
         var plain = new Stub();
         var general = new PassModel(ProbeOver(plain), server, kind => SmartResolver.For(kind, new SmartSettings { All = new SmartKindChoice { Model = "general" } }, null, null), Context);

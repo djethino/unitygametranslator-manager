@@ -102,7 +102,8 @@ public sealed class SmartActionTest
         ToolTip.SetTip(_button, why ?? $"Asks the model {cases.Count} questions of this action, with the model and level shown on this row. Nothing is saved.");
     }
 
-    private async Task RunAsync()
+    /// <param name="loaded">The model the server holds now, when « Test all » knows it: this test asks its questions first.</param>
+    private async Task RunAsync(string? loaded = null)
     {
         var cases = Cases;
         if (cases.Count == 0) return;
@@ -132,7 +133,7 @@ public sealed class SmartActionTest
         // try/finally, not a defensive catch: the buttons come back whatever happens, and a stop is a path the person asked for
         try
         {
-            results = await SmartActionRunner.RunAsync(DoorFor, _probe, cases, _stop.Token,
+            results = await SmartActionRunner.RunAsync(DoorFor, _probe, cases, _stop.Token, loaded: loaded,
                 progress: _ => Dispatcher.UIThread.Post(() =>
                 {
                     done++;
@@ -187,7 +188,7 @@ public sealed class SmartActionTest
     internal bool Runnable => Cases.Count > 0 && _stop is null && _busy() is null && (_notNow?.Invoke() ?? PassModel.WhyNotNow(Steps, _server(), _choices)) is null;
 
     /// <summary>Runs it as its own button does (<see cref="SmartActionTests.RunAllAsync"/>).</summary>
-    internal Task RunNowAsync() => RunAsync();
+    internal Task RunNowAsync(string? loaded = null) => RunAsync(loaded);
 
     /// <summary>
     /// Which models answered this test, as the pass asks them: the decision model for the questions with a fixed answer when one is chosen, the general model for the others
@@ -331,7 +332,8 @@ public sealed class SmartActionTests
                 if (_all.IsCancellationRequested) break;
                 if (!test.Runnable) continue;
                 // the test puts its turning gear at its bottom as it starts: that is what is brought into view, the step in hand
-                var running = test.RunNowAsync();
+                // the model the test before ended with is still loaded: this test starts with its questions
+                var running = test.RunNowAsync(ran.LastOrDefault()?.LastCases.LastOrDefault(c => c.AnsweredBy is not null)?.AnsweredBy);
                 follow.Show(test.Latest);
                 await running;
                 ran.Add(test);

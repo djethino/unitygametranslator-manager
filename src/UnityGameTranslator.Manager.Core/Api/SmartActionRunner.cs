@@ -84,9 +84,18 @@ public static class SmartActionRunner
     /// the target are asked of two), over the server and the choices to test (<see cref="PassModel"/>, with no wait: a server that is not there is said, never waited for).</param>
     /// <param name="probe">The probe the doors ask through: its last failure tells a request the server refused from an answer of the model's.</param>
     /// <param name="progress">Told each case's result as it comes.</param>
-    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(Func<PassContext, PassModel> doorFor, AiServerProbe probe, IReadOnlyList<SmartActionCase> cases, CancellationToken ct = default, Action<SmartCaseResult>? progress = null)
+    /// <param name="loaded">The model the server holds now (the last one a run before answered with), or null: its questions are asked first.</param>
+    public static async Task<IReadOnlyList<SmartActionResult>> RunAsync(Func<PassContext, PassModel> doorFor, AiServerProbe probe, IReadOnlyList<SmartActionCase> cases, CancellationToken ct = default, Action<SmartCaseResult>? progress = null,
+                                                                        string? loaded = null)
     {
         var doors = new Dictionary<PassContext, PassModel>();
+        PassModel DoorOf(SmartActionCase c) => doors.TryGetValue(c.Context, out var d) ? d : doors[c.Context] = doorFor(c.Context);
+        // 🔴 the questions of one model together, the one already loaded first: an action asked of a general and a decision model swapped the server's models at each
+        // change (user, 2026-11-26). Within a model the cases keep their written order; a case whose model is not chosen keeps its place (it is refused where it is asked).
+        var modelOf = cases.ToDictionary(c => c, c => DoorOf(c).ModelIfChosen(c.Step) ?? "");
+        var groups = modelOf.Values.Distinct(StringComparer.Ordinal).ToList();
+        if (loaded is not null && groups.Remove(loaded)) groups.Insert(0, loaded);
+        cases = cases.OrderBy(c => groups.IndexOf(modelOf[c])).ToList();
         var done = new Dictionary<string, List<SmartCaseResult>>(StringComparer.Ordinal);
         foreach (var action in cases.Select(c => c.Action).Distinct()) done[action] = new List<SmartCaseResult>();
         bool refused = false;
@@ -95,7 +104,7 @@ public static class SmartActionRunner
             if (refused) break;
             ct.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
-            if (!doors.TryGetValue(c.Context, out var model)) doors[c.Context] = model = doorFor(c.Context);
+            var model = DoorOf(c);
             var result = await Task.Run(() => Ask(model, probe, c), ct).ConfigureAwait(false) with { Elapsed = clock.Elapsed };
             done[c.Action].Add(result);
             progress?.Invoke(result);

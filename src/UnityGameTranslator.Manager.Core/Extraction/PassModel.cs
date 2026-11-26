@@ -61,7 +61,9 @@ public static class PassSteps
         new("shaping-transforms", "shaping", _ => ShapingQuestion.Instruction, ShapingQuestion.TransformsSchema, true, Listed: true),
         new("holes", "holes", _ => HolesQuestion.Instruction, HolesQuestion.Schema, false),
         new("lexicon", "glossary", _ => LexiconQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Drawn: true, Closed: true),
-        new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false, Closed: true),
+        // 🔴 not offered to a decision model although its answer is a yes/no (user, 2026-11-26, option a): it is asked in the middle of the translation, only when a refused
+        // line needs it, and sent to a decision model it swapped the server's models twice for each such line. The general model of the translation answers it.
+        new("wrap", "shaping", _ => WrapQuestion.Instruction, ShapingQuestion.YesNoSchema, false),
         // a line of the game and a term are asked the way the mod asks, through the socle: the instruction is its own, so what is fingerprinted is a sample of it
         new("translation", "translation", TranslationWords, null, false, Free: true),
         new("glossary", "glossary", TranslationWords, null, false, Free: true),
@@ -221,6 +223,9 @@ public sealed class PassModel
     /// (<see cref="SmartChoice.Decision"/>). Its open steps, and a closed question too long for it, go to the general model of the same kind.
     /// </summary>
     public string? DecisionOf(string step) => Known(step).Closed ? _choiceOf(Known(step).Kind).Decision : null;
+
+    /// <summary>The model a step's question would be asked of, or null when none is chosen — read to order questions, never refusing (<see cref="ModelOf"/> refuses).</summary>
+    public string? ModelIfChosen(string step) => DecisionOf(step) ?? _choiceOf(Known(step).Kind).Choice?.Model;
 
     /// <summary>The field a step's requests carry for the level chosen (null: none).</summary>
     private string? FieldOf(string step, SmartKindChoice choice) => SmartEfforts.Field(Known(step).Reasons, choice.Effort);

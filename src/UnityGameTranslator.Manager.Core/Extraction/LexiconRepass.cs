@@ -121,10 +121,17 @@ public static class LexiconRepass
         var rawKeyWords = new HashSet<string>?[lexLines.Count];
         var lineWords = new HashSet<string>?[lexLines.Count];
         int one = 0, unanswered = 0, asked = 0, kept = 0;
-        foreach (var family in families)
+        // 🔴 every « one thing? » first, then the lines brought in line: the two are often asked of two models (a decision model answers the yes/no, a general model writes the
+        // lines), and asked family by family the server swapped models twice for each « yes » (user, 2026-11-26). A question reads the lines as they were BEFORE any is rewritten
+        // (lexLines, never `lines`), so asking them all first changes no question.
+        var oneThingOf = new bool?[families.Count];
+        for (int fi = 0; fi < families.Count; fi++)
+            oneThingOf[fi] = oneThing(LexiconQuestion.Of(sourceLanguage, targetLanguage, families[fi][0], lexLines, i => rawKeyWords[i] ??= LexiconSplits.Words(lexLines[i].Key), i => lineWords[i] ??= LexiconSplits.Words(lexLines[i].Line)));
+        for (int fi = 0; fi < families.Count; fi++)
         {
+            var family = families[fi];
             var head = family[0];
-            if (oneThing(LexiconQuestion.Of(sourceLanguage, targetLanguage, head, lexLines, i => rawKeyWords[i] ??= LexiconSplits.Words(lexLines[i].Key), i => lineWords[i] ??= LexiconSplits.Words(lexLines[i].Line))) is not { } yes) { unanswered++; continue; }
+            if (oneThingOf[fi] is not { } yes) { unanswered++; continue; }
             if (!yes) continue;
             one++;
             int ForHeadT1(LexiconSplits.Split s) => LexiconSplits.SameWord(s.T1, head.T1) ? s.C1 : s.C2;

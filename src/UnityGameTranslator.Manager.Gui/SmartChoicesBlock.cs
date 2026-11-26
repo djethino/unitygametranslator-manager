@@ -184,7 +184,7 @@ public sealed class SmartChoicesBlock : StackPanel
     private static string YesNoOf(string kind) => kind switch
     {
         "hypotheses" => "Does a code library hold text a player reads?",
-        "shaping" => "Does a text hold parts a player does not see? Does a sentence go on across lines?",
+        "shaping" => "Does a text hold parts a player does not see? (Whether a sentence goes on across lines is asked during the translation, of the general model.)",
         "glossary" => "Are two words two names for the same thing?",
         _ => "The questions of this action with a yes or no answer.",
     };

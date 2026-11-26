@@ -30,6 +30,38 @@ internal static class DecisionBench
         _ => throw new ArgumentOutOfRangeException(nameof(variant)),
     };
 
+    /// <summary>
+    /// The shaping's yes/no as a decision model is asked it; the wordings measured, by number (0: the chain's question as it is). Asked as written, the question
+    /// « anything a player would NOT see » is answered yes for a text that is an identifier and nothing else: true to the letter, and it opens the question of the
+    /// transformations for nothing. What the step wants to know is whether a part INSIDE a shown text is hidden or removed.
+    /// </summary>
+    public static JsonObject? Shaping(int variant) => variant switch
+    {
+        0 => null,
+        1 => new JsonObject
+        {
+            ["type"] = "noul",
+            ["instructions"] = "Does the game hide or remove a part of these stored texts before it shows them to the player?",
+            ["criteria"] = new JsonObject
+            {
+                ["true"] = "Some texts hold a part the player does not see, inside or around the words shown: a speaker tag, a command, a marker, an id, an escape code written out such as \n.",
+                ["false"] = "Each text is shown exactly as it is stored, or is not shown to the player at all.",
+            },
+        },
+        // 2: the chain's own question, and what « no » covers said in the criteria (wording 1 made the small d3 miss speaker tags)
+        2 => new JsonObject
+        {
+            ["type"] = "noul",
+            ["instructions"] = "Do these stored texts contain anything a player would NOT see on screen (ids, commands, speaker tags, escape codes written out, technical markers)?",
+            ["criteria"] = new JsonObject
+            {
+                ["true"] = "Inside the words a player reads, some texts hold a part the player does not see: a speaker tag, a command, a marker, an id, an escape code written out.",
+                ["false"] = "The texts are shown exactly as stored, or they are names and messages of the code that a player never reads.",
+            },
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+    };
+
     private static JsonObject Choice(string instructions, string all, string some, string none) =>
         new() { ["type"] = "choice", ["instructions"] = instructions, ["criteria"] = new JsonObject { ["all"] = all, ["some"] = some, ["none"] = none } };
 
@@ -41,7 +73,7 @@ internal static class DecisionBench
         int variant = args.Length > 6 ? int.Parse(args[6]) : 0;
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         int rightCases = 0, cases = 0;
-        foreach (var c in SmartActionCases.Build(source, args[2]).Where(x => Closed.Contains(x.Step) && (args.Length <= 6 || x.Step == "routing")))
+        foreach (var c in SmartActionCases.Build(source, args[2]).Where(x => Closed.Contains(x.Step) && (args.Length <= 6 || x.Step == (args.Length > 7 ? args[7] : "routing"))))
         {
             string q = c.Question.Replace("\r", "").TrimEnd();
             int cut = q.LastIndexOf('\n');
@@ -58,7 +90,7 @@ internal static class DecisionBench
             else
             {
                 if (!asks) { Console.WriteLine($"{c.Step,-16} {c.Name}: the question does not end with a question — not asked"); continue; }
-                question = new JsonObject { ["type"] = "noul", ["instructions"] = last };
+                question = (c.Step == "shaping" ? Shaping(variant) : null) ?? new JsonObject { ["type"] = "noul", ["instructions"] = last };
             }
             if (n == 0) { Console.WriteLine($"=== {c.Step} / {c.Name}\nINSTRUCTIONS: {question["instructions"]}\nSTATE:\n{state}\n"); continue; }
             cases++;

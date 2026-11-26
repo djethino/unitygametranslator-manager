@@ -13,6 +13,8 @@ internal static class DecisionYesNoSample
     {
         string ledger = args[1], url = args[2].TrimEnd('/'), model = args[3], outPath = args[5];
         int per = int.Parse(args[4]);
+        // a 7th argument: the wording of the shaping's question (DecisionBench.Shaping), for a shaping ledger
+        var wording = args.Length > 6 ? DecisionBench.Shaping(int.Parse(args[6])) : null;
         var draws = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var order = new List<string>();
         string recordedBy = "";
@@ -50,7 +52,7 @@ internal static class DecisionYesNoSample
             string last = cut < 0 ? q : q[(cut + 1)..], state = cut < 0 ? "" : q[..cut].TrimEnd();
             if (last.EndsWith(" Answer yes or no.", StringComparison.Ordinal)) last = last[..^" Answer yes or no.".Length];
             if (!last.EndsWith('?')) { notAsked++; continue; }
-            var body = new JsonObject { ["model"] = model, ["state"] = state, ["questions"] = new JsonObject { ["q"] = new JsonObject { ["type"] = "noul", ["instructions"] = last } } };
+            var body = new JsonObject { ["model"] = model, ["state"] = state, ["questions"] = new JsonObject { ["q"] = wording?.DeepClone() ?? new JsonObject { ["type"] = "noul", ["instructions"] = last } } };
             var resp = http.PostAsync(url + "/v1/systemone", new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
             string text = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             string shown = state.Replace("\n", " ⏎ ").Replace("\t", " ");

@@ -256,7 +256,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 Row("First request", Labelled("Temperature", _temperature), Labelled("Seed", _seed)),
                 Row("Repair", Labelled("Temperature", _repairTemperature), Labelled("Seed", _repairSeed)),
                 Row("Requests per line", _attempts),
-                Note("For every action. A repair asks again a line whose answer was refused. Higher temperature gives more varied answers. The same seed gives the same answer again, on the servers that support it."),
+                Note("For the lines the model translates, in every action. A repair asks again a line whose answer was refused. Higher temperature gives more varied answers. The same seed gives the same answer again, on the servers that support it. The other questions are always asked at temperature 0.2, with no seed."),
                 Row("Decision confidence", _threshold),
                 Note("Language detection with a decision model: a place is set aside only when the model is at least this sure it holds no text in the game's language. Higher keeps more text, and more text to translate."),
             },

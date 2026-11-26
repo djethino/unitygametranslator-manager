@@ -108,7 +108,8 @@ public sealed class SmartActionTest
         _button.Content = "Stop test";
         _output.Children.Clear();
 
-        var choice = _choices(_kind.Id).Choice!;
+        var asked = _choices(_kind.Id);
+        var choice = asked.Choice!;
         var waiting = new SpinningGear($"Question 1 of {cases.Count}...");
         _output.Children.Add(waiting);
         int done = 0;
@@ -146,7 +147,7 @@ public sealed class SmartActionTest
         }
 
         if (results is null) return;
-        _output.Children.Add(Note($"Asked {choice.Model}, reasoning {LevelWords(choice.Effort)}."));
+        _output.Children.Add(Note(AskedSaid(asked.Decision, choice)));
         foreach (var action in results) _output.Children.Add(Result(action));
     }
 
@@ -179,6 +180,20 @@ public sealed class SmartActionTest
 
     /// <summary>Runs it as its own button does (<see cref="SmartActionTests.RunAllAsync"/>).</summary>
     internal Task RunNowAsync() => RunAsync();
+
+    /// <summary>
+    /// Which models answered this test, as the pass asks them: the decision model for the questions with a fixed answer when one is chosen, the general model for the others
+    /// (user, 2026-11-26: the line named the general model alone while the decision model had answered).
+    /// </summary>
+    private string AskedSaid(string? decision, SmartKindChoice general)
+    {
+        string generalSaid = $"{general.Model}, reasoning {LevelWords(general.Effort)}";
+        if (decision is null) return $"Asked {generalSaid}.";
+        bool allClosed = PassSteps.All.Where(s => s.Kind == _kind.Id && s.IsAskable).All(s => s.Closed);
+        return allClosed
+            ? $"Asked the decision model {decision}. A question too long for it goes to {generalSaid}."
+            : $"Asked the decision model {decision} for the questions with a fixed answer, and {generalSaid} for the others.";
+    }
 
     private string LevelWords(string? effort) => effort is { } chosen ? SmartEfforts.Label(chosen)
         : $"{SmartEfforts.Label(null)} ({SmartEfforts.RecommendedSaid(PassSteps.All.Where(s => s.Kind == _kind.Id).Select(s => s.Reasons))})";

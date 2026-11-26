@@ -129,6 +129,10 @@ internal static class DecisionChecks
         Program.Check(new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Decision = "d3" } } }.ChangesFrom(new SmartSettings()) == 1
                       && !new SmartSettings { Kinds = { ["routing"] = new SmartKindChoice { Decision = "d3" } } }.IsEmpty,
             "a kind that changes only its decision model counts one change and is something chosen", "");
+        var before = new SmartSettings { All = new SmartKindChoice { Model = "qwen" } };
+        Program.Check(new SmartSettings { All = new SmartKindChoice { Model = "other", Decision = "d3" } }.ChangesFrom(before) == 2
+                      && new SmartSettings { All = new SmartKindChoice { Model = "qwen", Decision = "d3" } }.ChangesFrom(before) == 1,
+            "All actions's general model and its decision model count one change each in Apply (N)", "");
 
         var json = JsonSerializer.Serialize(smart);
         var back = JsonSerializer.Deserialize<SmartSettings>(json)!;

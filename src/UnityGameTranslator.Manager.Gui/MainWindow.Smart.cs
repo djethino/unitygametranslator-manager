@@ -156,7 +156,7 @@ public partial class MainWindow
     {
         int n = 0;
         if (SmartUsesDefaults(path, decided) != (decided.UseSmartDefaults ?? true)) n++;
-        if (!SmartKindChoice.Same(SmartOwnAll(path, decided), decided.SmartOwnAll)) n++;
+        n += SmartKindChoice.AllChanges(SmartOwnAll(path, decided), decided.SmartOwnAll);
         if (!SmartTuning.Same(SmartOwnTuning(path, decided), decided.SmartOwnTuning)) n++;
         var shown = SmartOwn(path, decided);
         var saved = decided.SmartOwn ?? new Dictionary<string, SmartKindChoice>(StringComparer.Ordinal);

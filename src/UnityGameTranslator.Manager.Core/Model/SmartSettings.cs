@@ -113,8 +113,19 @@ public sealed class SmartKindChoice
     /// Whether two choices ask the same thing: the same model, the same level and the same decision model. A level is a choice even without a model of its own: the kind keeps
     /// All actions's model at its own level (user, 2026-11-26: « reasoning … devrait être actif »).
     /// </summary>
-    public static bool Same(SmartKindChoice? a, SmartKindChoice? b) =>
-        (a?.IsSet == true ? a.Model : "") == (b?.IsSet == true ? b.Model : "") && a?.Effort == b?.Effort && a?.Decision == b?.Decision;
+    public static bool Same(SmartKindChoice? a, SmartKindChoice? b) => SameGeneral(a, b) && a?.Decision == b?.Decision;
+
+    /// <summary>Whether two choices ask the same GENERAL model at the same level, whatever their decision model.</summary>
+    public static bool SameGeneral(SmartKindChoice? a, SmartKindChoice? b) =>
+        (a?.IsSet == true ? a.Model : "") == (b?.IsSet == true ? b.Model : "") && a?.Effort == b?.Effort;
+
+    /// <summary>
+    /// What a change of All actions counts in <c>Apply (N)</c>: its general model and level are one setting, its decision model another (user, 2026-11-26: two settings changed
+    /// read « Apply (1) »).
+    /// </summary>
+    public static int AllChanges(SmartKindChoice? shown, SmartKindChoice? decided) =>
+        (SameGeneral(shown, decided) ? 0 : 1) + (string.IsNullOrWhiteSpace(shown?.Decision) == string.IsNullOrWhiteSpace(decided?.Decision)
+                                                 && (string.IsNullOrWhiteSpace(shown?.Decision) || shown!.Decision == decided!.Decision) ? 0 : 1);
 }
 
 /// <summary>
@@ -217,7 +228,7 @@ public sealed class SmartSettings
         int n = 0;
         if (HasOwnServer != decided.HasOwnServer
             || (HasOwnServer && (!string.Equals(AiUrl?.Trim(), decided.AiUrl?.Trim(), StringComparison.Ordinal) || (AiApiKey ?? "") != (decided.AiApiKey ?? "")))) n++;
-        if (!SmartKindChoice.Same(All, decided.All)) n++;
+        n += SmartKindChoice.AllChanges(All, decided.All);
         foreach (var kind in SmartKinds.All)
             if (!SmartKindChoice.Same(Kinds.GetValueOrDefault(kind.Id) is { HoldsAnything: true } a ? a : null, decided.Kinds.GetValueOrDefault(kind.Id) is { HoldsAnything: true } b ? b : null)) n++;
         if (!SmartTuning.Same(Tuning, decided.Tuning)) n++;

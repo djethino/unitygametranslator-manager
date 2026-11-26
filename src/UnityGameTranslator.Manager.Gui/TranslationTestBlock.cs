@@ -337,6 +337,9 @@ public sealed class TranslationTestBlock : StackPanel
         _suiteStop = new CancellationTokenSource();
         _testButton.Content = "Stop tests";
         _testOutput.Children.Clear();
+        // the window follows the results as they come while the person leaves the scroll alone (ScrollFollow)
+        var follow = new ScrollFollow();
+        follow.Start(_testOutput);
 
         // Sits at the bottom of the list, which is where the next result will appear. A model
         // slow enough to spill out of video memory takes long enough between answers that a
@@ -459,6 +462,7 @@ public sealed class TranslationTestBlock : StackPanel
                         ? $"Running test {done + 1} of {total}..."
                         : "Finishing...";
                     waiting.IsVisible = done < total;
+                    follow.Show(done < total ? waiting : _testOutput.Children[^2]);
                 });
             });
         }

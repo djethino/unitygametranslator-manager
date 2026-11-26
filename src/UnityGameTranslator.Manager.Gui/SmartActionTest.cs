@@ -38,6 +38,9 @@ public sealed class SmartActionTest
     /// <summary>The controls the row shows: the button with its cost, then what the last run came to.</summary>
     public Control View { get; }
 
+    /// <summary>What « Test all » brings into view when this test ends: its last result, or the test itself.</summary>
+    internal Control Latest => _output.Children.Count > 0 ? _output.Children[^1] : View;
+
     /// <param name="busy">The test of the block that runs now, or null; <paramref name="setBusy"/> says this one starts or ends.</param>
     public SmartActionTest(SmartKind kind, SmartActionTests owner, Func<SmartServer> server, Func<string, SmartChoice> choices, AiServerProbe probe,
                            Func<SmartActionTest?> busy, Action<SmartActionTest?> setBusy, Func<string?>? notNow = null)
@@ -286,13 +289,18 @@ public sealed class SmartActionTests
         if (_all is not null) return;
         _all = new CancellationTokenSource();
         AllChanged?.Invoke();
+        // the window follows the run while the person leaves the scroll alone (ScrollFollow)
+        var follow = new ScrollFollow();
+        if (_order.FirstOrDefault() is { } first) follow.Start(first.View);
         try
         {
             foreach (var test in _order)
             {
                 if (_all.IsCancellationRequested) break;
                 if (!test.Runnable) continue;
+                follow.Show(test.View);
                 await test.RunNowAsync();
+                follow.Show(test.Latest);
             }
         }
         finally

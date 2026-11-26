@@ -88,8 +88,9 @@ public sealed class SmartChoicesBlock : StackPanel
         var body = new StackPanel { Spacing = 10 };
         foreach (var kind in SmartKinds.All)
         {
-            var model = Picker();
-            var effort = Picker();
+            // a little narrower than All actions's: inside the action's card, two boxes side by side ran past its edge
+            var model = Picker(CardPicker);
+            var effort = Picker(CardPicker);
             _own[kind.Id] = (model, effort);
 
             model.SelectionChanged += (_, _) => OnPicked();
@@ -103,7 +104,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 string group = $"{kind.Id}-{GetHashCode()}";
                 var general = new RadioButton { Content = "General model", GroupName = group, FontSize = 12, IsChecked = true };
                 var decide = new RadioButton { Content = "Decision model", GroupName = group, FontSize = 12 };
-                var decision = Picker();
+                var decision = Picker(CardPicker);
                 _ownDecision[kind.Id] = decision;
                 decision.SelectionChanged += (_, _) => OnPicked();
                 // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
@@ -114,7 +115,7 @@ public sealed class SmartChoicesBlock : StackPanel
                     // every question has a fixed answer: one model or the other answers the whole action (user, 2026-11-26), one field at a time
                     generalFields = Row("", Labelled("General model", model), Labelled("Reasoning", effort));
                     others = Note("A question too long for the decision model goes to the model of All actions.");
-                    rows.Children.Add(Row(kind.Label, general, decide));
+                    rows.Children.Add(Row("Answered by", general, decide));
                     rows.Children.Add(generalFields);
                     rows.Children.Add(decisionField);
                     rows.Children.Add(others);
@@ -123,7 +124,7 @@ public sealed class SmartChoicesBlock : StackPanel
                 {
                     // 🔴 the action ALSO asks questions a decision model cannot answer (it writes nothing): its general model is always there, and the switch is only for its
                     // yes/no questions, named (user, 2026-11-26: a switch for the whole action read as « this action uses the decision model » while most of it did not)
-                    generalFields = Row(kind.Label, Labelled("General model", model), Labelled("Reasoning", effort));
+                    generalFields = Row("", Labelled("General model", model), Labelled("Reasoning", effort));
                     others = Note(YesNoOf(kind.Id));
                     rows.Children.Add(generalFields);
                     rows.Children.Add(Row("Yes/no questions", general, decide));
@@ -136,18 +137,19 @@ public sealed class SmartChoicesBlock : StackPanel
             }
             else
                 // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
-                rows.Children.Add(Row(kind.Label, Labelled("Model", model), Labelled("Reasoning", effort)));
-            body.Children.Add(new StackPanel
+                rows.Children.Add(Row("", Labelled("Model", model), Labelled("Reasoning", effort)));
+            // 🔴 each action in a card of its own, named in its title, what it does under it, then its models, then its test and results (user, 2026-11-26: « pas de
+            // démarcation entre les tests, on ne sait pas quoi correspond à quoi »)
+            body.Children.Add(Card(kind.Label, kind.Does, new StackPanel
             {
-                Spacing = 4,
+                Spacing = 8,
                 Children =
                 {
-                    rows,
-                    Note(kind.Does),
                     NeedsLine(kind),
+                    rows,
                     slot,
                 },
-            });
+            }));
         }
 
         _perActionHeader = new TextBlock { Text = "Per action", FontSize = 12, Foreground = Palette.Of("TextSecondary") };
@@ -558,7 +560,10 @@ public sealed class SmartChoicesBlock : StackPanel
 
     private static string? Tag(SearchPicker box) => ModSettingControls.Tag(box);
 
-    private static SearchPicker Picker() => new() { Width = 260, TextOf = item => item.ToString() ?? "" };
+    private static SearchPicker Picker(double width = 260) => new() { Width = width, TextOf = item => item.ToString() ?? "" };
+
+    /// <summary>The width of a list inside an action's card.</summary>
+    private const double CardPicker = 225;
 
     /// <summary>The list of a model: its first row says what « nothing » means there, then the models; a chosen model the server does not list stays.</summary>
     /// <summary>What the question asks of the model, and the one to three words that take: where the model is chosen (its test follows, <see cref="ShowTests"/>).</summary>

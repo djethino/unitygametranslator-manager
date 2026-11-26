@@ -261,6 +261,9 @@ public sealed class PassModel
     /// <summary>Why the last question was asked again by another draw (an empty answer, one run past its length), or null.</summary>
     public string? LastRedrawn { get; private set; }
 
+    /// <summary>The model that answered the last question — the decision model or the general one — read by the tests to say it beside each answer (user, 2026-11-26).</summary>
+    public string? LastAnsweredBy { get; private set; }
+
     private string AskWith(string step, string question, Func<string, string?> earlier)
     {
         var spec = Known(step);
@@ -268,6 +271,7 @@ public sealed class PassModel
         var choice = Choice(step);
         LastRequests = 0;
         LastRedrawn = null;
+        LastAnsweredBy = null;
 
         // 🔴 THE SAME QUESTION until the server answers: a pass that cannot reach it waits (PassWait) and asks again; nothing is recorded or marked unanswered meanwhile
         while (true)
@@ -290,7 +294,7 @@ public sealed class PassModel
                 }
                 LastRequests++;
                 var decided = _probe.AskDecisionAsync(server.Url!, decider, decision.State, decision.Question, _stop, server.Key, Heard, loading).GetAwaiter().GetResult();
-                if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); return read; }
+                if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); LastAnsweredBy = decider; return read; }
                 var refused = decided.Failure ?? new AiFailure(AiFailureKind.Unreadable, Diagnostics.Sanitize.Url(server.Url!), decider, "the answer holds no probability");
                 if (DecisionQuestions.TooLong(refused.Said ?? refused.Body))
                     PassJournal.DecisionTooLong(step, decider, choice.Model, refused);
@@ -303,6 +307,7 @@ public sealed class PassModel
                 }
             }
 
+            LastAnsweredBy = choice.Model;
             if (EnsureLoaded(step, choice, server) is { } down)
             {
                 if (!Waits(down)) throw Refusal(step, Said(down, server), down);

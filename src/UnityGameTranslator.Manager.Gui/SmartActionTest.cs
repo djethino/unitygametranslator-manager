@@ -229,6 +229,8 @@ public sealed class SmartActionTest
             // a right answer that needed the pass to ask again says so, beside the verdict (as the translation test does): two models with the same score are not equal when one needs a second draw
             if (c.Refusal is null && c.Requests > 1)
                 line += c.Redrawn is { } why ? $" · after {c.Requests} requests: {why}" : $" · after {c.Requests} requests: the answer was fixed and asked again";
+            // which model answered, on every line: a decision model answers only some questions of an action, and the person checks it here (user, 2026-11-26)
+            if (c.AnsweredBy is { } by) line += $" · {by}";
             body.Children.Add(new TextBlock { Text = line, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = Brush(c.Right ? "TextMuted" : "StatusError") });
         }
         if (action.Cases.Count(c => c.Right && c.Requests > 1) is > 0 and var helped)

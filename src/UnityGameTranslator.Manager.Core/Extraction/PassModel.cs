@@ -281,14 +281,15 @@ public sealed class PassModel
             if (DecisionOf(step) is { } decider && DecisionQuestions.For(step, AskedRoutes.Sent(question), _context) is { } decision)
             {
                 var asDecider = new SmartKindChoice { Model = decider };
-                if (_current != decider)
+                bool loading = _current != decider;
+                if (loading)
                 {
                     // a decision model loads itself with its first question; the model there before goes first, as for any change of model — never while a game runs
                     if (GameRunning?.Invoke() is null) _probe.FreeOtherModelsAsync(server.Url!, decider, _stop, Heard).GetAwaiter().GetResult();
                     _current = decider;
                 }
                 LastRequests++;
-                var decided = _probe.AskDecisionAsync(server.Url!, decider, decision.State, decision.Question, _stop, server.Key, Heard).GetAwaiter().GetResult();
+                var decided = _probe.AskDecisionAsync(server.Url!, decider, decision.State, decision.Question, _stop, server.Key, Heard, loading).GetAwaiter().GetResult();
                 if (decided.Answer is { } said && DecisionQuestions.Reply(step, said, _context.LineSettings.DecisionThreshold) is { } read) { _wait?.Resume(step); return read; }
                 var refused = decided.Failure ?? new AiFailure(AiFailureKind.Unreadable, Diagnostics.Sanitize.Url(server.Url!), decider, "the answer holds no probability");
                 if (DecisionQuestions.TooLong(refused.Said ?? refused.Body))

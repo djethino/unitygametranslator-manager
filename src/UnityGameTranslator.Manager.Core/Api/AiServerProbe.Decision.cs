@@ -78,14 +78,15 @@ public sealed partial class AiServerProbe
     /// One typed question to a decision model: <paramref name="state"/> is what it decides on, <paramref name="question"/> the question (<c>type</c>, <c>instructions</c>, <c>criteria</c>).
     /// Returns the answer as the server wrote it (<c>answers.q</c>: <c>choice</c> and <c>probabilities</c>, or <c>noul</c>), or the failure, in the same kinds as a writing model's.
     /// </summary>
+    /// <param name="loading">Whether this question is the first one asked of the model since another was used: it loads it, which is said as such.</param>
     public async Task<DecisionReply> AskDecisionAsync(string baseUrl, string model, string state, JsonObject question, CancellationToken ct = default, string? apiKey = null,
-                                                      Action<string>? heard = null)
+                                                      Action<string>? heard = null, bool loading = false)
     {
         string address = Sanitize.Url(baseUrl);
         var body = new JsonObject { ["model"] = model, ["state"] = state, ["questions"] = new JsonObject { ["q"] = question.DeepClone() } };
         try
         {
-            heard?.Invoke($"Waiting for the decision model {model}…");
+            heard?.Invoke(loading ? $"Loading the decision model {model}…" : $"Waiting for the decision model {model}…");
             using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             using var client = _chatClients();
             using var request = new HttpRequestMessage(HttpMethod.Post, Endpoints.Resolve(baseUrl, "systemone")) { Content = content };

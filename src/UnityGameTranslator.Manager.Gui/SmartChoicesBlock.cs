@@ -100,7 +100,6 @@ public sealed class SmartChoicesBlock : StackPanel
             var rows = new StackPanel { Spacing = 6 };
             if (SmartKinds.AsksClosed(kind.Id))
             {
-                // the switch on the action's own line, then ONE field: the general model with its level, or the decision model (user, 2026-11-26)
                 string group = $"{kind.Id}-{GetHashCode()}";
                 var general = new RadioButton { Content = "General model", GroupName = group, FontSize = 12, IsChecked = true };
                 var decide = new RadioButton { Content = "Decision model", GroupName = group, FontSize = 12 };
@@ -108,16 +107,32 @@ public sealed class SmartChoicesBlock : StackPanel
                 _ownDecision[kind.Id] = decision;
                 decision.SelectionChanged += (_, _) => OnPicked();
                 // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
-                var generalFields = Row("", Labelled("General model", model), Labelled("Reasoning", effort));
                 var decisionField = Row("", Labelled("Decision model", decision));
-                var others = Note(OthersOf(kind.Id));
+                Control generalFields, others;
+                if (OnlyClosed(kind.Id))
+                {
+                    // every question has a fixed answer: one model or the other answers the whole action (user, 2026-11-26), one field at a time
+                    generalFields = Row("", Labelled("General model", model), Labelled("Reasoning", effort));
+                    others = Note("A question too long for the decision model goes to the model of All actions.");
+                    rows.Children.Add(Row(kind.Label, general, decide));
+                    rows.Children.Add(generalFields);
+                    rows.Children.Add(decisionField);
+                    rows.Children.Add(others);
+                }
+                else
+                {
+                    // 🔴 the action ALSO asks questions a decision model cannot answer (it writes nothing): its general model is always there, and the switch is only for its
+                    // yes/no questions, named (user, 2026-11-26: a switch for the whole action read as « this action uses the decision model » while most of it did not)
+                    generalFields = Row(kind.Label, Labelled("General model", model), Labelled("Reasoning", effort));
+                    others = Note(YesNoOf(kind.Id));
+                    rows.Children.Add(generalFields);
+                    rows.Children.Add(Row("Yes/no questions", general, decide));
+                    rows.Children.Add(others);
+                    rows.Children.Add(decisionField);
+                }
                 _switch[kind.Id] = (general, decide, generalFields, decisionField, others);
                 general.IsCheckedChanged += (_, _) => { ShowSwitch(kind.Id); OnPicked(); };
                 decide.IsCheckedChanged += (_, _) => { ShowSwitch(kind.Id); OnPicked(); };
-                rows.Children.Add(Row(kind.Label, general, decide));
-                rows.Children.Add(generalFields);
-                rows.Children.Add(decisionField);
-                rows.Children.Add(others);
             }
             else
                 // both fields labelled above, so the two boxes sit on one line (user, 2026-11-24: one labelled and not the other set them at two heights)
@@ -160,19 +175,32 @@ public sealed class SmartChoicesBlock : StackPanel
         ShowEnabled();
     }
 
-    /// <summary>What the general model still answers in a kind whose closed questions go to a decision model: said under the field, since it is not on screen.</summary>
-    private static string OthersOf(string kind) => kind == "routing"
-        ? "A question too long for the decision model goes to the model of All actions."
-        : "The other questions of this action go to the model of All actions.";
+    /// <summary>Whether every question a kind asks has a fixed answer: a decision model can then answer the whole action.</summary>
+    private static bool OnlyClosed(string kind) => PassSteps.All.Where(s => s.Kind == kind && s.IsAskable).All(s => s.Closed);
 
-    /// <summary>One field at a time: the general model and its level, or the decision model and what the general model still answers.</summary>
+    /// <summary>The yes/no questions of a kind that also asks others: what its switch is for, named.</summary>
+    private static string YesNoOf(string kind) => kind switch
+    {
+        "hypotheses" => "Does a code library hold text a player reads?",
+        "shaping" => "Does a text hold parts a player does not see? Does a sentence go on across lines?",
+        "glossary" => "Are two words two names for the same thing?",
+        _ => "The questions of this action with a yes or no answer.",
+    };
+
+    /// <summary>
+    /// An action asked only with fixed answers: one field at a time, the general model and its level or the decision model. An action that also writes: its general model always,
+    /// and the decision model of its yes/no questions when the switch says so.
+    /// </summary>
     private void ShowSwitch(string kind)
     {
         var (_, decide, generalFields, decisionField, others) = _switch[kind];
         bool decides = decide.IsChecked == true;
-        generalFields.IsVisible = !decides;
         decisionField.IsVisible = decides;
-        others.IsVisible = decides;
+        if (OnlyClosed(kind))
+        {
+            generalFields.IsVisible = !decides;
+            others.IsVisible = decides;
+        }
     }
 
     private Control AllRows(Control? modelRowExtra)
@@ -455,9 +483,10 @@ public sealed class SmartChoicesBlock : StackPanel
             {
                 if (sw.Decision.IsChecked == true)
                 {
-                    // a decision model answers the closed questions; the others go to All actions's model, so nothing of the general field is kept
                     string? own = Tag(_ownDecision[kind.Id]) is { Length: > 0 } t ? t : null;
-                    choice = new SmartKindChoice { Decision = own is not null && own != allDecision ? own : null };
+                    // an action asked only with fixed answers: its general field is hidden, so nothing of it is kept; one that also writes keeps its general model
+                    if (OnlyClosed(kind.Id)) choice = new SmartKindChoice();
+                    choice.Decision = own is not null && own != allDecision ? own : null;
                     if (allDecision is null && own is null) choice.Decision = _decisionModels.FirstOrDefault();
                 }
                 else if (allDecision is not null) choice.Decision = SmartKindChoice.NoDecision;

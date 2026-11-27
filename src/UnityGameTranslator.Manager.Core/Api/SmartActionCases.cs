@@ -438,6 +438,9 @@ public static class SmartActionCases
             Hidden(read, "speaker tags written in the text", true, Tagged(src)),
             Hidden(read, "a speaker before the line and a line number after it", true, Numbered(src)),
             Hidden(read, "plain sentences", false, src.Sentences[0], src.Short[1], src.Sentences[5], src.Sentences[6], src.Sentences[2]),
+            // names the code uses and a player never reads: nothing is hidden INSIDE a shown text — a « yes » asks for transforms for nothing (measured 2026-11-26: the
+            // shaping's question as first written had a decision model answer yes to such ids)
+            Hidden(read, "names of the code, never shown", false, "LAST_WINDOW_SIZE", "raft_jump", "OnPointerEnter", "MistAppear", "RestartIntro"),
 
             // HYPOTHESES — « which containers hold text a player reads? » (a window of containers, then a code assembly asked alone, then families to join)
             FamilyWindow(read, "sentences and sprite names", new[]
@@ -462,6 +465,14 @@ public static class SmartActionCases
                     Unit("field:Menu:m_label", src.Menu),
                 },
                 new Dictionary<string, bool> { ["field:ItemInfo"] = true, ["textasset:Notices_" + other.Code] = false, ["field:Menu"] = true }),
+            // short labels a player reads (place and item names, a few letters each) beside a field of the engine's own ids: the labels look like ids and must be KEPT —
+            // measured on real passes (2026-11-26): a two-answer question set aside such fields (a compass's letters, a list of room names) that the three-answer form kept
+            FamilyWindow(read, "short names a player reads beside the engine's ids", new[]
+                {
+                    Unit("field:MapMarker:m_label", new[] { src.Names[4], src.Names[7], src.Names[1], src.Names[3] }),
+                    Unit("field:AudioCue:m_id", new[] { "door_creak_01", "lantern_on", "step_wood_03", "ui_click", "moth_loop" }),
+                },
+                new Dictionary<string, bool> { ["field:MapMarker"] = true, ["field:AudioCue"] = false }),
             YesOrNo(read, "hypotheses-code", "code that shows sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
                 {
                     Unit("code:Game.Logic.dll|call Ui::ShowMessage", new[] { src.Sentences[2], src.Sentences[7], src.Sentences[0] }),

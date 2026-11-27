@@ -14,6 +14,10 @@ internal static class HypothesesSample
     {
         string folder = args[1], source = args[2], url = args[3], model = args[4], outPath = args[6];
         int n = int.Parse(args[5]);
+        // a 8th argument: at most this many windows, taken evenly through the record (a sample, not the whole pass)
+        int most = args.Length > 7 ? int.Parse(args[7]) : int.MaxValue;
+        // the chain's form at its temperature, against the two-answer form at 0 (user, 2026-11-26)
+        double[] warmth = { AiServerProbe.StructuredTemperature, 0 };
         var probe = new AiServerProbe();
         string? field = SmartEfforts.Field(PassSteps.Of("hypotheses")!.Reasons, null);
         string asIs = HypothesesQuestion.Instruction(source), two = asIs.Replace("yes, no or unsure", "yes or no");
@@ -24,7 +28,9 @@ internal static class HypothesesSample
         int window = 0;
         var totals = new Dictionary<string, int>();
         void Count(string k) => totals[k] = totals.TryGetValue(k, out int c) ? c + 1 : 1;
-        foreach (var line in File.ReadLines(Path.Combine(folder, "hypotheses.ledger.jsonl")))
+        var all = File.ReadLines(Path.Combine(folder, "hypotheses.ledger.jsonl")).ToList();
+        int step = Math.Max(1, (int)Math.Ceiling(all.Count / (double)Math.Min(most, all.Count)));
+        foreach (var line in all.Where((_, i) => i % step == 0))
         {
             window++;
             using var doc = JsonDocument.Parse(line);
@@ -48,7 +54,7 @@ internal static class HypothesesSample
             for (int form = 0; form < 2; form++)
                 for (int i = 0; i < n; i++)
                 {
-                    var reply = probe.AskStructuredAsync(url, model, form == 0 ? asIs : two, q, form == 0 ? HypothesesQuestion.Schema : twoSchema, field).GetAwaiter().GetResult();
+                    var reply = probe.AskStructuredAsync(url, model, form == 0 ? asIs : two, q, form == 0 ? HypothesesQuestion.Schema : twoSchema, field, temperature: warmth[form]).GetAwaiter().GetResult();
                     if (reply.Reply is null) Console.WriteLine($"window {window}, {(form == 0 ? "as it is" : "yes or no")}, draw {i + 1}: no answer ({reply.Failure?.Kind}, {reply.Failure?.Characters} characters written, {reply.Failure?.ReasoningCharacters} reasoned, finish {reply.Failure?.FinishReason})");
                     runs[form].Add(Read(reply.Reply));
                     Console.WriteLine($"window {window}/{(form == 0 ? "as it is" : "yes or no")}/{i + 1} done");

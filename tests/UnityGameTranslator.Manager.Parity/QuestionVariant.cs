@@ -13,17 +13,21 @@ internal static class QuestionVariant
         int n = int.Parse(args[6]);
         var probe = new AiServerProbe();
         string? field = SmartEfforts.Field(PassSteps.Of(c.Step)!.Reasons, null);
-        foreach (var (label, instruction, schema) in new[]
+        // a 8th argument: the temperatures to ask at, comma-separated (the chain's own, 0.2, when none is given)
+        var temperatures = args.Length > 7 ? args[7].Split(',').Select(t => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray() : new[] { AiServerProbe.StructuredTemperature };
+        foreach (double temperature in temperatures)
+        foreach (var (form, instruction, schema) in new[]
                  {
                      ("as it is   ", c.Instruction, c.Schema),
                      ("yes or no  ", c.Instruction.Replace("yes, no or unsure", "yes or no"), c.Schema.Replace("\"enum\":[\"yes\",\"no\",\"unsure\"]", "\"enum\":[\"yes\",\"no\"]")),
                  })
         {
+            string label = $"{form} t={temperature.ToString(System.Globalization.CultureInfo.InvariantCulture),-4}";
             int right = 0;
             var wrongs = new List<string>();
             for (int i = 0; i < n; i++)
             {
-                var reply = probe.AskStructuredAsync(url, model, instruction, c.Question, schema, field).GetAwaiter().GetResult();
+                var reply = probe.AskStructuredAsync(url, model, instruction, c.Question, schema, field, temperature: temperature).GetAwaiter().GetResult();
                 string? why = reply.Reply is { } r ? c.Judge(r) : "no answer: " + reply.Failure?.Kind;
                 if (why is null) right++; else wrongs.Add(why);
             }

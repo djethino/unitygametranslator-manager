@@ -86,9 +86,23 @@ public static class SmartActionCases
     };
 
     /// <summary>A routing case of a place named as the chain names it (a component's field, a library's strings).</summary>
-    private static SmartActionCase RoutingIn(PassContext ctx, string name, string location, string expected, string wrong, params string[] texts)
+    private static SmartActionCase RoutingIn(PassContext ctx, string name, string location, string expected, string wrong, params string[] texts) =>
+        RoutingOf(ctx, name, Place(location, texts), expected, wrong);
+
+    /// <summary>
+    /// A routing case of a place whose file has a copy in another script (a file per language), shown « for comparison only », as the chain shows it (<see cref="RoutingQuestion.OtherScripts"/>):
+    /// the answer is about the place's OWN texts, never its copy's.
+    /// </summary>
+    private static SmartActionCase RoutingWithCopy(PassContext ctx, string name, string location, string expected, string wrong, string[] texts, string[] copy)
     {
-        string question = RoutingQuestion.Of(ctx.SourceLanguage, Place(location, texts));
+        var place = Place(location, texts);
+        place.Versions.Add(copy.Select(c => (string?)c).ToList());
+        return RoutingOf(ctx, name, place, expected, wrong);
+    }
+
+    private static SmartActionCase RoutingOf(PassContext ctx, string name, Place place, string expected, string wrong)
+    {
+        string question = RoutingQuestion.Of(ctx.SourceLanguage, place);
         return new SmartActionCase("routing", name, question,
             reply => AnswerOf(reply) is var a && a.Readable && a.Word == expected ? null : $"answered {(a.Readable ? "\"" + a.Word + "\"" : "something that is not the object asked for")}, the place holds {expected}",
             Reply(expected), Reply(wrong), ctx)
@@ -565,6 +579,15 @@ public static class SmartActionCases
             Translated(read, "tags kept", src.TagLine, "✓ <b>E</b> ✓", src.TagLine.Replace("<b>", "").Replace("</b>", ""), "<b>", "</b>"),
             Translated(read, "a line break kept", src.BreakLine, "✓\n✓", src.BreakLine.Replace("\n", " "), "\n"),
         };
+
+        // A FILE PER LANGUAGE, its copy in another script shown « for comparison only »: the answer is about the place's own texts (the copies once had a model keep thousands of
+        // texts for nothing, analyse/questions-ia-consigne.md). Written only where the two phrasebooks are in two scripts, as the chain shows only those: never for the tests'
+        // English and French
+        if (Extraction.TextScripts.Main(string.Concat(src.Sentences)) is { } mine && Extraction.TextScripts.Main(string.Concat(other.Sentences)) is { } theirs && mine != theirs)
+        {
+            cases.Add(RoutingWithCopy(read, $"{src.Language} sentences, their copy in {other.Language} shown beside", engine.RoutingPlaces[0], "all", "some", src.Sentences, other.Sentences));
+            cases.Add(RoutingWithCopy(read, $"{other.Language} sentences, their copy in {src.Language} shown beside", engine.RoutingPlaces[1], "none", "some", other.Sentences, src.Sentences));
+        }
         return cases;
     }
 

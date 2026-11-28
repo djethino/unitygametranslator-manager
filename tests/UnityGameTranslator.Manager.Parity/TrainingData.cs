@@ -119,7 +119,12 @@ internal static class TrainingData
         var book = new SourcePhrases(code, language, A("sentences"), A("short"), A("names"), A("holes"), S("holesWord"), A("actions"), S("actionsWord"), S("exclamation"), A("items"), A("menu"),
             A("terms"), A("broken"), S("letter"), S("sentenceCut"), S("slotLine"), S("tagLine"), S("breakLine"));
         string game = S("game");
-        string? Problem()
+        return Check(book, game, testTexts) is { } p ? (null, null, p) : (book, game, null);
+    }
+
+    /// <summary>What a phrasebook breaks of the rules the cases need, or null: run on a model's reply, and again on the phrasebooks kept when a rule is added (--training-phrasebook-recheck).</summary>
+    private static string? Check(SourcePhrases book, string game, HashSet<string> testTexts)
+    {
         {
             if (game.Length == 0) return "no title";
             var counts = new (string Name, string[] Got, int Want)[] { ("sentences", book.Sentences, 8), ("short", book.Short, 3), ("names", book.Names, 8), ("holes", book.Holes, 3), ("actions", book.Actions, 3),
@@ -150,9 +155,61 @@ internal static class TrainingData
                 return "tagLine: one <b>…</b> asked";
             if (book.Exclamation.Length == 0 || book.Exclamation.Contains('\n')) return "exclamation: one line asked";
             if (!book.Sentences[0].Any(char.IsLetter)) return "the first sentence holds no letter";
+            // the markers the phrasebook is asked to hold are written in Latin letters and glued to the words around them (« و[value2] », « <b>فجر</b> »): taken out first
+            static string Bare(string t) => t.Replace("[value1]", " ").Replace("[value2]", " ").Replace("<b>", " ").Replace("</b>", " ").Replace("{0}", " ");
+            if (all.SelectMany(t => Bare(t).Split(new[] { ' ', '\n', '\u00A0' }, StringSplitOptions.RemoveEmptyEntries)).FirstOrDefault(MixesAlphabets) is { } mixed)
+                return "a word mixes two alphabets: " + mixed;
             return null;
         }
-        return Problem() is { } p ? (null, null, p) : (book, game, null);
+    }
+
+    /// <summary>
+    /// Whether one word holds letters of two scripts that a word never mixes (a Latin « o » inside a Greek word, met in the generated phrasebooks). The scripts whose words do mix are
+    /// left aside (<see cref="Glued"/>).
+    /// </summary>
+    private static bool MixesAlphabets(string word)
+    {
+        // two letters SIDE BY SIDE in two scripts: a hyphen, a maqaf or a bracket between them makes a word of each (« ה־X7 », « 흑염(Black-Flame) »); a mark belongs to the letter before it
+        string? before = null;
+        for (int i = 0; i < word.Length; i++)
+        {
+            int cp = char.IsHighSurrogate(word[i]) && i + 1 < word.Length && char.IsLowSurrogate(word[i + 1]) ? char.ConvertToUtf32(word[i], word[++i]) : word[i];
+            string? script = Writing.ScriptOfLetter(cp);
+            if (script is null) { if (!UnicodeCategories.IsMark(cp)) before = null; continue; }
+            if (before is not null && before != script && !Glued(before, script)) return true;
+            before = script;
+        }
+        return false;
+    }
+
+    /// <summary>Scripts whose letters do stand side by side in one word: Han and kana (取引所まで), Han and Hangul, and Latin next to them (Tシャツ, a Korean particle after « kg »: « 3kg야 »).</summary>
+    private static bool Glued(string a, string b)
+    {
+        static bool East(string s) => s is "Hani" or "Hira" or "Kana" or "Hang";
+        return (East(a) && East(b)) || (a == "Latn" && East(b)) || (b == "Latn" && East(a));
+    }
+
+    /// <summary>--training-phrasebook-recheck &lt;out dir&gt;: the phrasebooks kept, checked again against today's rules; a broken one is moved to `phrasebooks-refused/` (never deleted), and a run of --training-phrasebook writes it again.</summary>
+    public static int Recheck(string[] args)
+    {
+        string outDir = args[1], refused = Path.Combine(outDir, "phrasebooks-refused");
+        var testTexts = TestTexts();
+        int moved = 0, kept = 0;
+        foreach (var f in Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var doc = JsonDocument.Parse(File.ReadAllText(f)).RootElement;
+            var book = doc.GetProperty("book").Deserialize<SourcePhrases>()!;
+            if (Check(book, doc.GetProperty("game").GetString()!, testTexts) is { } why)
+            {
+                Directory.CreateDirectory(refused);
+                File.Move(f, Path.Combine(refused, Path.GetFileName(f)), true);
+                moved++;
+                Console.WriteLine($"MOVED   {Path.GetFileNameWithoutExtension(f)}: {why}");
+            }
+            else kept++;
+        }
+        Console.WriteLine($"RECHECK kept {kept}, moved {moved}");
+        return 0;
     }
 
     private static int CountOf(string text, string part)
@@ -281,7 +338,11 @@ internal static class TrainingData
         var targets = args[4].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         int perLine = int.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture);
         int most = args.Length > 6 ? int.Parse(args[6], System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
-        var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").OrderBy(f => f, StringComparer.Ordinal).Take(most).ToList();
+        // theme, then variant, then language (`zh-03-1` is language zh, theme 3, variant 1): a run stopped early still holds every language in the same measure
+        var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json")
+            .Select(f => (Path: f, Parts: Path.GetFileNameWithoutExtension(f).Split('-')))
+            .OrderBy(b => b.Parts[^2], StringComparer.Ordinal).ThenBy(b => b.Parts[^1], StringComparer.Ordinal).ThenBy(b => b.Path, StringComparer.Ordinal)
+            .Select(b => b.Path).Take(most).ToList();
         int maxVariant = books.Max(f => int.Parse(Path.GetFileNameWithoutExtension(f)[^1..], System.Globalization.CultureInfo.InvariantCulture));
         Directory.CreateDirectory(Path.Combine(outDir, "train"));
         Directory.CreateDirectory(Path.Combine(outDir, "eval"));
@@ -360,6 +421,8 @@ internal static class TrainingData
             {
                 var m = metas[i].Split('\t');
                 string target = m[1], text = m[2].Replace("\\n", "\n");
+                // a phrasebook set aside since (--training-phrasebook-recheck) takes its examples with it
+                if (!File.Exists(Path.Combine(outDir, "phrasebooks", m[0] + ".json"))) { no++; Console.WriteLine($"LANGUAGE {part} {m[0]}: its phrasebook was set aside"); continue; }
                 var question = new JsonObject { ["type"] = "noul", ["instructions"] = $"Is this text written in {target}? Markers, tags, numbers and proper names do not count." };
                 var reply = probe.AskDecisionAsync(server, decider, text, question).GetAwaiter().GetResult();
                 double p = reply.Answer is { } a && a.TryGetProperty("noul", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : -1;

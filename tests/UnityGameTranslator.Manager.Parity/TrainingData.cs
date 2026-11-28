@@ -410,29 +410,48 @@ internal static class TrainingData
     public static int CheckLanguage(string[] args)
     {
         string server = args[1], decider = args[2], outDir = args[3];
+        // a second opinion on what the decision model leaves out: it told Traditional from Simplified Chinese badly (209 right lines out of 345 left out, p ≈ 0.4); a general model
+        // asked the language alone, in a pass of its own (one change of model), keeps the right ones
+        string? second = args.Length > 4 ? args[4] : null;
         var probe = new AiServerProbe();
+        var parts = new List<(string Part, string[] Lines, string[][] Metas, bool[] Keep)>();
         foreach (var part in new[] { "train", "eval" })
         {
             string data = Path.Combine(outDir, part, "runtime.jsonl"), metaPath = Path.Combine(outDir, part, "runtime.meta.tsv");
             if (!File.Exists(data)) continue;
             var lines = File.ReadAllLines(data);
-            var metas = File.ReadAllLines(metaPath);
+            var metas = File.ReadAllLines(metaPath).Select(l => l.Split('\t')).ToArray();
             if (lines.Length != metas.Length) throw new InvalidOperationException($"{part}: {lines.Length} examples and {metas.Length} lines beside them");
-            using var kept = new StreamWriter(Path.Combine(outDir, part, "runtime.checked.jsonl"), false, new UTF8Encoding(false)) { NewLine = "\n" };
-            int yes = 0, no = 0;
-            for (int i = 0; i < lines.Length; i++)
+            parts.Add((part, lines, metas, new bool[lines.Length]));
+        }
+        var doubt = new List<(int Part, int Line)>();
+        for (int k = 0; k < parts.Count; k++)
+            for (int i = 0; i < parts[k].Lines.Length; i++)
             {
-                var m = metas[i].Split('\t');
-                string target = m[1], text = m[2].Replace("\\n", "\n");
+                var m = parts[k].Metas[i];
                 // a phrasebook set aside since (--training-phrasebook-recheck) takes its examples with it
-                if (!File.Exists(Path.Combine(outDir, "phrasebooks", m[0] + ".json"))) { no++; Console.WriteLine($"LANGUAGE {part} {m[0]}: its phrasebook was set aside"); continue; }
-                var question = new JsonObject { ["type"] = "noul", ["instructions"] = $"Is this text written in {target}? Markers, tags, numbers and proper names do not count." };
-                var reply = probe.AskDecisionAsync(server, decider, text, question).GetAwaiter().GetResult();
+                if (!File.Exists(Path.Combine(outDir, "phrasebooks", m[0] + ".json"))) { Console.WriteLine($"LANGUAGE {parts[k].Part} {m[0]}: its phrasebook was set aside"); continue; }
+                var question = new JsonObject { ["type"] = "noul", ["instructions"] = $"Is this text written in {m[1]}? Markers, tags, numbers and proper names do not count." };
+                var reply = probe.AskDecisionAsync(server, decider, m[2].Replace("\\n", "\n"), question).GetAwaiter().GetResult();
                 double p = reply.Answer is { } a && a.TryGetProperty("noul", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : -1;
-                if (p >= 0.5) { kept.WriteLine(lines[i]); yes++; }
-                else { no++; Console.WriteLine($"LANGUAGE {part} {m[0]} {target} p={p:0.00}: {text.Replace("\n", "⏎")}"); }
+                if (p >= 0.5) parts[k].Keep[i] = true;
+                else { doubt.Add((k, i)); Console.WriteLine($"LANGUAGE {parts[k].Part} {m[0]} {m[1]} p={p:0.00}: {m[2]}"); }
             }
-            Console.WriteLine($"LANGUAGE {part}: kept {yes}, left out {no}");
+        if (second is not null)
+            foreach (var (k, i) in doubt)
+            {
+                var m = parts[k].Metas[i];
+                var reply = probe.AskStructuredAsync(server, second, "You tell the language a line of a video game is written in. Markers, tags, numbers and proper names do not count.",
+                    $"Text:\n{m[2].Replace("\\n", "\n")}\n\nIs this text written in {m[1]}? Answer yes or no.", ShapingQuestion.YesNoSchema, "none").GetAwaiter().GetResult();
+                bool yes = reply.Reply is { } said && said.Contains("yes", StringComparison.OrdinalIgnoreCase);
+                parts[k].Keep[i] = yes;
+                Console.WriteLine($"SECOND  {parts[k].Part} {m[0]} {m[1]} {(yes ? "kept" : "left out")}: {m[2]}");
+            }
+        foreach (var (part, lines, _, keep) in parts)
+        {
+            using var kept = new StreamWriter(Path.Combine(outDir, part, "runtime.checked.jsonl"), false, new UTF8Encoding(false)) { NewLine = "\n" };
+            for (int i = 0; i < lines.Length; i++) if (keep[i]) kept.WriteLine(lines[i]);
+            Console.WriteLine($"LANGUAGE {part}: kept {keep.Count(x => x)}, left out {keep.Count(x => !x)}");
         }
         return 0;
     }

@@ -353,19 +353,22 @@ internal static class TrainingData
         var counts = new Dictionary<string, int>();
         void Count(string k) => counts[k] = counts.GetValueOrDefault(k) + 1;
         using var readable = new StreamWriter(Path.Combine(outDir, "runtime-read.tsv"), true, new UTF8Encoding(false)) { NewLine = "\n" };
-        using var doneLog = new StreamWriter(donePath, true, new UTF8Encoding(false)) { NewLine = "\n" };
+        using var doneLog = new StreamWriter(donePath, true, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
 
         foreach (var path in books)
         {
             string file = Path.GetFileNameWithoutExtension(path);
+            // a phrasebook set aside while the run goes (--training-phrasebook-recheck) is said and passed
+            if (!File.Exists(path)) { Console.WriteLine($"RUNTIME {file}: its phrasebook was set aside"); continue; }
             var doc = JsonDocument.Parse(File.ReadAllText(path)).RootElement;
             string game = doc.GetProperty("game").GetString()!;
             var book = doc.GetProperty("book").Deserialize<SourcePhrases>()!;
             bool held = maxVariant > 0 && file.EndsWith("-" + maxVariant, StringComparison.Ordinal);
             var rnd = new Random(StableSeed("runtime|" + file));
             var choices = targets.Where(t => t != book.Language).ToList();
-            using var output = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.jsonl"), true, new UTF8Encoding(false)) { NewLine = "\n" };
-            using var meta = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.meta.tsv"), true, new UTF8Encoding(false)) { NewLine = "\n" };
+            // written through at each line, the example and its line beside it: a run stopped anywhere leaves the two files aligned (a stopped run once left them 210 and 201 lines)
+            using var output = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.jsonl"), true, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
+            using var meta = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.meta.tsv"), true, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
             foreach (var text in RuntimeLines(book, rnd))
                 foreach (var target in Enumerable.Range(0, perLine).Select(_ => choices[rnd.Next(choices.Count)]).Distinct())
                 {

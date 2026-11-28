@@ -587,6 +587,10 @@ public static class SmartActionCases
         {
             cases.Add(RoutingWithCopy(read, $"{src.Language} sentences, their copy in {other.Language} shown beside", engine.RoutingPlaces[0], "all", "some", src.Sentences, other.Sentences));
             cases.Add(RoutingWithCopy(read, $"{other.Language} sentences, their copy in {src.Language} shown beside", engine.RoutingPlaces[1], "none", "some", other.Sentences, src.Sentences));
+            // A PLACE WHOSE SAMPLE MISLEADS: a credits screen of names in another script, with a few labels of the game's language among them. Measured on a real game
+            // (2026-11-28, analyse/entrainement-modeles-ugt.md): a model answered « none » to such a place and lost the labels a player reads; « some » keeps them for the selection
+            cases.Add(RoutingIn(read, $"names in {other.Language} with a few {src.Language} labels among them", engine.RoutingPlaces[2], "some", "none",
+                other.Names[0], other.Names[1], src.Menu[1], other.Names[2], other.Names[3], other.Names[4], src.Short[0], other.Names[5], other.Names[6], other.Names[7], src.Menu[3], other.Names[0]));
         }
         return cases;
     }

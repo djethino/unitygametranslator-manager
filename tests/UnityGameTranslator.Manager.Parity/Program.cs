@@ -42,6 +42,7 @@ internal static class Program
         if (args.Length > 6 && args[0] == "--training-phrasebook") return TrainingData.Phrasebooks(args);
         if (args.Length > 1 && args[0] == "--training-build") return TrainingData.Build(args);
         if (args.Length > 1 && args[0] == "--training-phrasebook-recheck") return TrainingData.Recheck(args);
+        if (args.Length > 3 && args[0] == "--training-d3-soft") return TrainingData.SoftTargets(args);
         if (args.Length > 5 && args[0] == "--training-runtime") return TrainingData.Runtime(args);
         if (args.Length > 3 && args[0] == "--training-runtime-language") return TrainingData.CheckLanguage(args);
         // --training-recipe-prompt: the mod's system turn for a plain line, the two languages left as « {params.source} » and « {params.target} »: what the translations.json recipe sends

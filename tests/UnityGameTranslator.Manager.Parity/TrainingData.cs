@@ -499,6 +499,60 @@ internal static class TrainingData
         return lines.Distinct(StringComparer.Ordinal);
     }
 
+    // ─── soft targets for the decision model ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// --training-d3-soft &lt;server&gt; &lt;teacher decision model&gt; &lt;out dir&gt;: `train/d3.jsonl` again, each decision with the probabilities a larger decision model gives it
+    /// (`train/d3-soft.jsonl`). A model trained on hard answers alone came out overconfident (analyse/entrainement-modeles-ugt.md: « none » at 0.98 on a place whose sample misled
+    /// it); the teacher's probabilities teach it when to doubt. The answer known by construction stays the judge: where the teacher's likeliest answer is another, the target is the
+    /// known answer at 0.9, the rest shared — never the teacher's mistake.
+    /// </summary>
+    public static int SoftTargets(string[] args)
+    {
+        string server = args[1], teacher = args[2], outDir = args[3];
+        var probe = new AiServerProbe();
+        var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        int agree = 0, disagree = 0, failed = 0;
+        using var output = new StreamWriter(Path.Combine(outDir, "train", "d3-soft.jsonl"), false, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
+        foreach (var line in File.ReadLines(Path.Combine(outDir, "train", "d3.jsonl")))
+        {
+            var node = JsonNode.Parse(line)!.AsObject();
+            var question = node["question"]!.AsObject();
+            bool choice = (string?)question["type"] == "choice";
+            var reply = probe.AskDecisionAsync(server, teacher, (string)node["state"]!, (JsonObject)question.DeepClone()).GetAwaiter().GetResult();
+            JsonObject probabilities;
+            if (choice)
+            {
+                string truth = (string)node["answer"]!;
+                var keys = question["criteria"]!.AsObject().Select(p => p.Key).ToList();
+                var p = reply.Answer is { } a && a.TryGetProperty("probabilities", out var pr) && pr.ValueKind == JsonValueKind.Object
+                    ? keys.ToDictionary(k => k, k => pr.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0) : null;
+                double sum = p?.Values.Sum() ?? 0;
+                if (p is null || sum <= 0) { failed++; Console.WriteLine("SOFT    no answer: " + reply.Failure?.Body); }
+                bool agrees = p is not null && sum > 0 && p.OrderByDescending(kv => kv.Value).First().Key == truth;
+                if (agrees) { agree++; probabilities = new JsonObject(keys.Select(k => KeyValuePair.Create(k, (JsonNode?)JsonValue.Create(Math.Round(p![k] / sum, 4))))); }
+                else
+                {
+                    if (p is not null && sum > 0) disagree++;
+                    probabilities = new JsonObject(keys.Select(k => KeyValuePair.Create(k, (JsonNode?)JsonValue.Create(k == truth ? 0.9 : Math.Round(0.1 / (keys.Count - 1), 4)))));
+                }
+            }
+            else
+            {
+                bool truth = (bool)node["answer"]!;
+                double p = reply.Answer is { } a && a.TryGetProperty("noul", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : -1;
+                if (p < 0) { failed++; Console.WriteLine("SOFT    no answer: " + reply.Failure?.Body); }
+                bool agrees = p >= 0 && (p >= 0.5) == truth;
+                if (agrees) agree++; else if (p >= 0) disagree++;
+                probabilities = new JsonObject { ["true"] = Math.Round(agrees ? p : truth ? 0.9 : 0.1, 4) };
+            }
+            node["probabilities"] = probabilities;
+            output.WriteLine(node.ToJsonString(options));
+        }
+        Console.WriteLine($"SOFT    the teacher agrees {agree}, disagrees {disagree} (the known answer kept at 0.9), no answer {failed}");
+        return 0;
+    }
+
     // ─── the cases, as JSONL ─────────────────────────────────────────────────────────────────────────
 
     public static int Build(string[] args)

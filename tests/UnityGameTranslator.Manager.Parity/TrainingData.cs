@@ -304,6 +304,7 @@ internal static class TrainingData
             var rnd = new Random(StableSeed("runtime|" + file));
             var choices = targets.Where(t => t != book.Language).ToList();
             using var output = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.jsonl"), true, new UTF8Encoding(false)) { NewLine = "\n" };
+            using var meta = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.meta.tsv"), true, new UTF8Encoding(false)) { NewLine = "\n" };
             foreach (var text in RuntimeLines(book, rnd))
                 foreach (var target in Enumerable.Range(0, perLine).Select(_ => choices[rnd.Next(choices.Count)]).Distinct())
                 {
@@ -324,6 +325,8 @@ internal static class TrainingData
                     {
                         var line = new { messages = new[] { new { role = "system", content = first![0].Content }, new { role = "user", content = first[1].Content }, new { role = "assistant", content = answer.Said! } } };
                         output.WriteLine(JsonSerializer.Serialize(line, options));
+                        // beside it, line for line, what the language check needs (CheckLanguage)
+                        meta.WriteLine(file + "\t" + target + "\t" + (answer.Text ?? "").Replace("\n", "\\n").Replace("\t", " "));
                     }
                     if (answer.Outcome != LineOutcome.NoAnswer) { doneLog.WriteLine(key); done.Add(key); }
                 }
@@ -331,6 +334,39 @@ internal static class TrainingData
             readable.Flush();
             doneLog.Flush();
             Console.WriteLine($"RUNTIME {file}: " + string.Join(", ", counts.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key} {k.Value}")));
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// --training-runtime-language &lt;server&gt; &lt;decision model&gt; &lt;out dir&gt;: every runtime example asked of a DECISION model « is this text written in &lt;target&gt;? » (its trade: language
+    /// detection), in a pass of its own so the server loads it once. The teacher's own judge let an English answer pass for Portuguese. Writes `runtime.checked.jsonl` beside each
+    /// `runtime.jsonl` with the examples the decision model is at least 0.5 sure of, and says the others.
+    /// </summary>
+    public static int CheckLanguage(string[] args)
+    {
+        string server = args[1], decider = args[2], outDir = args[3];
+        var probe = new AiServerProbe();
+        foreach (var part in new[] { "train", "eval" })
+        {
+            string data = Path.Combine(outDir, part, "runtime.jsonl"), metaPath = Path.Combine(outDir, part, "runtime.meta.tsv");
+            if (!File.Exists(data)) continue;
+            var lines = File.ReadAllLines(data);
+            var metas = File.ReadAllLines(metaPath);
+            if (lines.Length != metas.Length) throw new InvalidOperationException($"{part}: {lines.Length} examples and {metas.Length} lines beside them");
+            using var kept = new StreamWriter(Path.Combine(outDir, part, "runtime.checked.jsonl"), false, new UTF8Encoding(false)) { NewLine = "\n" };
+            int yes = 0, no = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var m = metas[i].Split('\t');
+                string target = m[1], text = m[2].Replace("\\n", "\n");
+                var question = new JsonObject { ["type"] = "noul", ["instructions"] = $"Is this text written in {target}? Markers, tags, numbers and proper names do not count." };
+                var reply = probe.AskDecisionAsync(server, decider, text, question).GetAwaiter().GetResult();
+                double p = reply.Answer is { } a && a.TryGetProperty("noul", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : -1;
+                if (p >= 0.5) { kept.WriteLine(lines[i]); yes++; }
+                else { no++; Console.WriteLine($"LANGUAGE {part} {m[0]} {target} p={p:0.00}: {text.Replace("\n", "⏎")}"); }
+            }
+            Console.WriteLine($"LANGUAGE {part}: kept {yes}, left out {no}");
         }
         return 0;
     }

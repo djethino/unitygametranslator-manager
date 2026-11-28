@@ -470,6 +470,18 @@ internal static class TrainingData
                 else Count("closed but no decision question");
             }
         }
+        // the translation of a line is a step of the chain too, asked the mod's way: the runtime examples a decision model checked go into both smart files
+        foreach (var part in new[] { "train", "eval" })
+        {
+            string runtime = Path.Combine(outDir, part, "runtime.checked.jsonl");
+            if (!File.Exists(runtime)) { Count(part + " runtime examples not checked yet (none added to smart)"); continue; }
+            foreach (var line in File.ReadLines(runtime))
+            {
+                W(part + "/smart-standalone").WriteLine(line);
+                W(part + "/smart-split").WriteLine(line);
+                Count(part + " runtime added to smart");
+            }
+        }
         foreach (var w in writers.Values) w.Dispose();
         foreach (var (k, n) in counts.OrderBy(k => k.Key, StringComparer.Ordinal)) Console.WriteLine($"BUILD   {k}: {n}");
         Console.WriteLine($"BUILD   {parsed.Count} phrasebooks, the longest chat question {longest} characters");

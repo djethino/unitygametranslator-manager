@@ -85,9 +85,6 @@ public static class SmartActionCases
         Id = "field:UnityEngine.UI.Text:m_Text", Location = location, Texts = texts.ToList(), Paths = texts.Select((_, i) => "Texts[" + i + "]").ToList(),
     };
 
-    private static SmartActionCase Routing(PassContext ctx, string name, string expected, string wrong, params string[] texts) =>
-        RoutingIn(ctx, name, "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", expected, wrong, texts);
-
     /// <summary>A routing case of a place named as the chain names it (a component's field, a library's strings).</summary>
     private static SmartActionCase RoutingIn(PassContext ctx, string name, string location, string expected, string wrong, params string[] texts)
     {
@@ -423,21 +420,21 @@ public static class SmartActionCases
         var cases = new List<SmartActionCase>
         {
             // ROUTING — « how many of these texts are written in the source language? »
-            Routing(read, $"a place of {src.Language} sentences", "all", "none", src.Sentences),
-            Routing(read, $"a place of {other.Language} sentences, the source being {src.Language}", "none", "all", other.Sentences),
-            Routing(read, $"{src.Language} names and single words", "all", "none", src.Names),
+            RoutingIn(read, $"a place of {src.Language} sentences", engine.RoutingPlaces[0], "all", "none", src.Sentences),
+            RoutingIn(read, $"a place of {other.Language} sentences, the source being {src.Language}", engine.RoutingPlaces[1], "none", "all", other.Sentences),
+            RoutingIn(read, $"{src.Language} names and single words", engine.RoutingPlaces[2], "all", "none", src.Names),
             // a table that holds one cell per language, read as one place: the source's cells are some of them, never all
-            Routing(read, $"a table with one cell per language: {src.Language}, {other.Language} and {texts.Third.Language}", "some", "all",
+            RoutingIn(read, $"a table with one cell per language: {src.Language}, {other.Language} and {texts.Third.Language}", engine.RoutingPlaces[3], "some", "all",
                 src.Terms[0], other.Terms[0], texts.Third.Terms[0], src.Terms[1], other.Terms[1], texts.Third.Terms[1], src.Terms[2], other.Terms[2]),
             // a component whose texts are the game's, beside texts left in another language while the game was made (placeholders nobody replaced)
-            Routing(read, $"{src.Language} texts beside placeholders left in {other.Language}", "some", "all",
+            RoutingIn(read, $"{src.Language} texts beside placeholders left in {other.Language}", engine.RoutingPlaces[4], "some", "all",
                 src.Sentences[0], other.Short[0], src.Sentences[2], src.Short[1], other.Short[1], src.Sentences[5], other.Short[2], src.Sentences[6]),
-            Routing(read, $"{src.Language} mixed with file names and {other.Language}", "some", "all",
+            RoutingIn(read, $"{src.Language} mixed with file names and {other.Language}", engine.RoutingPlaces[5], "some", "all",
                 src.Short[0], engine.Mixed[0], other.Sentences[1], src.Short[1], engine.Mixed[1], src.Short[2], engine.Mixed[2], other.Short[2]),
             // a library's strings that are only the engine's names — property names, shader parameters, a component's own label: no player reads one. Measured on a real
             // game (2026-11-24, analyse/smart-optimisation-conception.md §19): asked this very shape, qwen3.5:4b answered « some » every time and the pass kept
             // thousands of such strings; qwen3.5:9b and qwen3.8:27b answered « none », and kept every place of real lines
-            RoutingIn(read, "code strings that are only the engine's names", "string literals of the code: Plugins.dll, used by: no call", "none", "some",
+            RoutingIn(read, "code strings that are only the engine's names", engine.RoutingPlaces[6], "none", "some",
                 engine.EngineProps),
 
             // HOLES — « copy the pieces the game replaces with a number »
@@ -486,25 +483,25 @@ public static class SmartActionCases
                     Unit("field:AudioCue:m_id", engine.AudioIds),
                 },
                 new Dictionary<string, bool> { ["field:MapMarker"] = true, ["field:AudioCue"] = false }),
-            YesOrNo(read, "hypotheses-code", "code that shows sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
+            YesOrNo(read, "hypotheses-code", "code that shows sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:" + engine.CodeAssembly, new[]
                 {
-                    Unit("code:Game.Logic.dll|call Ui::ShowMessage", new[] { src.Sentences[2], src.Sentences[7], src.Sentences[0] }),
-                    Unit("code:Game.Logic.dll|call Hud::SetTitle", new[] { src.Sentences[5], src.Sentences[6] }),
+                    Unit("code:" + engine.CodeAssembly + "|" + engine.CodeCalls[0], new[] { src.Sentences[2], src.Sentences[7], src.Sentences[0] }),
+                    Unit("code:" + engine.CodeAssembly + "|" + engine.CodeCalls[1], new[] { src.Sentences[5], src.Sentences[6] }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), true,
                 "the code shows sentences to the player", "the code shows sentences to the player", ShapingAnswer.Yes),
             // the code's strings in one bag: paths, names for the engine, and among them a few sentences the player reads — the bag holds text all the same
-            YesOrNo(read, "hypotheses-code", "code strings in one bag, a few of them sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
+            YesOrNo(read, "hypotheses-code", "code strings in one bag, a few of them sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:" + engine.CodeAssembly, new[]
                 {
                     // ⚠ the question shows TWO strings of a use: a sentence is one of them, or no model could see it (all three said « no » with two paths shown, 2026-11-24) —
                     // that the facts show two strings of a bag at all is a limit of the question, not of a model (analyse/smart-optimisation-conception.md §15)
-                    Unit("code:Game.Logic.dll|call Object::op_Implicit", new[] { engine.CodeBag[0], src.Sentences[7], engine.CodeBag[1], engine.CodeBag[2], engine.CodeBag[3],
+                    Unit("code:" + engine.CodeAssembly + "|" + engine.CodeCalls[2], new[] { engine.CodeBag[0], src.Sentences[7], engine.CodeBag[1], engine.CodeBag[2], engine.CodeBag[3],
                         engine.CodeBag[4], src.Short[0], engine.CodeBag[5], engine.CodeBag[6] }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), true,
                 "a few of these strings are sentences the player reads", "a few of these strings are sentences the player reads", ShapingAnswer.Yes),
-            YesOrNo(read, "hypotheses-code", "code that holds only names for the engine", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
+            YesOrNo(read, "hypotheses-code", "code that holds only names for the engine", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:" + engine.CodeAssembly, new[]
                 {
-                    Unit("code:Game.Logic.dll|call Assets::Load", engine.AssetPaths),
-                    Unit("code:Game.Logic.dll|call Animator::SetTrigger", engine.Triggers),
+                    Unit("code:" + engine.CodeAssembly + "|" + engine.CodeCalls[3], engine.AssetPaths),
+                    Unit("code:" + engine.CodeAssembly + "|" + engine.CodeCalls[4], engine.Triggers),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), false,
                 "the code holds only names for the engine", "the code holds only names for the engine, no text a player reads", ShapingAnswer.Yes),
             // the families' descriptions are written by the model of an earlier question, in English whatever the game's language: they stay so

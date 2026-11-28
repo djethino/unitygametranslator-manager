@@ -41,6 +41,13 @@ internal static class Program
         // the training data of UGT's own models, made of invented texts (TrainingData.cs)
         if (args.Length > 6 && args[0] == "--training-phrasebook") return TrainingData.Phrasebooks(args);
         if (args.Length > 1 && args[0] == "--training-build") return TrainingData.Build(args);
+        // --training-recipe-prompt: the mod's system turn for a plain line, the two languages left as « {params.source} » and « {params.target} »: what the translations.json recipe sends
+        if (args.Length > 0 && args[0] == "--training-recipe-prompt")
+        {
+            Console.Write(UnityGameTranslator.Common.Prompts.ForGameText("\u0001T", "\u0001S", null, null, false, UnityGameTranslator.Common.TextType.Phrase, new UnityGameTranslator.Common.Prompts.Markers())
+                .Replace("\u0001T", "{params.target}").Replace("\u0001S", "{params.source}"));
+            return 0;
+        }
         // --smart-cases-dump <out file>: every test case of Smart defaults, for every source phrasebook and every target, written whole (step, name, instruction, question, both replies
         // and the judge's verdict on each): two dumps compared prove that a change to how the cases are built left them as they were
         if (args.Length > 1 && args[0] == "--smart-cases-dump")

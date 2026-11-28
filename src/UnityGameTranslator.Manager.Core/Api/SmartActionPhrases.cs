@@ -37,8 +37,12 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
 /// <param name="AssetPaths">Three paths of assets the code loads.</param>
 /// <param name="Triggers">Three names of animation triggers.</param>
 /// <param name="Speakers">Three ids of characters, lowercase, as a dialogue script names its speakers (<c>keeper</c> is written <c>npc_keeper</c> and <c>NPC_keeper</c>).</param>
+/// <param name="RoutingPlaces">Where each of the seven Language detection cases says its texts are kept, in the order of the cases: a place never tells the answer, so the training
+/// data shows every kind of place for every kind of text.</param>
+/// <param name="CodeAssembly">The assembly whose strings the code cases show.</param>
+/// <param name="CodeCalls">Five uses of the code's strings: a message shown, a title set, a bag of strings, assets loaded, animation triggers.</param>
 public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] CodeNames, string[] Sprites, string[] AudioIds, string[] CodeBag, string[] AssetPaths, string[] Triggers,
-                                 string[] Speakers)
+                                 string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls)
 {
     /// <summary>The names the test cases of Smart defaults show.</summary>
     public static readonly EngineNames Test = new(
@@ -50,7 +54,15 @@ public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] 
         CodeBag: new[] { "Prefab/UI/Panel_Options", "ScriptableObject/ItemDatabase", "Act_OpenGate", "UI_words_0112", "CharacterAnimation/Walk/legs", "Canvas/HUD/Compass", "OnLanternLit" },
         AssetPaths: new[] { "UI/Icons/lantern_01.png", "audio/moth_fly", "scene_cellar_02" },
         Triggers: new[] { "OnLanternLit", "IsOpen", "MothFlutter" },
-        Speakers: new[] { "keeper", "mira", "moth" });
+        Speakers: new[] { "keeper", "mira", "moth" },
+        RoutingPlaces: new[]
+        {
+            "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", "component: UnityEngine.UI.Text, field: m_Text, on 8 objects",
+            "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", "component: UnityEngine.UI.Text, field: m_Text, on 8 objects", "component: UnityEngine.UI.Text, field: m_Text, on 8 objects",
+            "string literals of the code: Plugins.dll, used by: no call",
+        },
+        CodeAssembly: "Game.Logic.dll",
+        CodeCalls: new[] { "call Ui::ShowMessage", "call Hud::SetTitle", "call Object::op_Implicit", "call Assets::Load", "call Animator::SetTrigger" });
 }
 
 /// <summary>

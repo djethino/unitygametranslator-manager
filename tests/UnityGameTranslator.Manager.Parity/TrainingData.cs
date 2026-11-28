@@ -79,21 +79,21 @@ internal static class TrainingData
         var probe = new AiServerProbe();
         var testTexts = TestTexts();
         int kept = 0, refused = 0, already = 0;
-        foreach (var language in languages)
-        {
-            string code = Languages.CodeOf(language) ?? throw new ArgumentException("not a language of the catalogue: " + language);
-            for (int t = 0; t < themes.Length; t++)
-                for (int v = 0; v < variants; v++)
+        // theme by theme, then variant, then language: a run stopped early still holds every language
+        for (int t = 0; t < themes.Length; t++)
+            for (int v = 0; v < variants; v++)
+                foreach (var language in languages)
                 {
+                    string code = Languages.CodeOf(language) ?? throw new ArgumentException("not a language of the catalogue: " + language);
                     string file = Path.Combine(folder, $"{code}-{t:00}-{v}.json");
                     if (File.Exists(file)) { already++; continue; }
                     string? why = null;
-                    // two draws at most: a phrasebook that breaks a rule twice is said and left out, never mended by hand
-                    for (int draw = 0; draw < 2; draw++)
+                    // three draws at most, each told why the one before was refused: a phrasebook that still breaks a rule is said and left out, never mended by hand
+                    for (int draw = 0; draw < 3; draw++)
                     {
                         int seed = StableSeed($"{code}|{t}|{v}|{draw}");
-                        var reply = probe.AskStructuredAsync(server, model, Instruction(language, themes[t]), $"Theme: {themes[t]}. Variant {v + 1}: make it different from any other game.",
-                            PhrasebookSchema, "none", temperature: 0.9, seed: seed).GetAwaiter().GetResult();
+                        string ask = $"Theme: {themes[t]}. Variant {v + 1}: make it different from any other game." + (why is null ? "" : $" A first attempt was refused: {why}. Do not make that mistake.");
+                        var reply = probe.AskStructuredAsync(server, model, Instruction(language, themes[t]), ask, PhrasebookSchema, "none", temperature: 0.9, seed: seed).GetAwaiter().GetResult();
                         if (reply.Reply is null) { why = "no answer: " + reply.Failure?.Body; continue; }
                         var (book, game, problem) = Read(reply.Reply, code, language, testTexts);
                         if (book is null) { why = problem; continue; }
@@ -104,7 +104,6 @@ internal static class TrainingData
                     if (why is null) { kept++; Console.WriteLine($"KEPT    {code}-{t:00}-{v}"); }
                     else { refused++; Console.WriteLine($"REFUSED {code}-{t:00}-{v}: {why}"); }
                 }
-        }
         Console.WriteLine($"PHRASEBOOKS kept {kept}, refused {refused}, already written {already}");
         return 0;
     }
@@ -133,15 +132,17 @@ internal static class TrainingData
             }
             var all = AllTexts(book).Append(game).ToList();
             if (all.Any(t => t.Contains('|') || t.Contains("#line", StringComparison.Ordinal) || t.Contains("\\n", StringComparison.Ordinal))) return "a text holds a bar, « #line » or a written-out line break";
-            if (all.FirstOrDefault(testTexts.Contains) is { } shared) return "a text of the test cases: " + shared;
-            if (book.Holes.Any(h => !h.Contains("[value1]", StringComparison.Ordinal)) || book.Holes.Count(h => h.Contains("[value2]", StringComparison.Ordinal)) != 1) return "holes: [value1] in each, [value2] in one, asked";
+            // a SENTENCE of the tests in the training data would be remembered; a menu's « Continue » or a short name met in both is the language's own word, and stays
+            if (all.Except(book.Menu).FirstOrDefault(t => t.Length >= 12 && testTexts.Contains(t)) is { } shared) return "a text of the test cases: " + shared;
+            if (book.Holes.Any(h => !h.Contains("[value1]", StringComparison.Ordinal)) || !book.Holes.Any(h => h.Contains("[value2]", StringComparison.Ordinal))) return "holes: [value1] in each line and [value2] in one of them, asked";
             if (System.Text.RegularExpressions.Regex.Matches(string.Concat(book.Holes), @"\[[^\]]*\]").Any(m => m.Value is not "[value1]" and not "[value2]")) return "holes: another bracket than [value1] and [value2]";
-            if (book.HolesWord.Length == 0 || !book.Holes.Any(h => h.Contains(book.HolesWord, StringComparison.Ordinal)) || book.HolesWord.Contains('[')) return "holesWord is not a word of the holes";
-            if (book.ActionsWord.Length == 0 || !book.Actions.Any(a => a.Contains(book.ActionsWord, StringComparison.Ordinal))) return "actionsWord is not a word of the actions";
+            // the two words only make the WRONG replies of the cases (a piece that is no slot), which the training data does not use: a word inflected otherwise in the lines is right too
+            if (book.HolesWord.Length == 0 || book.HolesWord.Contains('[') || book.HolesWord.Contains('\n')) return "holesWord: one word asked";
+            if (book.ActionsWord.Length == 0 || book.ActionsWord.Contains('\n')) return "actionsWord: one word asked";
             if (book.Holes.Concat(book.Actions).Concat(book.Sentences).Concat(book.Short).Concat(book.Names).Concat(book.Items).Concat(book.Menu).Concat(book.Terms).Any(t => t.Contains('\n')))
                 return "a one-line text holds a line break";
-            if (book.Broken.Count(b => b.Count(c => c == '\n') == 1) != 3 || book.Broken.Any(b => b.Count(c => c == '\n') > 1)) return "broken: three lines with one line break asked";
-            if (book.Letter.Count(c => c == '\n') is < 3 or > 5) return "letter: 4 or 5 lines asked";
+            if (book.Broken.Count(b => b.Contains('\n')) < 2) return "broken: at least two lines with a line break asked";
+            if (book.Letter.Count(c => c == '\n') is < 2 or > 6) return "letter: 3 to 7 lines asked";
             if (book.SentenceCut.Count(c => c == '\n') != 2) return "sentenceCut: 3 lines asked";
             if (book.BreakLine.Count(c => c == '\n') != 1) return "breakLine: one line break asked";
             if (CountOf(book.SlotLine, "{0}") != 1 || book.SlotLine.Contains('\n')) return "slotLine: {0} once asked";
@@ -231,7 +232,39 @@ internal static class TrainingData
             CodeBag: Many(7, () => rnd.Next(4) switch { 0 => Path(), 1 => $"Act_{Cap(Verbs[rnd.Next(Verbs.Length)])}{Cap(W())}", 2 => $"UI_words_{rnd.Next(100, 999)}", _ => Event() }),
             AssetPaths: Many(3, Path),
             Triggers: Many(3, () => rnd.Next(2) == 0 ? "Is" + Cap(W()) : Event()),
-            Speakers: Enumerable.Range(0, 3).Select(i => Roles[(seed + i * 5) % Roles.Length]).Distinct().Concat(Roles).Distinct().Take(3).ToArray());
+            Speakers: Enumerable.Range(0, 3).Select(i => Roles[(seed + i * 5) % Roles.Length]).Distinct().Concat(Roles).Distinct().Take(3).ToArray(),
+            // every kind of place for every kind of text: a place must never tell the answer (a code library is not always « none », a text component not always « all »)
+            RoutingPlaces: Enumerable.Range(0, 7).Select(_ => Place(rnd, W, Cap)).ToArray(),
+            CodeAssembly: Pick(rnd, "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll", "Plugins.dll", Cap(W()) + ".Core.dll", Cap(W()) + "Game.dll", "Game.Runtime.dll"),
+            CodeCalls: new[]
+            {
+                $"call {Pick(rnd, "Ui", "DialogueBox", "Popup", "Toast", Cap(W()) + "View")}::{Pick(rnd, "Show", "Display", "Print", "Say")}{Pick(rnd, "Message", "Text", "Line", "")}",
+                $"call {Pick(rnd, "Hud", "Header", "Banner", "Panel", Cap(W()) + "Screen")}::Set{Pick(rnd, "Title", "Caption", "Header", "Label")}",
+                $"call {Pick(rnd, "Object::op_Implicit", "String::Concat", "List::Add", "Dictionary::set_Item", Cap(W()) + "Registry::Register")}",
+                $"call {Pick(rnd, "Assets", "Resources", "Addressables", "Bundle")}::{Pick(rnd, "Load", "LoadAsync", "Instantiate", "Get")}",
+                $"call {Pick(rnd, "Animator", "Anim", "Fx", "Tween")}::{Pick(rnd, "SetTrigger", "Play", "CrossFade", "SetBool")}",
+            });
+    }
+
+    private static string Pick(Random rnd, params string[] choices) => choices[rnd.Next(choices.Length)];
+
+    private static readonly string[] Components = { "UnityEngine.UI.Text", "TMPro.TextMeshProUGUI", "TMPro.TextMeshPro", "UnityEngine.TextMesh" };
+    private static readonly string[] Suffixes = { "Data", "View", "Entry", "Panel", "Node", "Config", "Info", "Table", "Asset", "Def" };
+    private static readonly string[] Fields = { "m_Text", "text", "m_description", "m_title", "label", "line", "displayName", "m_Name", "tooltip", "body", "m_id", "key" };
+
+    /// <summary>A place as the chain writes it (<see cref="UnityGameTranslator.Manager.Core.GameFiles.GameUnits.Location"/>), of any kind: a component's field, the code's strings, a file.</summary>
+    private static string Place(Random rnd, Func<string> w, Func<string, string> cap)
+    {
+        string cls = rnd.Next(3) == 0 ? Components[rnd.Next(Components.Length)] : cap(w()) + Suffixes[rnd.Next(Suffixes.Length)];
+        string id = rnd.Next(5) switch
+        {
+            0 or 1 => $"field:{cls}:{Fields[rnd.Next(Fields.Length)]}",
+            2 => $"code:{Pick(rnd, "Assembly-CSharp.dll", "Plugins.dll", cap(w()) + ".Core.dll")}|{Pick(rnd, "no call", $"call {cap(w())}::{cap(w())}", "call UnityEngine.Debug::Log")}",
+            3 => $"textasset:{cap(w())}{Suffixes[rnd.Next(Suffixes.Length)]}|{Pick(rnd, "entries[*].text", "lines[*]", "data[*].name", "items[*].desc", "rows[*].value")}",
+            _ => $"textasset:{cap(w())}_{w()}.txt",
+        };
+        string at = UnityGameTranslator.Manager.Core.GameFiles.GameUnits.Location(new UnityGameTranslator.Manager.Core.GameFiles.GameUnit { Id = id });
+        return id.StartsWith("field:", StringComparison.Ordinal) && rnd.Next(2) == 0 ? at + $", on {rnd.Next(2, 40)} objects" : at;
     }
 
     // ─── the cases, as JSONL ─────────────────────────────────────────────────────────────────────────

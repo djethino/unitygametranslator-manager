@@ -41,6 +41,7 @@ internal static class Program
         // the training data of UGT's own models, made of invented texts (TrainingData.cs)
         if (args.Length > 6 && args[0] == "--training-phrasebook") return TrainingData.Phrasebooks(args);
         if (args.Length > 1 && args[0] == "--training-build") return TrainingData.Build(args);
+        if (args.Length > 5 && args[0] == "--training-runtime") return TrainingData.Runtime(args);
         // --training-recipe-prompt: the mod's system turn for a plain line, the two languages left as « {params.source} » and « {params.target} »: what the translations.json recipe sends
         if (args.Length > 0 && args[0] == "--training-recipe-prompt")
         {

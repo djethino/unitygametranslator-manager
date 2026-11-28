@@ -267,6 +267,117 @@ internal static class TrainingData
         return id.StartsWith("field:", StringComparison.Ordinal) && rnd.Next(2) == 0 ? at + $", on {rnd.Next(2, 40)} objects" : at;
     }
 
+    // ─── runtime: a line of the game translated the mod's way ────────────────────────────────────────
+
+    /// <summary>
+    /// --training-runtime &lt;server&gt; &lt;model&gt; &lt;out dir&gt; &lt;targets, comma-separated&gt; &lt;targets per line&gt; [phrasebooks at most]: the lines of each phrasebook, and the same lines dressed
+    /// with the markers games use, translated by a teacher through the mod's own path (<see cref="LineTranslation.AskModel"/>: its instructions, its checks of the placeholders, its
+    /// corrections). A line is kept only when the socle accepted the answer; the example is the FIRST request (what the model must get right at once) and the accepted answer.
+    /// Appends to `train|eval/runtime.jsonl`; a line already written (by its phrasebook, text and target) is not asked again.
+    /// </summary>
+    public static int Runtime(string[] args)
+    {
+        string server = args[1], model = args[2], outDir = args[3];
+        var targets = args[4].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        int perLine = int.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture);
+        int most = args.Length > 6 ? int.Parse(args[6], System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+        var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").OrderBy(f => f, StringComparer.Ordinal).Take(most).ToList();
+        int maxVariant = books.Max(f => int.Parse(Path.GetFileNameWithoutExtension(f)[^1..], System.Globalization.CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(Path.Combine(outDir, "train"));
+        Directory.CreateDirectory(Path.Combine(outDir, "eval"));
+        string donePath = Path.Combine(outDir, "runtime-done.tsv");
+        var done = File.Exists(donePath) ? File.ReadAllLines(donePath).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        var probe = new AiServerProbe();
+        var counts = new Dictionary<string, int>();
+        void Count(string k) => counts[k] = counts.GetValueOrDefault(k) + 1;
+        using var readable = new StreamWriter(Path.Combine(outDir, "runtime-read.tsv"), true, new UTF8Encoding(false)) { NewLine = "\n" };
+        using var doneLog = new StreamWriter(donePath, true, new UTF8Encoding(false)) { NewLine = "\n" };
+
+        foreach (var path in books)
+        {
+            string file = Path.GetFileNameWithoutExtension(path);
+            var doc = JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+            string game = doc.GetProperty("game").GetString()!;
+            var book = doc.GetProperty("book").Deserialize<SourcePhrases>()!;
+            bool held = maxVariant > 0 && file.EndsWith("-" + maxVariant, StringComparison.Ordinal);
+            var rnd = new Random(StableSeed("runtime|" + file));
+            var choices = targets.Where(t => t != book.Language).ToList();
+            using var output = new StreamWriter(Path.Combine(outDir, held ? "eval" : "train", "runtime.jsonl"), true, new UTF8Encoding(false)) { NewLine = "\n" };
+            foreach (var text in RuntimeLines(book, rnd))
+                foreach (var target in Enumerable.Range(0, perLine).Select(_ => choices[rnd.Next(choices.Count)]).Distinct())
+                {
+                    string key = file + "\t" + target + "\t" + text.Replace("\n", "\\n");
+                    if (done.Contains(key)) { Count("already"); continue; }
+                    var job = LineHandler.JobOf(new PassContext(game, book.Language, target));
+                    IReadOnlyList<ChatMessage>? first = null;
+                    var chat = probe.Chat(server, model, null, CancellationToken.None, "none");
+                    ChatSend send = (messages, temperature, maxTokens, seed) => { first ??= messages.ToList(); return chat(messages, temperature, maxTokens, seed); };
+                    var answer = LineTranslation.AskModel(text, job, send);
+                    string verdict = answer.Outcome == LineOutcome.Translated && !answer.Repaired && answer.Said is { Length: > 0 } && first is { Count: 2 } ? "kept" : answer.Repaired ? "repaired by the socle" : answer.Outcome.ToString();
+                    // the socle checks the markers, not the language: an answer in another language than the target (English for Portuguese, met in the sample) is asked of the teacher
+                    // once more as a yes/no, and left out when it is not the target's. A name given back as it is needs no such question.
+                    if (verdict == "kept" && !string.Equals(answer.Text, text, StringComparison.Ordinal) && !Faithful(probe, server, model, text, answer.Text ?? "", book.Language, target)) verdict = "judged not faithful";
+                    Count(verdict + (answer.Requests > 1 && verdict == "kept" ? " after a correction" : ""));
+                    readable.WriteLine(string.Join("\t", file, target, verdict, answer.Requests.ToString(System.Globalization.CultureInfo.InvariantCulture), text.Replace("\n", "⏎"), (answer.Said ?? "").Replace("\n", "⏎")));
+                    if (verdict == "kept")
+                    {
+                        var line = new { messages = new[] { new { role = "system", content = first![0].Content }, new { role = "user", content = first[1].Content }, new { role = "assistant", content = answer.Said! } } };
+                        output.WriteLine(JsonSerializer.Serialize(line, options));
+                    }
+                    if (answer.Outcome != LineOutcome.NoAnswer) { doneLog.WriteLine(key); done.Add(key); }
+                }
+            output.Flush();
+            readable.Flush();
+            doneLog.Flush();
+            Console.WriteLine($"RUNTIME {file}: " + string.Join(", ", counts.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key} {k.Value}")));
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Whether a translation is written in its target language and says all its source says, asked of the teacher as a yes/no. The socle checks the markers only: the sample held an
+    /// answer in English for Portuguese, and a Hindi one that kept the bold word and lost the sentence around it. The teacher judges itself: it catches the gross faults, not all.
+    /// </summary>
+    private static bool Faithful(AiServerProbe probe, string server, string model, string source, string translation, string sourceLanguage, string target)
+    {
+        var reply = probe.AskStructuredAsync(server, model,
+            "You check translations of lines of a video game. Markers, tags, numbers and proper names may stay as they are. A translation is right when it is written in the target language, says everything the source says, adds nothing, and reads naturally.",
+            $"Source ({sourceLanguage}):\n{source}\n\nTranslation ({target}):\n{translation}\n\nIs this translation right? Answer yes or no.", ShapingQuestion.YesNoSchema, "none").GetAwaiter().GetResult();
+        return reply.Reply is { } said && said.Contains("yes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The lines of a phrasebook a runtime model is trained on: the ones that already hold markers, a sample of the others, and the same texts dressed with the markers games
+    /// use — format slots, named slots, colour and style tags, line breaks, padding. Invented texts only; the markers are the games' conventions, never a game's own line.
+    /// </summary>
+    private static IEnumerable<string> RuntimeLines(SourcePhrases b, Random rnd)
+    {
+        var lines = new List<string> { b.SlotLine, b.TagLine, b.BreakLine, b.Letter, b.SentenceCut };
+        lines.AddRange(b.Holes);
+        lines.AddRange(b.Broken);
+        lines.AddRange(b.Sentences.Take(3));
+        lines.Add(b.Names[rnd.Next(b.Names.Length)]);
+        lines.Add(b.Menu[rnd.Next(b.Menu.Length)]);
+        lines.Add(b.Items[rnd.Next(b.Items.Length)]);
+        string S() => b.Sentences[rnd.Next(b.Sentences.Length)];
+        string Sh() => b.Short[rnd.Next(b.Short.Length)];
+        string N() => b.Names[rnd.Next(b.Names.Length)];
+        // the same texts as games store them around their markers
+        lines.Add($"{S()} %s");
+        lines.Add($"%d × {N()}");
+        lines.Add($"{{playerName}}: {Sh()}");
+        lines.Add($"<color=#FFD24A>{N()}</color> — {S()}");
+        lines.Add($"<b>{N()}</b>\n{S()}");
+        lines.Add($"<size=120%>{Sh()}</size>");
+        lines.Add($"{S()}\n\n{Sh()}");
+        lines.Add($"  {b.Menu[rnd.Next(b.Menu.Length)]}  ");
+        lines.Add($"{{0}}/{{1}} {N()}");
+        lines.Add($"<i>{Sh()}</i> {{0}}");
+        lines.Add($"[{N()}] {S()}");
+        return lines.Distinct(StringComparer.Ordinal);
+    }
+
     // ─── the cases, as JSONL ─────────────────────────────────────────────────────────────────────────
 
     public static int Build(string[] args)

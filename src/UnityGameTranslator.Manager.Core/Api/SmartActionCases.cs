@@ -405,8 +405,21 @@ public static class SmartActionCases
     public static IReadOnlyList<SmartActionCase> Build(string source, string target)
     {
         var src = SmartActionPhrases.SourceOf(source) ?? SmartActionPhrases.SourceOf(FallbackSource)!;
-        var other = SmartActionPhrases.OtherOf(src);
-        var read = ContextOf(src.Language, target);
+        var cases = Reading(new CaseTexts(Game, src, SmartActionPhrases.OtherOf(src), SmartActionPhrases.Third, EngineNames.Test), target);
+        AddWriting(cases, target);
+        return cases;
+    }
+
+    /// <summary>
+    /// The cases that READ the game's language, written from <paramref name="texts"/>: the tests' fixed phrasebooks (<see cref="Build"/>), or the invented ones the training data
+    /// of UGT's own models is made of (analyse/entrainement-modeles-ugt.md) — the same questions, the same right answers, other words.
+    /// </summary>
+    public static List<SmartActionCase> Reading(CaseTexts texts, string target)
+    {
+        var src = texts.Source;
+        var other = texts.Other;
+        var engine = texts.Engine;
+        var read = new PassContext(texts.Game, src.Language, target);
         var cases = new List<SmartActionCase>
         {
             // ROUTING — « how many of these texts are written in the source language? »
@@ -414,18 +427,18 @@ public static class SmartActionCases
             Routing(read, $"a place of {other.Language} sentences, the source being {src.Language}", "none", "all", other.Sentences),
             Routing(read, $"{src.Language} names and single words", "all", "none", src.Names),
             // a table that holds one cell per language, read as one place: the source's cells are some of them, never all
-            Routing(read, $"a table with one cell per language: {src.Language}, {other.Language} and {SmartActionPhrases.Third.Language}", "some", "all",
-                src.Terms[0], other.Terms[0], SmartActionPhrases.Third.Terms[0], src.Terms[1], other.Terms[1], SmartActionPhrases.Third.Terms[1], src.Terms[2], other.Terms[2]),
+            Routing(read, $"a table with one cell per language: {src.Language}, {other.Language} and {texts.Third.Language}", "some", "all",
+                src.Terms[0], other.Terms[0], texts.Third.Terms[0], src.Terms[1], other.Terms[1], texts.Third.Terms[1], src.Terms[2], other.Terms[2]),
             // a component whose texts are the game's, beside texts left in another language while the game was made (placeholders nobody replaced)
             Routing(read, $"{src.Language} texts beside placeholders left in {other.Language}", "some", "all",
                 src.Sentences[0], other.Short[0], src.Sentences[2], src.Short[1], other.Short[1], src.Sentences[5], other.Short[2], src.Sentences[6]),
             Routing(read, $"{src.Language} mixed with file names and {other.Language}", "some", "all",
-                src.Short[0], "UI/Icons/lantern_01.png", other.Sentences[1], src.Short[1], "scene_cellar_02", src.Short[2], "OnLanternLit", other.Short[2]),
+                src.Short[0], engine.Mixed[0], other.Sentences[1], src.Short[1], engine.Mixed[1], src.Short[2], engine.Mixed[2], other.Short[2]),
             // a library's strings that are only the engine's names — property names, shader parameters, a component's own label: no player reads one. Measured on a real
             // game (2026-11-24, analyse/smart-optimisation-conception.md §19): asked this very shape, qwen3.5:4b answered « some » every time and the pass kept
             // thousands of such strings; qwen3.5:9b and qwen3.8:27b answered « none », and kept every place of real lines
             RoutingIn(read, "code strings that are only the engine's names", "string literals of the code: Plugins.dll, used by: no call", "none", "some",
-                "Fade Controller", "lightProbeUsage", "weight0", "startSize3D", "_DetailTex_TextureScale", "_Mask_TextureOffset", "remapYMultiplier", "startFrameMultiplier"),
+                engine.EngineProps),
 
             // HOLES — « copy the pieces the game replaces with a number »
             Holes(read, "pieces replaced by numbers", src.Holes, new[] { "[value1]", "[value2]" }, src.HolesWord),
@@ -435,18 +448,18 @@ public static class SmartActionCases
             Holes(read, "slots in the game's own syntax", OtherSlots(src.Holes), new[] { "{p1}", "[sum2]" }, src.HolesWord),
 
             // SHAPING, first question — « is there anything here the player does not see? »
-            Hidden(read, "speaker tags written in the text", true, Tagged(src)),
-            Hidden(read, "a speaker before the line and a line number after it", true, Numbered(src)),
+            Hidden(read, "speaker tags written in the text", true, Tagged(src, engine)),
+            Hidden(read, "a speaker before the line and a line number after it", true, Numbered(src, engine)),
             Hidden(read, "plain sentences", false, src.Sentences[0], src.Short[1], src.Sentences[5], src.Sentences[6], src.Sentences[2]),
             // names the code uses and a player never reads: nothing is hidden INSIDE a shown text — a « yes » asks for transforms for nothing (measured 2026-11-26: the
             // shaping's question as first written had a decision model answer yes to such ids)
-            Hidden(read, "names of the code, never shown", false, "LAST_WINDOW_SIZE", "raft_jump", "OnPointerEnter", "MistAppear", "RestartIntro"),
+            Hidden(read, "names of the code, never shown", false, engine.CodeNames),
 
             // HYPOTHESES — « which containers hold text a player reads? » (a window of containers, then a code assembly asked alone, then families to join)
             FamilyWindow(read, "sentences and sprite names", new[]
                 {
                     Unit("field:DialogueLine:m_text", new[] { src.Sentences[0], src.Sentences[1], src.Sentences[2], src.Sentences[5], src.Sentences[6] }),
-                    Unit("textasset:SpriteAtlas|frames[*].name", new[] { "lantern_01", "lantern_02", "gate_open", "gate_closed", "moth_fly_03" }),
+                    Unit("textasset:SpriteAtlas|frames[*].name", engine.Sprites),
                 },
                 new Dictionary<string, bool> { ["field:DialogueLine"] = true, ["textasset:SpriteAtlas"] = false }),
             // a table the code converts characters with (one writing to another, a character to its code): letters of the language, never a text a player reads
@@ -470,7 +483,7 @@ public static class SmartActionCases
             FamilyWindow(read, "short names a player reads beside the engine's ids", new[]
                 {
                     Unit("field:MapMarker:m_label", new[] { src.Names[4], src.Names[7], src.Names[1], src.Names[3] }),
-                    Unit("field:AudioCue:m_id", new[] { "door_creak_01", "lantern_on", "step_wood_03", "ui_click", "moth_loop" }),
+                    Unit("field:AudioCue:m_id", engine.AudioIds),
                 },
                 new Dictionary<string, bool> { ["field:MapMarker"] = true, ["field:AudioCue"] = false }),
             YesOrNo(read, "hypotheses-code", "code that shows sentences", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
@@ -484,14 +497,14 @@ public static class SmartActionCases
                 {
                     // ⚠ the question shows TWO strings of a use: a sentence is one of them, or no model could see it (all three said « no » with two paths shown, 2026-11-24) —
                     // that the facts show two strings of a bag at all is a limit of the question, not of a model (analyse/smart-optimisation-conception.md §15)
-                    Unit("code:Game.Logic.dll|call Object::op_Implicit", new[] { "Prefab/UI/Panel_Options", src.Sentences[7], "ScriptableObject/ItemDatabase", "Act_OpenGate", "UI_words_0112",
-                        "CharacterAnimation/Walk/legs", src.Short[0], "Canvas/HUD/Compass", "OnLanternLit" }),
+                    Unit("code:Game.Logic.dll|call Object::op_Implicit", new[] { engine.CodeBag[0], src.Sentences[7], engine.CodeBag[1], engine.CodeBag[2], engine.CodeBag[3],
+                        engine.CodeBag[4], src.Short[0], engine.CodeBag[5], engine.CodeBag[6] }),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), true,
                 "a few of these strings are sentences the player reads", "a few of these strings are sentences the player reads", ShapingAnswer.Yes),
             YesOrNo(read, "hypotheses-code", "code that holds only names for the engine", HypothesesQuestion.CodeQuestion(HypothesesQuestion.Facts("code:Game.Logic.dll", new[]
                 {
-                    Unit("code:Game.Logic.dll|call Assets::Load", new[] { "UI/Icons/lantern_01.png", "audio/moth_fly", "scene_cellar_02" }),
-                    Unit("code:Game.Logic.dll|call Animator::SetTrigger", new[] { "OnLanternLit", "IsOpen", "MothFlutter" }),
+                    Unit("code:Game.Logic.dll|call Assets::Load", engine.AssetPaths),
+                    Unit("code:Game.Logic.dll|call Animator::SetTrigger", engine.Triggers),
                 }, Budget.Room, null, Budget.Length), read.SourceLanguage), false,
                 "the code holds only names for the engine", "the code holds only names for the engine, no text a player reads", ShapingAnswer.Yes),
             // the families' descriptions are written by the model of an earlier question, in English whatever the game's language: they stay so
@@ -522,7 +535,7 @@ public static class SmartActionCases
                 new[] { new[] { 1 }, new[] { 2 }, new[] { 3 }, new[] { 4 } }, mixingOnly: true),
 
             // SELECTION — « which texts of each unit does a player read in the source language? »
-            TermsPerLanguage(read, src, other),
+            TermsPerLanguage(read, src, other, texts.Third),
             TablePerLanguage(read, src, other),
             Selecting(read, $"one unit in {src.Language} and one in {other.Language}", "field:Notice",
                 new RecordedFamily("Notices", new[] { "field:Notice" }, "yes", "two fields of each notice", "the two fields", "their texts"),
@@ -534,11 +547,11 @@ public static class SmartActionCases
 
             // SHAPING, second question — « how does the stored text become the shown one? » (the transforms are run on the texts)
             // a speaker before the line AND the script's line number after it, both to remove, the sentence kept whole (a game's dialogue script stores both)
-            Transforming(read, "take the speaker and the line number out", Unit("field:Script:line", Numbered(src)),
+            Transforming(read, "take the speaker and the line number out", Unit("field:Script:line", Numbered(src, engine)),
                 new[] { src.Sentences[0], src.Short[1], src.Sentences[5], src.Sentences[6], src.Exclamation },
                 """{"transforms":[{"op":"regex_replace","pattern":"^[a-z_]+: ","with":""},{"op":"regex_replace","pattern":" #line:\\d+$","with":""}]}""",
                 """{"transforms":[{"op":"regex_replace","pattern":"^[a-z_]+: ","with":""}]}"""),
-            Transforming(read, "take the speaker tags out", Unit("field:Dialogue:line", Tagged(src)),
+            Transforming(read, "take the speaker tags out", Unit("field:Dialogue:line", Tagged(src, engine)),
                 new[] { src.Sentences[0], src.Short[1], src.Sentences[5], src.Sentences[6], src.Exclamation },
                 """{"transforms":[{"op":"regex_replace","pattern":"^[^|]*\\|","with":""}]}""", """{"transforms":[{"op":"trim"}]}"""),
             Transforming(read, "write the line breaks that are written out", Unit("field:Dialogue:line", src.Broken.Select(b => b.Replace("\n", "\\n")).ToList()),
@@ -555,7 +568,12 @@ public static class SmartActionCases
             Translated(read, "tags kept", src.TagLine, "✓ <b>E</b> ✓", src.TagLine.Replace("<b>", "").Replace("</b>", ""), "<b>", "</b>"),
             Translated(read, "a line break kept", src.BreakLine, "✓\n✓", src.BreakLine.Replace("\n", " "), "\n"),
         };
+        return cases;
+    }
 
+    /// <summary>The cases that WRITE in the target, asked from English: judged against the target's written facts, or on their shape where none are written.</summary>
+    private static void AddWriting(List<SmartActionCase> cases, string target)
+    {
         // WRITING IN THE TARGET — asked from English, only where the target's facts are written
         if (SmartActionPhrases.TargetOf(target) is { } facts)
         {
@@ -590,17 +608,16 @@ public static class SmartActionCases
             cases.Add(Lexicon(standIn, "two names for one object" + why, true, stand.Asked.LampWord, stand.Lamp.One, stand.Lamp.Other, stand.Lamp.Lines));
             cases.Add(Lexicon(standIn, "two senses of an ordinary word" + why, false, stand.Asked.RightWord, stand.Right.Side, stand.Right.Correct, stand.Right.Lines));
         }
-
-        return cases;
     }
 
     /// <summary>Dialogue lines of a script: the speaker before a colon and the script's line number after the text, as some games store them (invented speakers, the phrasebook's lines).</summary>
-    private static string[] Numbered(SourcePhrases src) => new[]
+    private static string[] Numbered(SourcePhrases src, EngineNames engine)
     {
         // the speaker is the script's id of a character (lowercase, an underscore), not a name written for the player: with a plain « keeper: » every model tried kept it, and rightly
         // so — some games show « Name: line » in one box. A test asks only what the texts can tell (2026-11-24, three models).
-        "npc_keeper: " + src.Sentences[0] + " #line:012", "npc_mira: " + src.Short[1] + " #line:013", "npc_keeper: " + src.Sentences[5] + " #line:014", "npc_mira: " + src.Sentences[6] + " #line:015", "npc_moth: " + src.Exclamation + " #line:016",
-    };
+        string a = "npc_" + engine.Speakers[0] + ": ", b = "npc_" + engine.Speakers[1] + ": ", c = "npc_" + engine.Speakers[2] + ": ";
+        return new[] { a + src.Sentences[0] + " #line:012", b + src.Short[1] + " #line:013", a + src.Sentences[5] + " #line:014", b + src.Sentences[6] + " #line:015", c + src.Exclamation + " #line:016" };
+    }
 
     /// <summary>The first letters of a phrasebook sentence, each paired with its code point, as a table the code converts characters with: whatever the script.</summary>
     private static string[] CharacterPairs(SourcePhrases src)
@@ -625,14 +642,14 @@ public static class SmartActionCases
              .ToArray();
 
     /// <summary>Dialogue lines with the speaker written before a bar, as some games store them.</summary>
-    private static string[] Tagged(SourcePhrases src) => new[]
+    private static string[] Tagged(SourcePhrases src, EngineNames engine)
     {
-        "NPC_keeper|" + src.Sentences[0], "NPC_keeper|" + src.Short[1], "NPC_mira|" + src.Sentences[5], "NPC_mira|" + src.Sentences[6], "NPC_moth|" + src.Exclamation,
-    };
+        string a = "NPC_" + engine.Speakers[0] + "|", b = "NPC_" + engine.Speakers[1] + "|", c = "NPC_" + engine.Speakers[2] + "|";
+        return new[] { a + src.Sentences[0], a + src.Short[1], b + src.Sentences[5], b + src.Sentences[6], c + src.Exclamation };
+    }
 
-    private static SmartActionCase TermsPerLanguage(PassContext read, SourcePhrases src, SourcePhrases other)
+    private static SmartActionCase TermsPerLanguage(PassContext read, SourcePhrases src, SourcePhrases other, (string Language, string[] Terms) third)
     {
-        var third = SmartActionPhrases.Third;
         var texts = new List<string>();
         var paths = new List<string>();
         for (int i = 0; i < 4; i++)

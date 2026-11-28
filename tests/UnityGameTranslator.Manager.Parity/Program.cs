@@ -38,6 +38,22 @@ internal static class Program
             File.WriteAllText(args[4], System.Text.Json.JsonSerializer.Serialize(new { instruction = c.Instruction, question = c.Question, schema = c.Schema, right = c.RightReply }));
             return 0;
         }
+        // the training data of UGT's own models, made of invented texts (TrainingData.cs)
+        if (args.Length > 6 && args[0] == "--training-phrasebook") return TrainingData.Phrasebooks(args);
+        if (args.Length > 1 && args[0] == "--training-build") return TrainingData.Build(args);
+        // --smart-cases-dump <out file>: every test case of Smart defaults, for every source phrasebook and every target, written whole (step, name, instruction, question, both replies
+        // and the judge's verdict on each): two dumps compared prove that a change to how the cases are built left them as they were
+        if (args.Length > 1 && args[0] == "--smart-cases-dump")
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var src in UnityGameTranslator.Manager.Core.Api.SmartActionPhrases.Sources)
+                foreach (var target in UnityGameTranslator.Manager.Core.Api.SmartActionPhrases.Targets.Select(t => t.Language).Append("Finnish"))
+                    foreach (var c in UnityGameTranslator.Manager.Core.Api.SmartActionCases.Build(src.Language, target))
+                        sb.Append(System.Text.Json.JsonSerializer.Serialize(new { src = src.Language, target, c.Step, c.Name, c.Instruction, c.Question, c.Schema, c.RightReply, c.WrongReply,
+                            rightSays = c.Judge(c.RightReply), wrongSays = c.Judge(c.WrongReply), costs = c.OnlyCosts?.Invoke(c.WrongReply) })).Append('\n');
+            File.WriteAllText(args[1], sb.ToString());
+            return 0;
+        }
         // --smart-case-run <source> <target> <case name> <server url> <model> [decision model]: one test case of Smart defaults run as the screen runs it (SmartActionRunner), its verdict
         if (args.Length > 5 && args[0] == "--smart-case-run")
         {

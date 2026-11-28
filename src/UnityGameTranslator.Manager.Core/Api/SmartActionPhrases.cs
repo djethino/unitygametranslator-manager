@@ -25,6 +25,41 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
                                    string Exclamation, string[] Items, string[] Menu, string[] Terms, string[] Broken, string Letter, string SentenceCut, string SlotLine, string TagLine, string BreakLine);
 
 /// <summary>
+/// THE NAMES OF THE ENGINE AND OF THE CODE a case shows beside a phrasebook's texts: no player reads one, whatever the language. The tests use one fixed set (<see cref="Test"/>);
+/// the training data of UGT's own models is made with many invented sets, so that no model learns a name for its answer (analyse/entrainement-modeles-ugt.md).
+/// </summary>
+/// <param name="Mixed">A file path, a scene's id and an event's name, shown among a place's texts.</param>
+/// <param name="EngineProps">Eight names a library gives the engine: properties, shader parameters, a component's own label.</param>
+/// <param name="CodeNames">Five names of the code a player never reads (settings, actions, events).</param>
+/// <param name="Sprites">Five frames of a sprite atlas.</param>
+/// <param name="AudioIds">Five ids of sounds.</param>
+/// <param name="CodeBag">Seven paths and ids of one bag of the code's strings; two sentences of the phrasebook are put among them.</param>
+/// <param name="AssetPaths">Three paths of assets the code loads.</param>
+/// <param name="Triggers">Three names of animation triggers.</param>
+/// <param name="Speakers">Three ids of characters, lowercase, as a dialogue script names its speakers (<c>keeper</c> is written <c>npc_keeper</c> and <c>NPC_keeper</c>).</param>
+public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] CodeNames, string[] Sprites, string[] AudioIds, string[] CodeBag, string[] AssetPaths, string[] Triggers,
+                                 string[] Speakers)
+{
+    /// <summary>The names the test cases of Smart defaults show.</summary>
+    public static readonly EngineNames Test = new(
+        Mixed: new[] { "UI/Icons/lantern_01.png", "scene_cellar_02", "OnLanternLit" },
+        EngineProps: new[] { "Fade Controller", "lightProbeUsage", "weight0", "startSize3D", "_DetailTex_TextureScale", "_Mask_TextureOffset", "remapYMultiplier", "startFrameMultiplier" },
+        CodeNames: new[] { "LAST_WINDOW_SIZE", "raft_jump", "OnPointerEnter", "MistAppear", "RestartIntro" },
+        Sprites: new[] { "lantern_01", "lantern_02", "gate_open", "gate_closed", "moth_fly_03" },
+        AudioIds: new[] { "door_creak_01", "lantern_on", "step_wood_03", "ui_click", "moth_loop" },
+        CodeBag: new[] { "Prefab/UI/Panel_Options", "ScriptableObject/ItemDatabase", "Act_OpenGate", "UI_words_0112", "CharacterAnimation/Walk/legs", "Canvas/HUD/Compass", "OnLanternLit" },
+        AssetPaths: new[] { "UI/Icons/lantern_01.png", "audio/moth_fly", "scene_cellar_02" },
+        Triggers: new[] { "OnLanternLit", "IsOpen", "MothFlutter" },
+        Speakers: new[] { "keeper", "mira", "moth" });
+}
+
+/// <summary>
+/// EVERYTHING THE READING CASES ARE WRITTEN FROM (<see cref="SmartActionCases.Reading"/>): the invented game's name, the phrasebook of its language, a phrasebook of another language
+/// (a file to leave out, a table with one cell per language), a third language's terms, and the engine's names. The tests pass the fixed ones; the training data passes invented ones.
+/// </summary>
+public sealed record CaseTexts(string Game, SourcePhrases Source, SourcePhrases Other, (string Language, string[] Terms) Third, EngineNames Engine);
+
+/// <summary>
 /// WHAT IS RIGHT IN ONE TARGET LANGUAGE, for the cases that WRITE in it (glossary, whole names, two translations of one word), always asked from English: they measure the
 /// target language, the source is only the way in (user, 2026-11-23, « ok » to that cut). A fact of the language, one right answer each.
 /// </summary>

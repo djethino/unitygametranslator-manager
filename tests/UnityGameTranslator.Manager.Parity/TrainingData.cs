@@ -570,14 +570,17 @@ internal static class TrainingData
                 o.Remove("probabilities");
                 known[o.ToJsonString()] = pr.DeepClone();
             }
+        var caseOf = File.ReadLines(Path.Combine(outDir, "train", "d3.cases.jsonl")).Select(l => JsonSerializer.Deserialize<string>(l)!).ToList();
+        int index = -1, firmed = 0;
         using var output = new StreamWriter(softPath, false, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
         foreach (var line in File.ReadLines(Path.Combine(outDir, "train", "d3.jsonl")))
         {
+            index++;
             var node = JsonNode.Parse(line)!.AsObject();
             if (known.TryGetValue(node.ToJsonString(), out var already))
             {
                 kept++;
-                node["probabilities"] = already.DeepClone();
+                node["probabilities"] = Firm(node, already.DeepClone().AsObject(), caseOf[index], ref firmed);
                 output.WriteLine(node.ToJsonString(options));
                 continue;
             }
@@ -610,11 +613,26 @@ internal static class TrainingData
                 if (agrees) agree++; else if (p >= 0) disagree++;
                 probabilities = new JsonObject { ["true"] = Math.Round(agrees ? p : truth ? 0.9 : 0.1, 4) };
             }
-            node["probabilities"] = probabilities;
+            node["probabilities"] = Firm(node, probabilities, caseOf[index], ref firmed);
             output.WriteLine(node.ToJsonString(options));
         }
-        Console.WriteLine($"SOFT    the teacher agrees {agree}, disagrees {disagree} (the known answer kept at 0.9), no answer {failed}; {kept} kept from the previous file");
+        Console.WriteLine($"SOFT    the teacher agrees {agree}, disagrees {disagree} (the known answer kept at 0.9), no answer {failed}; {kept} kept from the previous file; {firmed} firmed to 0.9 (no room for doubt)");
         return 0;
+    }
+
+    /// <summary>
+    /// A decision whose place says what its texts are leaves no room for doubt: its known answer is held at 0.9 at least. Measured 2026-11-29 (analyse/entrainement-modeles-ugt.md,
+    /// D3 4B v4): on the engine's English words the teacher hesitated (« none » at 0.4-0.7 on 548 of 900), and the student trained on that doubt kept them all the same — and
+    /// kept more for nothing on real games. Doubt is taught where the sample may mislead, never where the place answers the question.
+    /// </summary>
+    private static JsonObject Firm(JsonObject node, JsonObject probabilities, string caseName, ref int firmed)
+    {
+        if (!(EngineWordCases.Contains(caseName) || caseName == "the animation states of a button") || node["answer"] is not JsonValue v || !v.TryGetValue(out string? truth)) return probabilities;
+        double p = probabilities[truth] is JsonValue pv && pv.TryGetValue(out double d) ? d : 0;
+        if (p >= 0.9) return probabilities;
+        firmed++;
+        var keys = probabilities.Select(kv => kv.Key).ToList();
+        return new JsonObject(keys.Select(k => KeyValuePair.Create(k, (JsonNode?)JsonValue.Create(k == truth ? 0.9 : Math.Round(0.1 / (keys.Count - 1), 4)))));
     }
 
     // ─── the cases, as JSONL ─────────────────────────────────────────────────────────────────────────
@@ -694,6 +712,8 @@ internal static class TrainingData
                     JsonNode answer = c.Step == "routing" ? JsonValue.Create(word)! : JsonValue.Create(word == "yes")!;
                     var line = new JsonObject { ["state"] = d.State, ["question"] = d.Question.DeepClone(), ["answer"] = answer };
                     W(part + "/d3").WriteLine(line.ToJsonString(options));
+                    // the case each decision comes from, line for line: the soft targets need to know which decisions leave no room for doubt
+                    W(part + "/d3.cases").WriteLine(JsonSerializer.Serialize(c.Name, options));
                     Count(part + " d3");
                 }
                 else Count("closed but no decision question");

@@ -558,11 +558,29 @@ internal static class TrainingData
         string server = args[1], teacher = args[2], outDir = args[3];
         var probe = new AiServerProbe();
         var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-        int agree = 0, disagree = 0, failed = 0;
-        using var output = new StreamWriter(Path.Combine(outDir, "train", "d3-soft.jsonl"), false, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
+        int agree = 0, disagree = 0, failed = 0, kept = 0;
+        // a decision already asked of the same teacher keeps its probabilities: a rebuild that adds cases asks only the new ones
+        string softPath = Path.Combine(outDir, "train", "d3-soft.jsonl");
+        var known = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        if (File.Exists(softPath))
+            foreach (var old in File.ReadLines(softPath))
+            {
+                var o = JsonNode.Parse(old)!.AsObject();
+                if (o["probabilities"] is not { } pr) continue;
+                o.Remove("probabilities");
+                known[o.ToJsonString()] = pr.DeepClone();
+            }
+        using var output = new StreamWriter(softPath, false, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
         foreach (var line in File.ReadLines(Path.Combine(outDir, "train", "d3.jsonl")))
         {
             var node = JsonNode.Parse(line)!.AsObject();
+            if (known.TryGetValue(node.ToJsonString(), out var already))
+            {
+                kept++;
+                node["probabilities"] = already.DeepClone();
+                output.WriteLine(node.ToJsonString(options));
+                continue;
+            }
             var question = node["question"]!.AsObject();
             bool choice = (string?)question["type"] == "choice";
             var reply = probe.AskDecisionAsync(server, teacher, (string)node["state"]!, (JsonObject)question.DeepClone()).GetAwaiter().GetResult();
@@ -595,7 +613,7 @@ internal static class TrainingData
             node["probabilities"] = probabilities;
             output.WriteLine(node.ToJsonString(options));
         }
-        Console.WriteLine($"SOFT    the teacher agrees {agree}, disagrees {disagree} (the known answer kept at 0.9), no answer {failed}");
+        Console.WriteLine($"SOFT    the teacher agrees {agree}, disagrees {disagree} (the known answer kept at 0.9), no answer {failed}; {kept} kept from the previous file");
         return 0;
     }
 
@@ -618,8 +636,23 @@ internal static class TrainingData
         int seed = StableSeed(file);
         var texts = new CaseTexts(game, book, other, (third.Language, third.Terms), Engine(seed, testTexts));
         string target = targets.Where(t => t != book.Language).ElementAt(seed % (targets.Count - 1));
-        return SmartActionCases.Reading(texts, target);
+        var cases = SmartActionCases.Reading(texts, target);
+        // 🔴 The engine's names are English words — ids, expression ids, enum values. In any other language they read « not this language » at a glance; only a book in
+        // English makes the question hard, and English is one book in twenty. Measured 2026-11-29 (analyse/entrainement-modeles-ugt.md): every decision model, trained or
+        // not, answered « all » on these places with an English source and « none » with a Russian one. So an English book asks them again with other invented names,
+        // once per other language: the hard version weighs as much as the easy one of every language together. The animation states are Unity's own fixed list: asked once.
+        if (book.Code == "en")
+        {
+            int languages = parsed.Select(p => p.Book.Code).Distinct().Count();
+            for (int k = 1; k < languages; k++)
+                cases.AddRange(SmartActionCases.Reading(texts with { Engine = Engine(seed + k, testTexts) }, target).Where(c => EngineWordCases.Contains(c.Name)));
+        }
+        return cases;
     }
+
+    /// <summary>The routing cases made of the engine's English words alone (see <see cref="CasesOf"/>).</summary>
+    private static readonly HashSet<string> EngineWordCases = new(StringComparer.Ordinal)
+        { "code strings that are only the engine's names", "the expression ids of a portrait", "the values of an enum" };
 
     public static int Build(string[] args)
     {

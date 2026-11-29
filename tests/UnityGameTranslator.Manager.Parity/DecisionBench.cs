@@ -58,8 +58,10 @@ internal static class DecisionBench
     {
         string source = args[1], url = args[3].TrimEnd('/'), model = args[4];
         int n = int.Parse(args[5]);
-        // a 7th argument chooses the wording of the routing question (0: the first one measured), and keeps the routing cases alone
-        int variant = args.Length > 6 ? int.Parse(args[6]) : 0;
+        // a 7th argument chooses the wording of the routing question (0: the first one measured), and keeps the routing cases alone. Without it, every step is asked
+        // the product's own wording — the bench is the game's path (measured 2026-11-29: run on wording 0 by default, it charged every trained model with failures the
+        // product's wording does not have)
+        int? variant = args.Length > 6 ? int.Parse(args[6]) : null;
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         int rightCases = 0, cases = 0;
         foreach (var c in SmartActionCases.Build(source, args[2]).Where(x => Closed.Contains(x.Step) && (args.Length <= 6 || x.Step == (args.Length > 7 ? args[7] : "routing"))))
@@ -74,12 +76,12 @@ internal static class DecisionBench
             if (c.Step == "routing")
             {
                 state = q;
-                question = Routing(source, variant);
+                question = Routing(source, variant ?? 1);
             }
             else
             {
                 if (!asks) { Console.WriteLine($"{c.Step,-16} {c.Name}: the question does not end with a question — not asked"); continue; }
-                question = (c.Step == "shaping" ? Shaping(variant) : null) ?? new JsonObject { ["type"] = "noul", ["instructions"] = last };
+                question = (c.Step == "shaping" ? Shaping(variant ?? 2) : null) ?? new JsonObject { ["type"] = "noul", ["instructions"] = last };
             }
             if (n == 0) { Console.WriteLine($"=== {c.Step} / {c.Name}\nINSTRUCTIONS: {question["instructions"]}\nSTATE:\n{state}\n"); continue; }
             cases++;

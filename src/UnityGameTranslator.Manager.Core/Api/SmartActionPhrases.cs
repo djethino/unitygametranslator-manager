@@ -41,9 +41,16 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
 /// data shows every kind of place for every kind of text.</param>
 /// <param name="CodeAssembly">The assembly whose strings the code cases show.</param>
 /// <param name="CodeCalls">Five uses of the code's strings: a message shown, a title set, a bag of strings, assets loaded, animation triggers.</param>
+/// <param name="Expressions">Five ids of a portrait's expressions, lowercase words of the code (a dialogue system picks the face by them; no player reads one).</param>
+/// <param name="ExpressionPlace">Where they are kept, a place that says what they are: single words alone cannot tell an id from a word a player reads, the place can.</param>
+/// <param name="Enums">Five values of an enum, written as the code writes them (PascalCase, words glued).</param>
+/// <param name="EnumPlace">Where they are kept: a field of a component that holds a state.</param>
 public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] CodeNames, string[] Sprites, string[] AudioIds, string[] CodeBag, string[] AssetPaths, string[] Triggers,
-                                 string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls)
+                                 string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls, string[] Expressions, string ExpressionPlace, string[] Enums, string EnumPlace)
 {
+    /// <summary>The names the engine's own UI components give their animation states: the same in every game, never a text a player reads.</summary>
+    public static readonly string[] UiAnimationStates = { "Normal", "Highlighted", "Pressed", "Selected", "Disabled" };
+
     /// <summary>The names the test cases of Smart defaults show.</summary>
     public static readonly EngineNames Test = new(
         Mixed: new[] { "UI/Icons/lantern_01.png", "scene_cellar_02", "OnLanternLit" },
@@ -62,7 +69,11 @@ public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] 
             "string literals of the code: Plugins.dll, used by: no call",
         },
         CodeAssembly: "Game.Logic.dll",
-        CodeCalls: new[] { "call Ui::ShowMessage", "call Hud::SetTitle", "call Object::op_Implicit", "call Assets::Load", "call Animator::SetTrigger" });
+        CodeCalls: new[] { "call Ui::ShowMessage", "call Hud::SetTitle", "call Object::op_Implicit", "call Assets::Load", "call Animator::SetTrigger" },
+        Expressions: new[] { "grin", "frown", "wince", "smirk", "neutral" },
+        ExpressionPlace: "component: CharacterPortrait, field: m_Expression, on 9 objects",
+        Enums: new[] { "MorningFog", "ClearSky", "LightDrizzle", "DeepSnow", "Sandstorm" },
+        EnumPlace: "component: WeatherSystem, field: m_CurrentState, on 5 objects");
 }
 
 /// <summary>

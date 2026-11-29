@@ -300,8 +300,14 @@ internal static class TrainingData
                 $"call {Pick(rnd, "Object::op_Implicit", "String::Concat", "List::Add", "Dictionary::set_Item", Cap(W()) + "Registry::Register")}",
                 $"call {Pick(rnd, "Assets", "Resources", "Addressables", "Bundle")}::{Pick(rnd, "Load", "LoadAsync", "Instantiate", "Get")}",
                 $"call {Pick(rnd, "Animator", "Anim", "Fx", "Tween")}::{Pick(rnd, "SetTrigger", "Play", "CrossFade", "SetBool")}",
-            });
+            },
+            Expressions: Many(5, () => rnd.Next(3) == 0 ? $"{Moods[rnd.Next(Moods.Length)]}_{Pick(rnd, "alt", "no_arms", "serious", "2", "talk")}" : Moods[rnd.Next(Moods.Length)]),
+            ExpressionPlace: $"component: {Pick(rnd, "CharacterPortrait", "DialogueActor", "EmoteController", "FaceSprite", Cap(W()) + "Portrait")}, field: {Pick(rnd, "m_Expression", "expression", "mood", "faceState", "emote")}, on {rnd.Next(3, 30)} objects",
+            Enums: Many(5, () => Cap(Pick(rnd, "light", "heavy", "deep", "morning", "night", "blood", "frozen", "golden", "silent")) + Cap(W())),
+            EnumPlace: $"component: {Cap(W())}{Pick(rnd, "System", "Controller", "Manager", "Zone")}, field: {Pick(rnd, "m_CurrentState", "state", "mode", "m_Phase", "kind")}, on {rnd.Next(2, 20)} objects");
     }
+
+    private static readonly string[] Moods = { "happy", "angry", "tired", "smug", "worried", "laugh", "sigh", "blush", "gasp", "pout", "glare", "cry", "wink", "nervous", "calm" };
 
     private static string Pick(Random rnd, params string[] choices) => choices[rnd.Next(choices.Length)];
 

@@ -450,6 +450,13 @@ public static class SmartActionCases
             // thousands of such strings; qwen3.5:9b and qwen3.8:27b answered « none », and kept every place of real lines
             RoutingIn(read, "code strings that are only the engine's names", engine.RoutingPlaces[6], "none", "some",
                 engine.EngineProps),
+            // THE ENGINE'S OWN WORDS, read on real games where models disagreed (2026-11-29, analyse/entrainement-modeles-ugt.md): English words a player never reads — a UI
+            // component's animation states, a portrait's expression ids, an enum's values. A model that keeps them sends them to translation for nothing
+            RoutingIn(read, "the animation states of a button", "component: UnityEngine.UI.Button, field: m_AnimationTriggers.m_NormalTrigger, on 12 objects", "none", "all",
+                EngineNames.UiAnimationStates.Concat(EngineNames.UiAnimationStates.Take(3)).ToArray()),
+            RoutingIn(read, "the expression ids of a portrait", engine.ExpressionPlace, "none", "all",
+                engine.Expressions.Concat(engine.Expressions.Take(3)).ToArray()),
+            RoutingIn(read, "the values of an enum", engine.EnumPlace, "none", "all", engine.Enums),
 
             // HOLES — « copy the pieces the game replaces with a number »
             Holes(read, "pieces replaced by numbers", src.Holes, new[] { "[value1]", "[value2]" }, src.HolesWord),

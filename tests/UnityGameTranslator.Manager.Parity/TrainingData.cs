@@ -505,6 +505,46 @@ internal static class TrainingData
         return lines.Distinct(StringComparer.Ordinal);
     }
 
+    // ─── measuring a model on the held-out phrasebooks ───────────────────────────────────────────────
+
+    /// <summary>
+    /// --training-eval &lt;out dir&gt; &lt;server&gt; &lt;general model&gt; &lt;effort: none | recommended&gt; [decision model | -] [phrasebooks at most]: the reading cases written from the
+    /// phrasebooks held out of training (the last variant), asked through the pass's own door (<see cref="SmartActionRunner"/>) and judged by the cases' own judges. Says, per step,
+    /// right / costs time / loses text, and which model answered. A trained model is measured on texts it never saw, in the shapes it was trained on: an honest « no regression »,
+    /// never a proof it holds a real game (that is the real-game corpus).
+    /// </summary>
+    public static int Evaluate(string[] args)
+    {
+        string outDir = args[1], server = args[2], model = args[3], effort = args[4];
+        string? decider = args.Length > 5 && args[5] != "-" ? args[5] : null;
+        int most = args.Length > 6 ? int.Parse(args[6], System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+        var all = Parsed(outDir);
+        int maxVariant = all.Max(p => int.Parse(p.File[^1..], System.Globalization.CultureInfo.InvariantCulture));
+        var testTexts = TestTexts();
+        var targets = all.Select(p => p.Book.Language).Distinct().ToList();
+        var cases = new List<SmartActionCase>();
+        for (int i = 0; i < all.Count && cases.Count >= 0; i++)
+        {
+            if (!all[i].File.EndsWith("-" + maxVariant, StringComparison.Ordinal)) continue;
+            if (cases.Select(c => c.Context.SourceLanguage).Distinct().Count() >= most && !cases.Any(c => c.Context.SourceLanguage == all[i].Book.Language)) continue;
+            cases.AddRange(CasesOf(all, i, testTexts, targets).Where(c => c.Schema.Length > 0));
+        }
+        var choice = new UnityGameTranslator.Manager.Core.Model.SmartChoice(new UnityGameTranslator.Manager.Core.Model.SmartKindChoice { Model = model, Effort = effort },
+            UnityGameTranslator.Manager.Core.Model.SmartChoiceSource.AllActions, decider);
+        var smartServer = new UnityGameTranslator.Manager.Core.Model.SmartServer(server, null, UnityGameTranslator.Manager.Core.Model.SmartServerSource.Own);
+        var probe = new AiServerProbe();
+        var results = SmartActionRunner.RunAsync(ctx => new PassModel(probe, smartServer,
+                kind => choice with { Decision = UnityGameTranslator.Manager.Core.Model.SmartKinds.AsksClosed(kind) ? choice.Decision : null }, ctx), probe, cases)
+            .GetAwaiter().GetResult();
+        Console.WriteLine($"EVAL    {model} (effort {effort}){(decider is null ? "" : " + decision " + decider)} on {cases.Count} cases of the held-out phrasebooks");
+        foreach (var g in results.SelectMany(r => r.Cases).GroupBy(c => c.Case.Step).OrderBy(g => g.Key, StringComparer.Ordinal))
+            Console.WriteLine($"  {g.Key,-20} right {g.Count(c => c.Right),4}/{g.Count(),-4}  costs time {g.Count(c => c.Failure is not null && c.CostsOnly),3}  loses text {g.Count(c => c.Loses),3}  refused {g.Count(c => c.Refusal is not null),3}");
+        var every = results.SelectMany(r => r.Cases).ToList();
+        Console.WriteLine($"  ALL                  right {every.Count(c => c.Right)}/{every.Count}  costs time {every.Count(c => c.Failure is not null && c.CostsOnly)}  loses text {every.Count(c => c.Loses)}");
+        foreach (var c in every.Where(c => !c.Right).Take(30)) Console.WriteLine($"  WRONG [{c.Case.Step}] {c.Case.Context.SourceLanguage}: {c.Case.Name} — {(c.Failure ?? c.Refusal)?.Replace('\n', ' ')}");
+        return 0;
+    }
+
     // ─── soft targets for the decision model ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -561,13 +601,31 @@ internal static class TrainingData
 
     // ─── the cases, as JSONL ─────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The phrasebooks kept, in the order of their files: the same list for building and for measuring.</summary>
+    private static List<(string File, string Game, SourcePhrases Book)> Parsed(string outDir) =>
+        Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").OrderBy(f => f, StringComparer.Ordinal)
+            .Select(f => (File: Path.GetFileNameWithoutExtension(f), Doc: JsonDocument.Parse(File.ReadAllText(f)).RootElement))
+            .Select(b => (b.File, b.Doc.GetProperty("game").GetString()!, b.Doc.GetProperty("book").Deserialize<SourcePhrases>()!)).ToList();
+
+    /// <summary>The reading cases of one phrasebook: its game, another language and a third one from the phrasebooks after it, invented engine names, a target of its own.</summary>
+    private static List<SmartActionCase> CasesOf(List<(string File, string Game, SourcePhrases Book)> parsed, int i, HashSet<string> testTexts, List<string> targets)
+    {
+        var (file, game, book) = parsed[i];
+        // another language for the file to leave out and the table of languages, then a third one's terms: the next phrasebooks of other languages, in a fixed order
+        var others = parsed.Skip(i + 1).Concat(parsed.Take(i)).Where(p => p.Book.Code != book.Code).ToList();
+        var other = others[0].Book;
+        var third = others.First(p => p.Book.Code != other.Code).Book;
+        int seed = StableSeed(file);
+        var texts = new CaseTexts(game, book, other, (third.Language, third.Terms), Engine(seed, testTexts));
+        string target = targets.Where(t => t != book.Language).ElementAt(seed % (targets.Count - 1));
+        return SmartActionCases.Reading(texts, target);
+    }
+
     public static int Build(string[] args)
     {
         string outDir = args[1];
-        var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").OrderBy(f => f, StringComparer.Ordinal)
-            .Select(f => (File: Path.GetFileNameWithoutExtension(f), Doc: JsonDocument.Parse(File.ReadAllText(f)).RootElement.Clone())).ToList();
-        if (books.Count < 3) { Console.WriteLine("BUILD   needs at least three phrasebooks (a source, another language, a third)"); return 1; }
-        var parsed = books.Select(b => (b.File, Game: b.Doc.GetProperty("game").GetString()!, Book: b.Doc.GetProperty("book").Deserialize<SourcePhrases>()!)).ToList();
+        var parsed = Parsed(outDir);
+        if (parsed.Count < 3) { Console.WriteLine("BUILD   needs at least three phrasebooks (a source, another language, a third)"); return 1; }
         int maxVariant = parsed.Max(p => int.Parse(p.File[^1..], System.Globalization.CultureInfo.InvariantCulture));
         var testTexts = TestTexts();
         var targets = parsed.Select(p => p.Book.Language).Distinct().ToList();
@@ -583,17 +641,10 @@ internal static class TrainingData
 
         for (int i = 0; i < parsed.Count; i++)
         {
-            var (file, game, book) = parsed[i];
+            string file = parsed[i].File;
             bool held = file.EndsWith("-" + maxVariant, StringComparison.Ordinal) && maxVariant > 0;
             string part = held ? "eval" : "train";
-            // another language for the file to leave out and the table of languages, then a third one's terms: the next phrasebooks of other languages, in a fixed order
-            var others = parsed.Skip(i + 1).Concat(parsed.Take(i)).Where(p => p.Book.Code != book.Code).ToList();
-            var other = others[0].Book;
-            var third = others.First(p => p.Book.Code != other.Code).Book;
-            int seed = StableSeed(file);
-            var texts = new CaseTexts(game, book, other, (third.Language, third.Terms), Engine(seed, testTexts));
-            string target = targets.Where(t => t != book.Language).ElementAt(seed % (targets.Count - 1));
-            foreach (var c in SmartActionCases.Reading(texts, target))
+            foreach (var c in CasesOf(parsed, i, testTexts, targets))
             {
                 if (c.Judge(c.RightReply) is { } wrong) throw new InvalidOperationException($"{file} [{c.Name}]: the right reply is judged wrong: {wrong}");
                 var step = PassSteps.Of(c.Step)!;

@@ -401,6 +401,46 @@ internal static class TrainingData
     // ─── runtime: a line of the game translated the mod's way ────────────────────────────────────────
 
     /// <summary>
+    /// --training-runtime-eval &lt;out dir&gt; &lt;server&gt; &lt;model&gt; &lt;effort: none | recommended&gt; [lines at most]: the lines of the phrasebooks held out of training (the last
+    /// variant), each with the target the generation asked (`runtime-done.tsv`), translated by the model through the mod's own path (<see cref="LineTranslation.AskModel"/>). Says what
+    /// the socle saw: accepted at the first request, accepted after a correction, repaired by the socle, failed — per target. The socle checks the markers (placeholders, line
+    /// breaks, tags), never the language nor the meaning: « accepted » is « the game shows it whole », not « it is well translated ».
+    /// </summary>
+    public static int RuntimeEvaluate(string[] args)
+    {
+        string outDir = args[1], server = args[2], model = args[3], effort = args[4];
+        int most = args.Length > 5 ? int.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+        var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").ToDictionary(Path.GetFileNameWithoutExtension, f => f, StringComparer.Ordinal);
+        int maxVariant = books.Keys.Max(f => int.Parse(f[^1..], System.Globalization.CultureInfo.InvariantCulture));
+        var asked = File.ReadLines(Path.Combine(outDir, "runtime-done.tsv")).Select(l => l.Split('\t'))
+            .Where(p => p.Length == 3 && p[0].EndsWith("-" + maxVariant, StringComparison.Ordinal) && books.ContainsKey(p[0])).ToList();
+        // spread over every phrasebook when a measure takes fewer lines than there are: every k-th
+        int step = Math.Max(1, asked.Count / Math.Max(1, Math.Min(most, asked.Count)));
+        var lines = asked.Where((_, i) => i % step == 0).Take(most).ToList();
+        var probe = new AiServerProbe();
+        var chat = probe.Chat(server, model, null, CancellationToken.None, effort);
+        var games = new Dictionary<string, (string Game, string Language)>(StringComparer.Ordinal);
+        var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        void Count(string k) => counts[k] = counts.GetValueOrDefault(k) + 1;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var p in lines)
+        {
+            if (!games.TryGetValue(p[0], out var g))
+            {
+                var doc = JsonDocument.Parse(File.ReadAllText(books[p[0]])).RootElement;
+                g = games[p[0]] = (doc.GetProperty("game").GetString()!, doc.GetProperty("book").Deserialize<SourcePhrases>()!.Language);
+            }
+            string text = p[2].Replace("\\n", "\n");
+            var answer = LineTranslation.AskModel(text, LineHandler.JobOf(new PassContext(g.Game, g.Language, p[1])), (m, t, x, s) => chat(m, t, x, s));
+            string verdict = answer.Outcome != LineOutcome.Translated ? answer.Outcome.ToString() : answer.Repaired ? "repaired by the socle" : answer.Requests > 1 ? "accepted after a correction" : "accepted at once";
+            Count(verdict);
+            if (verdict != "accepted at once") Console.WriteLine($"  {verdict,-28} {p[0]} → {p[1]}: {text.Replace("\n", "⏎")}  ⇒  {(answer.Said ?? "").Replace("\n", "⏎")}");
+        }
+        Console.WriteLine($"RUNTIME-EVAL {model} (effort {effort}) on {lines.Count} held-out lines, {clock.Elapsed.TotalMinutes:F0} min: " + string.Join(", ", counts.Select(k => $"{k.Key} {k.Value}")));
+        return 0;
+    }
+
+    /// <summary>
     /// --training-runtime &lt;server&gt; &lt;model&gt; &lt;out dir&gt; &lt;targets, comma-separated&gt; &lt;targets per line&gt; [phrasebooks at most]: the lines of each phrasebook, and the same lines dressed
     /// with the markers games use, translated by a teacher through the mod's own path (<see cref="LineTranslation.AskModel"/>: its instructions, its checks of the placeholders, its
     /// corrections). A line is kept only when the socle accepted the answer; the example is the FIRST request (what the model must get right at once) and the accepted answer.

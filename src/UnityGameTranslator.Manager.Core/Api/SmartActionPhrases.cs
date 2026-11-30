@@ -45,11 +45,18 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
 /// <param name="ExpressionPlace">Where they are kept, a place that says what they are: single words alone cannot tell an id from a word a player reads, the place can.</param>
 /// <param name="Enums">Five values of an enum, written as the code writes them (PascalCase, words glued).</param>
 /// <param name="EnumPlace">Where they are kept: a field of a component that holds a state.</param>
+/// <param name="Readable">Short words a player DOES read, kept by the code beside one or two of its ids, each with the case's name and its place: key names, compass points, units of
+/// time, the language names of a settings menu (the place keeps them: « some »).</param>
 public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] CodeNames, string[] Sprites, string[] AudioIds, string[] CodeBag, string[] AssetPaths, string[] Triggers,
-                                 string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls, string[] Expressions, string ExpressionPlace, string[] Enums, string EnumPlace)
+                                 string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls, string[] Expressions, string ExpressionPlace, string[] Enums, string EnumPlace,
+                                 (string Name, string Place, string[] Words)[] Readable)
 {
     /// <summary>The names the engine's own UI components give their animation states: the same in every game, never a text a player reads.</summary>
     public static readonly string[] UiAnimationStates = { "Normal", "Highlighted", "Pressed", "Selected", "Disabled" };
+
+    /// <summary>The language the engine writes key names, compass points and units in, whatever the game's (Unity's own key names are English): <see cref="Readable"/> is a case only for
+    /// a game in this language.</summary>
+    public const string ReadableLanguage = "en";
 
     /// <summary>The names the test cases of Smart defaults show.</summary>
     public static readonly EngineNames Test = new(
@@ -73,7 +80,18 @@ public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] 
         Expressions: new[] { "grin", "frown", "wince", "smirk", "neutral" },
         ExpressionPlace: "component: CharacterPortrait, field: m_Expression, on 9 objects",
         Enums: new[] { "MorningFog", "ClearSky", "LightDrizzle", "DeepSnow", "Sandstorm" },
-        EnumPlace: "component: WeatherSystem, field: m_CurrentState, on 5 objects");
+        EnumPlace: "component: WeatherSystem, field: m_CurrentState, on 5 objects",
+        Readable: new[]
+        {
+            ("key names a player reads beside the code's ids", "string literals of the code: Game.Logic.dll, used by: InputLabels::KeyToCaption",
+                new[] { "Backspace", "key_bind_save", "F6", "Ins", "BIND_SLOT_COUNT", "(B)" }),
+            ("compass points a player reads beside the code's ids", "string literals of the code: Game.Logic.dll, used by: MapArrow::SetHeading",
+                new[] { "NNW", "arrow_flip", "SW", "WSW", "HeadingDirty", "SE" }),
+            ("units of time a player reads beside the code's ids", "string literals of the code: Game.Logic.dll, used by: DurationText::Format",
+                new[] { "seconds", "noabbr", "minutes", "fill", "hours", "days" }),
+            ("language names of a settings menu beside the code's ids", "string literals of the code: Game.Logic.dll, used by: SettingsMenu::AddLanguage",
+                new[] { "English", "lang_fallback", "Français", "Deutsch", "LANG_COUNT", "日本語" }),
+        });
 }
 
 /// <summary>

@@ -230,7 +230,8 @@ internal static class TrainingData
         foreach (var b in SmartActionPhrases.Sources) foreach (var t in AllTexts(b)) set.Add(t);
         foreach (var t in SmartActionPhrases.Third.Terms) set.Add(t);
         var e = EngineNames.Test;
-        foreach (var t in e.Mixed.Concat(e.EngineProps).Concat(e.CodeNames).Concat(e.Sprites).Concat(e.AudioIds).Concat(e.CodeBag).Concat(e.AssetPaths).Concat(e.Triggers)) set.Add(t);
+        foreach (var t in e.Mixed.Concat(e.EngineProps).Concat(e.CodeNames).Concat(e.Sprites).Concat(e.AudioIds).Concat(e.CodeBag).Concat(e.AssetPaths).Concat(e.Triggers)
+                     .Concat(e.Expressions).Concat(e.Enums).Concat(e.Readable.SelectMany(r => r.Words))) set.Add(t);
         return set;
     }
 
@@ -304,8 +305,39 @@ internal static class TrainingData
             Expressions: Many(5, () => rnd.Next(3) == 0 ? $"{Moods[rnd.Next(Moods.Length)]}_{Pick(rnd, "alt", "no_arms", "serious", "2", "talk")}" : Moods[rnd.Next(Moods.Length)]),
             ExpressionPlace: $"component: {Pick(rnd, "CharacterPortrait", "DialogueActor", "EmoteController", "FaceSprite", Cap(W()) + "Portrait")}, field: {Pick(rnd, "m_Expression", "expression", "mood", "faceState", "emote")}, on {rnd.Next(3, 30)} objects",
             Enums: Many(5, () => Cap(Pick(rnd, "light", "heavy", "deep", "morning", "night", "blood", "frozen", "golden", "silent")) + Cap(W())),
-            EnumPlace: $"component: {Cap(W())}{Pick(rnd, "System", "Controller", "Manager", "Zone")}, field: {Pick(rnd, "m_CurrentState", "state", "mode", "m_Phase", "kind")}, on {rnd.Next(2, 20)} objects");
+            EnumPlace: $"component: {Cap(W())}{Pick(rnd, "System", "Controller", "Manager", "Zone")}, field: {Pick(rnd, "m_CurrentState", "state", "mode", "m_Phase", "kind")}, on {rnd.Next(2, 20)} objects",
+            // the same four cases as the tests (EngineNames.Test.Readable), in the same order: their names are the tests', their words and places invented. A few readable
+            // words and one or two of the code's ids, mixed: the place keeps them (« some »)
+            Readable: EngineNames.Test.Readable.Select((r, i) =>
+            {
+                var pool = ReadablePools[i].Where(w => !used.Contains(w)).ToArray();
+                // two or three ids among three to five words: « some » beyond doubt, never « nearly all »
+                var words = pool.OrderBy(_ => rnd.Next()).Take(rnd.Next(3, 6)).ToList();
+                foreach (var _ in Enumerable.Range(0, rnd.Next(2, 4))) words.Insert(rnd.Next(words.Count + 1), Fresh(Code));
+                string place = $"string literals of the code: {Pick(rnd, "Assembly-CSharp.dll", "Game.Runtime.dll", Cap(W()) + ".Core.dll")}, used by: {Cap(W())}{ReadableUsers[i][rnd.Next(ReadableUsers[i].Length)]}";
+                return (r.Name, place, words.ToArray());
+            }).ToArray());
     }
+
+    /// <summary>The words a player reads, per case of <see cref="EngineNames.Readable"/> in its order: key names, compass points, units of time, language names (each in its own language).</summary>
+    private static readonly string[][] ReadablePools =
+    {
+        new[] { "Backspace", "Tab", "Enter", "Esc", "Space", "Del", "Ins", "Home", "End", "PgUp", "PgDn", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+                "(A)", "(B)", "(X)", "(Y)", "LMB", "RMB", "MMB", "Shift", "Ctrl", "Alt", "Caps Lock", "Num +", "Up", "Down", "Left", "Right", "LB", "RB", "LT", "RT", "Start", "Select" },
+        new[] { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" },
+        new[] { "seconds", "minutes", "hours", "days", "weeks", "months", "years", "sec", "min", "hr", "ms", "second", "minute", "hour", "day", "week" },
+        new[] { "English", "Français", "Deutsch", "Español", "Italiano", "Português", "Русский", "日本語", "한국어", "简体中文", "繁體中文", "Polski", "Türkçe", "Čeština", "Nederlands",
+                "Svenska", "Українська", "Tiếng Việt", "ไทย", "العربية", "עברית", "हिन्दी", "Bahasa Indonesia" },
+    };
+
+    /// <summary>What uses those words in the code, per case: a class name is put before it.</summary>
+    private static readonly string[][] ReadableUsers =
+    {
+        new[] { "Input::KeyToCaption", "Bindings::GetKeyLabel", "Controls::DisplayName", "Prompt::ButtonText" },
+        new[] { "Map::SetHeading", "Compass::Label", "Radar::Direction", "Wind::ShowBearing" },
+        new[] { "Timer::Format", "Duration::ToText", "Cooldown::Label", "Clock::Unit" },
+        new[] { "Settings::AddLanguage", "Options::LanguageName", "Locale::DisplayName", "Menu::LanguageLabel" },
+    };
 
     private static readonly string[] Moods = { "happy", "angry", "tired", "smug", "worried", "laugh", "sigh", "blush", "gasp", "pout", "glare", "cry", "wink", "nervous", "calm" };
 
@@ -668,9 +700,10 @@ internal static class TrainingData
         return cases;
     }
 
-    /// <summary>The routing cases made of the engine's English words alone (see <see cref="CasesOf"/>).</summary>
-    private static readonly HashSet<string> EngineWordCases = new(StringComparer.Ordinal)
-        { "code strings that are only the engine's names", "the expression ids of a portrait", "the values of an enum" };
+    /// <summary>The routing cases made of the engine's English words (see <see cref="CasesOf"/>): its ids alone (« none »), and the short words a player reads among them
+    /// (<see cref="EngineNames.Readable"/>, « some »), asked only of a game in English and as hard as the first.</summary>
+    private static readonly HashSet<string> EngineWordCases = new(new[] { "code strings that are only the engine's names", "the expression ids of a portrait", "the values of an enum" }
+        .Concat(EngineNames.Test.Readable.Select(r => r.Name)), StringComparer.Ordinal);
 
     public static int Build(string[] args)
     {

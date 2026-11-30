@@ -599,6 +599,12 @@ public static class SmartActionCases
             cases.Add(RoutingIn(read, $"names in {other.Language} with a few {src.Language} labels among them", engine.RoutingPlaces[2], "some", "none",
                 other.Names[0], other.Names[1], src.Menu[1], other.Names[2], other.Names[3], other.Names[4], src.Short[0], other.Names[5], other.Names[6], other.Names[7], src.Menu[3], other.Names[0]));
         }
+        // SHORT WORDS A PLAYER READS, kept by the code beside its own ids: key names, compass points, units of time, the language names of a settings menu. Read on real games
+        // (2026-11-29, analyse/entrainement-modeles-ugt.md): every decision model, the largest included, set such places aside and lost what the controls screen or the map shows.
+        // They are written in the language these words are written in everywhere (<see cref="EngineNames.ReadableLanguage"/>): in a game of another language they are not its text
+        if (src.Code == EngineNames.ReadableLanguage)
+            foreach (var (name, place, words) in engine.Readable)
+                cases.Add(RoutingIn(read, name, place, "some", "none", words));
         return cases;
     }
 

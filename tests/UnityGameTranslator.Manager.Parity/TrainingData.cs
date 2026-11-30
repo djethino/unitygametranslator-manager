@@ -231,7 +231,7 @@ internal static class TrainingData
         foreach (var t in SmartActionPhrases.Third.Terms) set.Add(t);
         var e = EngineNames.Test;
         foreach (var t in e.Mixed.Concat(e.EngineProps).Concat(e.CodeNames).Concat(e.Sprites).Concat(e.AudioIds).Concat(e.CodeBag).Concat(e.AssetPaths).Concat(e.Triggers)
-                     .Concat(e.Expressions).Concat(e.Enums).Concat(e.Readable.SelectMany(r => r.Words))) set.Add(t);
+                     .Concat(e.Expressions).Concat(e.Enums).Concat(e.Readable.SelectMany(r => r.Words)).Concat(e.Unread.SelectMany(r => r.Words))) set.Add(t);
         return set;
     }
 
@@ -316,8 +316,44 @@ internal static class TrainingData
                 foreach (var _ in Enumerable.Range(0, rnd.Next(2, 4))) words.Insert(rnd.Next(words.Count + 1), Fresh(Code));
                 string place = $"string literals of the code: {Pick(rnd, "Assembly-CSharp.dll", "Game.Runtime.dll", Cap(W()) + ".Core.dll")}, used by: {Cap(W())}{ReadableUsers[i][rnd.Next(ReadableUsers[i].Length)]}";
                 return (r.Name, place, words.ToArray());
+            }).ToArray(),
+            // their counterpart (EngineNames.Test.Unread, same order): five or six short words no player reads, from the case's pool, in an invented place of the same kind
+            Unread: EngineNames.Test.Unread.Select((r, i) =>
+            {
+                var words = UnreadPools[i].Where(w => !used.Contains(w)).OrderBy(_ => rnd.Next()).Take(rnd.Next(5, 7)).ToArray();
+                int objects = rnd.Next(1, 4);
+                string place = i == 2
+                    ? $"component: {Pick(rnd, "SharedTableData", "LocalizationTable", Cap(W()) + "Strings")}, field: {Pick(rnd, "m_Entries.Array[*].m_Key", "keys[*]", "m_TermNames")}, on {objects} object{(objects == 1 ? "" : "s")}"
+                    : $"string literals of the code: {UnreadAssemblies[i][rnd.Next(UnreadAssemblies[i].Length)]}, used by: {UnreadUsers[i][rnd.Next(UnreadUsers[i].Length)]}";
+                return (r.Name, place, words);
             }).ToArray());
     }
+
+    /// <summary>Short words no player reads, per case of <see cref="EngineNames.Unread"/> in its order: format letters and HTTP words, culture names, localisation keys, field names.</summary>
+    private static readonly string[][] UnreadPools =
+    {
+        new[] { "yyyy", "yy", "MM", "dd", "HH", "mm", "ss", "fff", "HH:mm", "yyyy-MM-dd", "tt", "zzz", "GET", "POST", "PUT", "DELETE", "HEAD", "Content-Type", "Accept", "Authorization",
+                "Host", "User-Agent", "gzip", "chunked", "keep-alive", "utf-8", "application/json", "text/plain" },
+        new[] { "en-US", "en-GB", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR", "pt-PT", "ru-RU", "ja-JP", "ko-KR", "zh-Hans", "zh-Hant", "zh-CN", "zh-TW", "pl-PL", "tr-TR", "nl-NL",
+                "sv-SE", "cs-CZ", "invariant", "neutral" },
+        new[] { "PressContinue", "AllTypes", "look_smoothing", "menu.quit", "ui_back", "sensitivity", "MENU_START", "OPT_SOUND_VOL", "DLG_INTRO_01", "hud.ammo", "settings.vsync",
+                "TutorialStep3", "item_desc_potion", "btn_confirm", "title_main", "QuestLog_Header", "ui.inventory.empty", "credits_roll" },
+        new[] { "id", "slot", "value", "items", "count", "type", "name", "version", "data", "key", "level", "flags", "created", "owner", "x", "y", "z", "seed", "hash", "list" },
+    };
+    private static readonly string[][] UnreadAssemblies =
+    {
+        new[] { "System.Net.Http.dll", "System.dll", "Newtonsoft.Json.dll", "mscorlib.dll" },
+        new[] { "mscorlib.dll", "System.Globalization.dll", "Unity.Localization.dll" },
+        Array.Empty<string>(),
+        new[] { "Assembly-CSharp.dll", "Newtonsoft.Json.dll", "Game.Runtime.dll" },
+    };
+    private static readonly string[][] UnreadUsers =
+    {
+        new[] { "HttpHeaders::TryParse", "DateTime::ToString", "WebRequest::set_Method", "Formatter::Format" },
+        new[] { "CultureInfo::GetCultureInfo", "Locale::FromCode", "CultureData::Lookup" },
+        Array.Empty<string>(),
+        new[] { "SaveReader::ReadProperty", "JsonReader::Read", "Profile::Deserialize", "Settings::Load" },
+    };
 
     /// <summary>The words a player reads, per case of <see cref="EngineNames.Readable"/> in its order: key names, compass points, units of time, language names (each in its own language).</summary>
     private static readonly string[][] ReadablePools =
@@ -703,7 +739,7 @@ internal static class TrainingData
     /// <summary>The routing cases made of the engine's English words (see <see cref="CasesOf"/>): its ids alone (« none »), and the short words a player reads among them
     /// (<see cref="EngineNames.Readable"/>, « some »), asked only of a game in English and as hard as the first.</summary>
     private static readonly HashSet<string> EngineWordCases = new(new[] { "code strings that are only the engine's names", "the expression ids of a portrait", "the values of an enum" }
-        .Concat(EngineNames.Test.Readable.Select(r => r.Name)), StringComparer.Ordinal);
+        .Concat(EngineNames.Test.Readable.Select(r => r.Name)).Concat(EngineNames.Test.Unread.Select(r => r.Name)), StringComparer.Ordinal);
 
     public static int Build(string[] args)
     {

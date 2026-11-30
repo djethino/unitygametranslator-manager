@@ -47,9 +47,11 @@ public sealed record SourcePhrases(string Code, string Language, string[] Senten
 /// <param name="EnumPlace">Where they are kept: a field of a component that holds a state.</param>
 /// <param name="Readable">Short words a player DOES read, kept by the code beside one or two of its ids, each with the case's name and its place: key names, compass points, units of
 /// time, the language names of a settings menu (the place keeps them: « some »).</param>
+/// <param name="Unread">Their counterpart: short words of the same shape that no player reads, each with the case's name and its place: format letters and HTTP words, culture
+/// names, the keys of a localisation table, the field names a serializer reads (« none »). Without them a model taught <see cref="Readable"/> keeps every bag of short words.</param>
 public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] CodeNames, string[] Sprites, string[] AudioIds, string[] CodeBag, string[] AssetPaths, string[] Triggers,
                                  string[] Speakers, string[] RoutingPlaces, string CodeAssembly, string[] CodeCalls, string[] Expressions, string ExpressionPlace, string[] Enums, string EnumPlace,
-                                 (string Name, string Place, string[] Words)[] Readable)
+                                 (string Name, string Place, string[] Words)[] Readable, (string Name, string Place, string[] Words)[] Unread)
 {
     /// <summary>The names the engine's own UI components give their animation states: the same in every game, never a text a player reads.</summary>
     public static readonly string[] UiAnimationStates = { "Normal", "Highlighted", "Pressed", "Selected", "Disabled" };
@@ -91,6 +93,17 @@ public sealed record EngineNames(string[] Mixed, string[] EngineProps, string[] 
                 new[] { "seconds", "noabbr", "minutes", "fill", "hours", "days" }),
             ("language names of a settings menu beside the code's ids", "string literals of the code: Game.Logic.dll, used by: SettingsMenu::AddLanguage",
                 new[] { "English", "lang_fallback", "Français", "Deutsch", "LANG_COUNT", "日本語" }),
+        },
+        Unread: new[]
+        {
+            ("format letters and HTTP words of a library", "string literals of the code: System.Net.Http.dll, used by: HttpHeaders::TryParse",
+                new[] { "yyyy", "GET", "HH:mm", "Content-Type", "POST", "MM" }),
+            ("culture names of the runtime", "string literals of the code: mscorlib.dll, used by: CultureInfo::GetCultureInfo",
+                new[] { "en-US", "fr-FR", "zh-Hans", "ja-JP", "pt-BR", "invariant" }),
+            ("the keys of a localisation table", "component: SharedTableData, field: m_Entries.Array[*].m_Key, on 1 object",
+                new[] { "PressContinue", "look_smoothing", "menu.quit", "AllTypes", "ui_back", "sensitivity" }),
+            ("the field names a serializer reads", "string literals of the code: Game.Logic.dll, used by: SaveReader::ReadProperty",
+                new[] { "id", "slot", "value", "items", "count", "type" }),
         });
 }
 

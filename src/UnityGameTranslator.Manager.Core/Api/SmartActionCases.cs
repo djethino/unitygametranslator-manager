@@ -603,8 +603,14 @@ public static class SmartActionCases
         // (2026-11-29, analyse/entrainement-modeles-ugt.md): every decision model, the largest included, set such places aside and lost what the controls screen or the map shows.
         // They are written in the language these words are written in everywhere (<see cref="EngineNames.ReadableLanguage"/>): in a game of another language they are not its text
         if (src.Code == EngineNames.ReadableLanguage)
+        {
             foreach (var (name, place, words) in engine.Readable)
                 cases.Add(RoutingIn(read, name, place, "some", "none", words));
+            // and their counterpart, the same shape that no player reads (2026-11-30: a model taught the cases above alone kept such bags on real games — HTTP words, format
+            // letters, localisation keys, culture names)
+            foreach (var (name, place, words) in engine.Unread)
+                cases.Add(RoutingIn(read, name, place, "none", "some", words));
+        }
         return cases;
     }
 

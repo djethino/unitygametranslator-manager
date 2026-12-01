@@ -141,28 +141,40 @@ public static class Families
         }
 
         var nameOf = containers.Others.Select((g, i) => ("C" + (i + 1), g.Name)).ToDictionary(p => p.Item1, p => p.Name, StringComparer.Ordinal);
-        // the windows are cut as they are asked: the first at the bound, the rest by what the server said that first prompt cost, so that a pass resumed with the stored ratio cuts the same ones
+        // the windows are cut as they are asked: the first at the bound, the rest by what the server said that first prompt cost and by what the answers so far cost per container, so that a pass
+        // resumed with the stored ratio and the same recorded answers cuts the same ones
         var shown = new List<List<string>>();
         var families = new List<RecordedFamily>();
-        var cut = new List<List<string>>();
-        PromptBudget? cutWith = null;
+        var parts = new Stack<List<string>>();
+        double perContainer = 0;
         int done = 0;
-        while (done < containers.Others.Count)
+        while (parts.Count > 0 || done < containers.Others.Count)
         {
-            var budget = Take();
-            if (cut.Count == 0 || cutWith is null || !cutWith.IsSameAs(budget))
+            List<string> window;
+            if (parts.Count > 0) window = parts.Pop();
+            else
             {
-                cut = HypothesesQuestion.Windows(containers.Others.Skip(done).ToList(), budget, world, done + 1);
-                cutWith = budget;
+                var budget = Take();
+                // the instruction counted by the same figure as the window it goes with: a resumed pass, which has the figure from the start, cuts the same windows
+                var answerRoom = plan.IsMeasured && perContainer > 0 ? new HypothesesQuestion.AnswerRoom(budget.Tokens(HypothesesQuestion.Instruction(sourceLanguage)), perContainer) : null;
+                window = HypothesesQuestion.Windows(containers.Others.Skip(done).ToList(), budget, world, done + 1, answerRoom)[0];
+                done += window.Count;
             }
 
-            var window = cut[0];
-            cut.RemoveAt(0);
-            done += window.Count;
-            shown.Add(window);
             string answer;
             try { answer = windows.Get(HypothesesQuestion.User(window)); }
+            catch (QuestionNotRecorded ex) when (ex.DidNotFit && window.Count > 1)
+            {
+                // the window and its answer did not fit in the server's window: asked again in two halves, the first half first
+                notes.Add($"a window of {window.Count} containers did not fit in the model's context window: asked in two halves");
+                Diagnostics.Journal.Note("Families.Window", $"{window.Count} containers did not fit ({ex.Reason}): asked in two halves");
+                parts.Push(window.Skip(window.Count / 2).ToList());
+                parts.Push(window.Take(window.Count / 2).ToList());
+                continue;
+            }
             catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add($"a window of {window.Count} containers was not answered: its containers are in no family"); continue; }
+            shown.Add(window);
+            if (plan.IsMeasured) perContainer = Math.Max(perContainer, plan.Later.Tokens(answer) / window.Count);
             var read = ReadWindow(answer, nameOf);
             if (read.UnknownIds.Count > 0) notes.Add("ids no container has: " + string.Join(", ", read.UnknownIds));
             if (read.Unreadable is { } why) notes.Add("a window's answer could not be read: " + why);
@@ -171,18 +183,71 @@ public static class Families
 
         // the windows cut a family that spans them: the model says which families store their texts the same way
         IReadOnlyList<RecordedFamily> merged = families;
-        if (shown.Count > 1 && families.Count > 1)
-        {
-            try
-            {
-                var refusedMerges = new List<string>();
-                merged = Merge(families, merge.Get(MergeUser(families)), out string? unreadable, refusedMerges);
-                notes.AddRange(refusedMerges);
-                if (unreadable is not null) notes.Add("the merge could not be read, the families are kept as found: " + unreadable);
-            }
-            catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add("the merge was not answered: the families are kept as found"); }
-        }
+        if (shown.Count > 1 && families.Count > 1) merged = MergeAll(families, merge, plan, notes, missing);
 
         return new FamiliesReading((earlier ?? Array.Empty<RecordedFamily>()).Concat(merged).Concat(codeFamilies).ToList(), notes, missing, shown.Count, containers.CodeByUse.Count);
+    }
+
+    /// <summary>
+    /// THE MERGE, in questions that fit. With the prototype's plan (a recorded pass replayed) it is ONE question, as it was. A product pass cuts the families into parts that fit the server's window —
+    /// ranked by how they store their texts, so that the families a merge would join sit side by side — merges each part, then merges what came out, again, while that joins anything and more
+    /// than one part was needed. A merge only ever JOINS families that store their texts the same way and never changes what one says about a player's text (<see cref="Merge"/>): a family two parts
+    /// kept apart is one more family to ask about, never a text lost. A part that did not fit is asked in two halves.
+    /// </summary>
+    private static IReadOnlyList<RecordedFamily> MergeAll(List<RecordedFamily> families, IAnswers<string> merge, PromptPlan plan, List<string> notes, List<QuestionNotRecorded> missing)
+    {
+        if (!plan.IsMeasured) return MergeOnce(families, merge, notes, missing, out _);
+
+        var budget = plan.Later;
+        double instruction = budget.Tokens(HypothesesQuestion.MergeInstruction);
+        double perFamily = 0;
+        IReadOnlyList<RecordedFamily> current = families;
+        while (true)
+        {
+            var ranked = current.OrderBy(f => f.How, StringComparer.Ordinal).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
+            var lines = ranked.Select((f, i) => $"F{i + 1} | {f.Name} | {GameUnits.Clip(f.How.Replace("\n", " "), 220)}").ToList();
+            var answerRoom = perFamily > 0 ? new HypothesesQuestion.AnswerRoom(instruction, perFamily) : null;
+            var pending = new Stack<List<RecordedFamily>>(HypothesesQuestion.Cut(lines, budget, answerRoom).Select(window => window.Select(l => ranked[lines.IndexOf(l)]).ToList()).Reverse());
+            bool many = pending.Count > 1;
+            var next = new List<RecordedFamily>();
+            while (pending.Count > 0)
+            {
+                var part = pending.Pop();
+                if (part.Count < 2) { next.AddRange(part); continue; }
+                var joined = MergeOnce(part, merge, notes, missing, out var answer);
+                if (answer is null && missing.Count > 0 && missing[^1].DidNotFit)
+                {
+                    // the part and its answer did not fit: asked again in two halves, its failure no more a gap than the window's
+                    missing.RemoveAt(missing.Count - 1);
+                    notes.RemoveAt(notes.Count - 1);
+                    notes.Add($"a merge of {part.Count} families did not fit in the model's context window: asked in two halves");
+                    pending.Push(part.Skip(part.Count / 2).ToList());
+                    pending.Push(part.Take(part.Count / 2).ToList());
+                    continue;
+                }
+                if (answer is not null) perFamily = Math.Max(perFamily, budget.Tokens(answer) / part.Count);
+                next.AddRange(joined);
+            }
+
+            // one part held them all, or nothing more was joined: the families are as merged as the model says they can be
+            if (!many || next.Count >= current.Count) return next;
+            current = next;
+        }
+    }
+
+    /// <summary>One merge question over <paramref name="families"/>; the families kept as they were when it is not answered or cannot be read (each said).</summary>
+    private static IReadOnlyList<RecordedFamily> MergeOnce(IReadOnlyList<RecordedFamily> families, IAnswers<string> merge, List<string> notes, List<QuestionNotRecorded> missing, out string? answer)
+    {
+        answer = null;
+        try
+        {
+            answer = merge.Get(MergeUser(families));
+            var refusedMerges = new List<string>();
+            var merged = Merge(families, answer, out string? unreadable, refusedMerges);
+            notes.AddRange(refusedMerges);
+            if (unreadable is not null) notes.Add("the merge could not be read, the families are kept as found: " + unreadable);
+            return merged;
+        }
+        catch (QuestionNotRecorded ex) { missing.Add(ex); notes.Add("the merge was not answered: the families are kept as found"); return families; }
     }
 }

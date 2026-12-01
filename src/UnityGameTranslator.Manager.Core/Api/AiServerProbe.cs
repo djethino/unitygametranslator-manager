@@ -1605,6 +1605,43 @@ public sealed partial class AiServerProbe
         }
     }
 
+    /// <summary>
+    /// THE CONTEXT WINDOW THE SERVER GAVE A LOADED MODEL, in tokens: what a question and its answer must fit in together. Ollama says it in <c>/api/ps</c> (<c>context_length</c>, the WHOLE name
+    /// matched: « model:latest » and « model:4b » are not the same model), LM Studio in <c>/api/v0/models/{model}</c> (<c>loaded_context_length</c>). Null when the model is not loaded or the server
+    /// says neither: the caller keeps the size it had. Nothing is asked of the server: the window is the person's setting, made for what their card can hold.
+    /// </summary>
+    public async Task<int?> ContextOfAsync(string baseUrl, string model, CancellationToken ct = default)
+    {
+        try
+        {
+            var json = await _http.GetStringAsync(OllamaRoot(baseUrl) + "/api/ps", ct).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.TryGetProperty("models", out var models))
+                foreach (var entry in models.EnumerateArray())
+                    if (entry.TryGetProperty("name", out var n) && string.Equals(n.GetString(), model, StringComparison.Ordinal)
+                        && entry.TryGetProperty("context_length", out var c) && c.TryGetInt32(out int tokens) && tokens > 0)
+                        return tokens;
+            return null;
+        }
+        catch (Exception ex) when (Reading.RequestFailed(ex, ct))
+        {
+            NoteOllamaOnly("/api/ps", baseUrl, ex);
+        }
+
+        try
+        {
+            var json = await _http.GetStringAsync(OllamaRoot(baseUrl) + "/api/v0/models/" + Uri.EscapeDataString(model), ct).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("loaded_context_length", out var c) && c.TryGetInt32(out int tokens) && tokens > 0 ? tokens : null;
+        }
+        catch (Exception ex) when (Reading.RequestFailed(ex, ct))
+        {
+            // neither Ollama nor LM Studio: a server that does not say its window; the questions keep the size they had, and an answer cut at the window is asked again in parts
+            NoteOllamaOnly("/api/v0/models", baseUrl, ex);
+            return null;
+        }
+    }
+
     /// <summary>What the server counted for the prompt: <c>usage.prompt_tokens</c>; null when it is absent, not a number, or zero.</summary>
     public static int? ReadPromptTokens(string body)
     {

@@ -35,6 +35,12 @@ public sealed class QuestionNotRecorded : Exception
     public string Asked { get; }
 
     /// <summary>
+    /// The model wrote without reasoning and was cut at its length: the question and its answer did not fit in the context window the server gave it. A question that can be asked in parts (a
+    /// window of containers, the merge of families) is asked again in two halves: the event is the cut, never a size guessed beforehand.
+    /// </summary>
+    public bool DidNotFit { get; init; }
+
+    /// <summary>
     /// Whether the MODEL answered and nothing of it can be used, after every try it is given (the socle's checks refused it, it ran away to its length limit or came back empty after another
     /// draw, it is not the shape asked for): asked again as it is, it fails the same way. Kept so a later pass does not ask it again, and the step it belongs to is finished with it said.
     /// False when the SERVER gave no answer (not there, cut, an error of its own): that is asked again when the pass goes on.

@@ -261,6 +261,8 @@ internal static class Program
         Run("PromptBudgetChecks.Counting", PromptBudgetChecks.Counting);
         Run("PromptBudgetChecks.Cutting", PromptBudgetChecks.Cutting);
         Run("PromptBudgetChecks.Reading", PromptBudgetChecks.Reading);
+        Run("PromptBudgetChecks.Fitting", PromptBudgetChecks.Fitting);
+        Run("PromptBudgetChecks.Merging", PromptBudgetChecks.Merging);
         Run("PassModelChecks.Calibrating", PassModelChecks.Calibrating);
         Run("GivenBackChecks.Asking", GivenBackChecks.Asking);
         Run("BareTermsChecks.Reading", BareTermsChecks.Reading);

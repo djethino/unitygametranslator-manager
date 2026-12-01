@@ -104,20 +104,42 @@ A container may stay alone in a family of its own.
     }
 
     /// <summary>The containers as the model sees them: `C1 | facts`, cut into windows that fit the room a prompt may take.</summary>
-    public static List<List<string>> Windows(IReadOnlyList<(string Name, List<GameUnit> Units)> containers, PromptBudget budget, SceneObjects? world, int firstNumber = 1)
+    /// <param name="answer">What the answers cost so far, once one was given (<see cref="AnswerRoom"/>): a window then also leaves the room its answer will take in the server's window.</param>
+    public static List<List<string>> Windows(IReadOnlyList<(string Name, List<GameUnit> Units)> containers, PromptBudget budget, SceneObjects? world, int firstNumber = 1, AnswerRoom? answer = null)
     {
         int room = budget.Room;
         var lines = containers.Select((g, i) => $"C{firstNumber + i} | {Facts(g.Name, g.Units, room, world, budget.Length)}").ToList();
+        return Cut(lines, budget, answer);
+    }
+
+    /// <summary>
+    /// Lines cut into questions that fit: each at most what a prompt may take (<see cref="PromptBudget.Limit"/>) and, once the cost of an answer per line is known, the instruction, the lines and their
+    /// answer within the window the server gave the model — the answer of a window grows with its lines (each is named in it), so a window sized by its prompt alone can leave its answer no room.
+    /// </summary>
+    public static List<List<string>> Cut(IReadOnlyList<string> lines, PromptBudget budget, AnswerRoom? answer)
+    {
         var windows = new List<List<string>>();
         var cur = new List<string>();
         foreach (var l in lines)
         {
-            if (cur.Count > 0 && budget.Tokens(string.Join("\n", cur)) + budget.Tokens(l) > budget.Limit) { windows.Add(cur); cur = new List<string>(); }
+            if (cur.Count > 0)
+            {
+                // the prompt's own room, counted as it always was (the prototype's recorded windows are cut the same)
+                double prompt = budget.Tokens(string.Join("\n", cur)) + budget.Tokens(l);
+                bool tooLong = prompt > budget.Limit || (answer is not null && answer.Instruction + prompt + (cur.Count + 1) * answer.PerLine > budget.ContextTokens);
+                if (tooLong) { windows.Add(cur); cur = new List<string>(); }
+            }
             cur.Add(l);
         }
         if (cur.Count > 0) windows.Add(cur);
         return windows;
     }
+
+    /// <summary>
+    /// What a question's answer costs per line it was shown, in tokens: the MOST any answer so far cost (never the average: a window answered above it would be cut), with the instruction it is
+    /// sent with. Measured on the answers themselves — a resumed pass reads the same answers and cuts the same questions.
+    /// </summary>
+    public sealed record AnswerRoom(double Instruction, double PerLine);
 
     /// <summary>What the model is given for a window.</summary>
     public static string User(IReadOnlyList<string> window) => "Containers:\n" + string.Join("\n", window);

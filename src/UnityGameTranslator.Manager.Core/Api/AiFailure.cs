@@ -70,6 +70,9 @@ public sealed record AiFailure(AiFailureKind Kind, string Address, string Model,
     /// </summary>
     public bool StopsAPass => Kind is AiFailureKind.Unreachable or AiFailureKind.Answered or AiFailureKind.NotAccepted;
 
+    /// <summary>The fact of an answer cut with nothing reasoned: the question and its answer filled the window the server gave the model. Read back from a ledger to ask such a question in parts.</summary>
+    public const string DidNotFit = "The question and its answer did not fit in the model's context window on the AI server.";
+
     /// <summary>The sentence the person reads: one fact, and what to do about it.</summary>
     public string Sentence => Kind switch
     {
@@ -84,6 +87,10 @@ public sealed record AiFailure(AiFailureKind Kind, string Address, string Model,
         AiFailureKind.Truncated when Characters == 0 && ReasoningCharacters > 0 => Screen is null
             ? $"The model spent its whole answer reasoning ({ReasoningCharacters:N0} characters) and wrote nothing."
             : $"The model spent its whole answer reasoning ({ReasoningCharacters:N0} characters) and wrote nothing. Lower its reasoning level or choose another model for this step in Smart defaults.",
+        // nothing reasoned and the answer cut: the question and its answer filled the context window the server gave the model — the reasoning level has nothing to do with it
+        AiFailureKind.Truncated when ReasoningCharacters == 0 => Screen is null
+            ? DidNotFit
+            : DidNotFit + " Give the model a larger context on the server, or choose another model for this step in Smart defaults.",
         AiFailureKind.Truncated => Screen is null ? "The answer was cut at its length limit." : "The answer was cut at its length limit. Lower the reasoning level or choose another model for this step in Smart defaults.",
         // the same question at temperature 0 may come back empty again: a model that cannot answer in this shape
         AiFailureKind.Empty when ReasoningCharacters > 0 => Screen is null

@@ -125,14 +125,18 @@ internal static class ReplyFormsChecks
         var streaming = new CutByLength { Respond = _ => Sse(Words("{\"answer\": \"al"), "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}", "data: [DONE]") };
         var probe = new AiServerProbe(new HttpClient(streaming, false), () => new HttpClient(streaming, false));
         var reply = probe.AskStructuredAsync("http://127.0.0.1:1", "m", "i", "q", "{\"type\":\"object\"}", "none").GetAwaiter().GetResult();
-        Program.Check(reply.Reply is null && reply.Failure?.Kind == AiFailureKind.Truncated && reply.Refusal == "The answer was cut at its length limit.", "a streamed answer that stopped at the length limit is a failure, not half an answer", reply.Refusal ?? reply.Reply ?? "");
+        Program.Check(reply.Reply is null && reply.Failure?.Kind == AiFailureKind.Truncated && reply.Refusal == "The question and its answer did not fit in the model's context window on the AI server.",
+            "a streamed answer that stopped at the length limit is a failure, not half an answer — and with nothing reasoned, the context window is named", reply.Refusal ?? reply.Reply ?? "");
 
         var whole = new CutByLength { Respond = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"{\\\"answer\\\": \\\"al\"},\"finish_reason\":\"length\"}]}", Encoding.UTF8, "application/json") } };
         var other = new AiServerProbe(new HttpClient(whole, false), () => new HttpClient(whole, false));
         var again = other.AskStructuredAsync("http://127.0.0.1:1", "m", "i", "q", "{\"type\":\"object\"}", "none").GetAwaiter().GetResult();
         Program.Check(again.Reply is null && again.Failure?.Kind == AiFailureKind.Truncated, "…and so is one sent whole", again.Refusal ?? "");
-        Program.Check((again.Failure! with { Screen = "Smart defaults" }).Sentence == "The answer was cut at its length limit. Lower the reasoning level or choose another model for this step in Smart defaults.",
-            "in a pass the sentence says what to change", (again.Failure! with { Screen = "Smart defaults" }).Sentence);
+        Program.Check((again.Failure! with { Screen = "Smart defaults" }).Sentence == "The question and its answer did not fit in the model's context window on the AI server. Give the model a larger context on the server, or choose another model for this step in Smart defaults.",
+            "in a pass the sentence says what to change — not the reasoning level when nothing was reasoned", (again.Failure! with { Screen = "Smart defaults" }).Sentence);
+        var reasoned = again.Failure! with { Screen = "Smart defaults", Characters = 40, ReasoningCharacters = 9000 };
+        Program.Check(reasoned.Sentence == "The answer was cut at its length limit. Lower the reasoning level or choose another model for this step in Smart defaults.",
+            "a model that reasoned before it was cut is told to reason less", reasoned.Sentence);
     }
 
     private sealed class CutByLength : HttpMessageHandler

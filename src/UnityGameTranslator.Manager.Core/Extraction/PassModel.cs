@@ -414,7 +414,7 @@ public sealed class PassModel
             if (failure.StopsAPass) throw Refusal(step, Said(failure, server), failure);
             // a question without an answer: written to the journal with what the server said, and the next one is asked — nothing of it enters the ledger
             PassJournal.NoAnswer(step, choice.Model, choice.Effort, Said(failure, server), failure);
-            throw new QuestionNotRecorded(question, Said(failure, server), ModelCouldNot(failure));
+            throw new QuestionNotRecorded(question, Said(failure, server), ModelCouldNot(failure)) { DidNotFit = failure is { Kind: AiFailureKind.Truncated, ReasoningCharacters: 0 } };
         }
     }
 
@@ -472,12 +472,42 @@ public sealed class PassModel
         _current = choice.Model;
         var failure = _probe.LoadModelAsync(server.Url!, choice.Model, FieldOf(step, choice), _stop, server.Key, Heard).GetAwaiter().GetResult();
         LastLoading += clock.Elapsed;
-        if (failure is null) return null;
+        if (failure is null)
+        {
+            ObserveContext(step, choice, server);
+            return null;
+        }
         _current = null;
         // a server that is not there is said by the caller (it waits for it, or stops); what the loading itself is refused, the question will say in its own words
         if (failure.StopsAPass || Waits(failure)) return failure;
         Diagnostics.Journal.Note("PassModel.Load", $"{choice.Model}: {failure.Sentence}");
         return null;
+    }
+
+    /// <summary>
+    /// Reads, once the model of the families is loaded, the context window the server gave it (<see cref="AiServerProbe.ContextOfAsync"/>) and keeps it with the pass (<see cref="ITokenCalibration.ObserveContext"/>):
+    /// the families' questions are cut for that window. Only the families' model: the calibration is its own.
+    /// </summary>
+    private void ObserveContext(string step, SmartKindChoice choice, SmartServer server)
+    {
+        if (Calibration is null || Calibration.ContextTokens is not null || Known(step).Kind != "hypotheses") return;
+        if (_probe.ContextOfAsync(server.Url!, choice.Model, _stop).GetAwaiter().GetResult() is { } tokens) Calibration.ObserveContext(tokens);
+    }
+
+    /// <summary>
+    /// The window the server gives the model of the families, read by loading it (through the same door as every question): what the first question of the pass is cut for. Null when nothing is
+    /// chosen, no server is set, the pass is stopped or the server does not say; a server that is not there is said by the first question, as before.
+    /// </summary>
+    public int? ReadContext()
+    {
+        if (_stop.IsCancellationRequested || _choiceOf(Known("hypotheses").Kind).Choice is not { } choice) return null;
+        // a game that runs holds the card: the loading waits for it, as every question does
+        PauseIfAGameRuns();
+        var server = Server;
+        if (Spaces.IsBlank(server.Url)) return null;
+        if (_current == choice.Model) return _probe.ContextOfAsync(server.Url!, choice.Model, _stop).GetAwaiter().GetResult();
+        EnsureLoaded("hypotheses", choice, server);
+        return Calibration?.ContextTokens;
     }
 
     /// <summary>Whether a sentence of a text goes on across its line breaks, as the model says: null when its answer is neither yes nor no. Asked once per text, when a refused line needs it.</summary>

@@ -116,7 +116,90 @@ internal static class PromptBudgetChecks
             var big = new StoredCalibration(Path.Combine(folder, "other.json"), "m");
             big.Observe(4.0);
             Program.Check(big.TokensPerByte == 1.0, "a figure above the bound is the bound", "");
+
+            // the window the server gave the model: read once, at the first question cut, kept with the figure, and what the plan cuts for
+            string windowFile = Path.Combine(folder, "window.json");
+            int reads = 0;
+            var window = new StoredCalibration(windowFile, "m") { ReadContext = () => { reads++; return 8192; } };
+            window.Observe(0.4);
+            Program.Check(reads == 0, "nothing is asked of the server before a question is cut", reads.ToString());
+            var plan = PromptPlan.Measured(32768, window);
+            Program.Check(plan.ContextTokens == 8192 && plan.Later.ContextTokens == 8192 && reads == 1 && plan.First.ContextTokens == 8192 && reads == 1,
+                "the questions are cut for the window the server gave the model, never for the size assumed, and it is asked once", $"{plan.ContextTokens} read {reads}");
+            var again = new StoredCalibration(windowFile, "m") { ReadContext = () => { reads++; return 4096; } };
+            Program.Check(again.ContextTokens == 8192 && again.TokensPerByte == 0.4 && reads == 1, "a resumed pass keeps the window and the figure it was cut for", $"{again.ContextTokens}");
+            var unknown = new StoredCalibration(Path.Combine(folder, "none.json"), "m") { ReadContext = () => null };
+            Program.Check(PromptPlan.Measured(32768, unknown).ContextTokens == 32768, "a server that does not say its window leaves the size the plan was given", "");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    public static void Fitting()
+    {
+        Program.Section("Prompt budget: a question and its answer fit in the server's window — anticipated, and asked in parts when they did not");
+
+        var units = Enumerable.Range(1, 12).Select(i => Unit($"textasset:file{i}.json|items[*].name", $"Sword number {i} of the long road home", $"Shield number {i} of the old kings", "Plain")).ToList();
+        int[] ids(string q) => Enumerable.Range(1, 12).Where(i => q.Contains($"file{i}.json", StringComparison.Ordinal)).ToArray();
+        string Answer(string q) => "{\"families\":[" + string.Join(",", ids(q).Select(i => "{\"name\":\"Items C" + i + "\",\"members\":[\"C" + i + "\"],\"how_it_stores_texts\":\"a json\",\"holds_source_language_player_text\":\"yes\",\"where\":\"\",\"what_tells_it\":\"\",\"what_would_confirm\":\"\"}")) + "]}";
+        string Merge(string q) => "{\"groups\":[]}";
+
+        // the answer of a window grows with its containers: once one is measured, the windows leave its room in the server's window
+        var free = new Said<string>(Answer);
+        var roomy = Families.Of(units, "English", PromptPlan.Measured(100000, new Memory { Ratio = 0.3 }), null, free, new Said<string>(Merge), new Said<bool>(_ => true));
+        var tight = new Said<string>(Answer);
+        var fitted = Families.Of(units, "English", PromptPlan.Measured(1300, new Memory { Ratio = 0.3 }), null, tight, new Said<string>(Merge), new Said<bool>(_ => true));
+        double per = tight.Questions.Skip(1).Select(q => PromptBudget.Observed(1300, 0.3).Tokens(Answer(q)) / ids(q).Length).DefaultIfEmpty(0).Max();
+        bool everyFits = tight.Questions.Skip(1).All(q => PromptBudget.Observed(1300, 0.3).Tokens(HypothesesQuestion.Instruction("English")) + PromptBudget.Observed(1300, 0.3).Tokens(q) + ids(q).Length * per <= 1300 + 1);
+        Program.Check(roomy.Windows < fitted.Windows && everyFits && fitted.Families.Count == 12,
+            "a small window leaves room for the answer: more, smaller questions, every container still in one", $"{roomy.Windows} roomy, {fitted.Windows} fitted");
+
+        // a window whose answer was cut at the server's window is asked again in two halves, until it fits: no container is left out
+        var cutting = new Said<string>(q => ids(q).Length > 3
+            ? throw new QuestionNotRecorded(q, UnityGameTranslator.Manager.Core.Api.AiFailure.DidNotFit, true) { DidNotFit = true }
+            : Answer(q));
+        var halved = Families.Of(units, "English", PromptPlan.Measured(100000, new Memory { Ratio = 0.3 }), null, cutting, new Said<string>(Merge), new Said<bool>(_ => true));
+        Program.Check(halved.Families.Count == 12 && halved.Missing.Count == 0 && cutting.Questions.Any(q => ids(q).Length > 3) && cutting.Questions.Where(q => ids(q).Length <= 3).Sum(q => ids(q).Length) == 12,
+            "a window that did not fit is asked in halves: every container answered, nothing missing", $"{halved.Families.Count} families, {cutting.Questions.Count} questions");
+
+        // any other question without an answer is still a gap, said as one
+        var refusing = new Said<string>(q => throw new QuestionNotRecorded(q, "the model refused", true));
+        var gap = Families.Of(units.Take(3).ToList(), "English", PromptPlan.Measured(100000, new Memory { Ratio = 0.3 }), null, refusing, new Said<string>(Merge), new Said<bool>(_ => true));
+        Program.Check(gap.Missing.Count == 1 && refusing.Questions.Count == 1, "a question that was not cut by the window is not split: it is a gap", $"{gap.Missing.Count}");
+    }
+
+    public static void Merging()
+    {
+        Program.Section("Prompt budget: the merge of families in questions that fit, merged again until nothing more joins");
+
+        static RecordedFamily Family(string name, string how, string holds = "yes") => new(name, new[] { name + ".json" }, holds, how, "", "", null, "");
+        // forty families: twenty store their texts « a json list », twenty « a csv table »
+        var families = Enumerable.Range(1, 40).Select(i => Family($"F{i:00}", i % 2 == 0 ? "a json list of names" : "a csv table of lines")).ToList();
+        string Join(string q)
+        {
+            // the model joins the families of one way of storing that it sees in its question
+            var lines = q.Split('\n').Select(l => l.Split(" | ")).Where(p => p.Length == 3).ToList();
+            var groups = lines.GroupBy(p => p[2]).Where(g => g.Count() > 1).Select(g => "{\"name\":\"" + g.Key + "\",\"ids\":[" + string.Join(",", g.Select(p => "\"" + p[0] + "\"")) + "]}");
+            return "{\"groups\":[" + string.Join(",", groups) + "]}";
+        }
+
+        int unitsTotal = 40;
+        var mergeAsked = new Said<string>(Join);
+        var units = families.Select(f => Unit($"textasset:{f.Name}.json|items[*].name", "Alpha", "Beta")).ToList();
+        // the windows answer each container as its own family; the merge then has forty to join
+        string Windows(string q) => "{\"families\":[" + string.Join(",", Enumerable.Range(1, unitsTotal).Where(i => q.Contains($"F{i:00}.json", StringComparison.Ordinal)).Select(i =>
+            "{\"name\":\"F" + i.ToString("00") + "\",\"members\":[\"C" + i + "\"],\"how_it_stores_texts\":\"" + (i % 2 == 0 ? "a json list of names" : "a csv table of lines") + "\",\"holds_source_language_player_text\":\"yes\",\"where\":\"\",\"what_tells_it\":\"\",\"what_would_confirm\":\"\"}")) + "]}";
+        var small = Families.Of(units, "English", PromptPlan.Measured(600, new Memory { Ratio = 0.3 }), null, new Said<string>(Windows), mergeAsked, new Said<bool>(_ => true));
+        Program.Check(mergeAsked.Questions.Count > 1 && small.Families.Count == 2 && small.Families.Sum(f => f.Members.Count) == 40,
+            "a merge too large for the window is asked in parts, then merged again: the two ways of storing come out as two families, every container in one", $"{mergeAsked.Questions.Count} merges, {small.Families.Count} families");
+
+        var oneAsked = new Said<string>(Join);
+        var proto = Families.Of(units, "English", 2500, null, new Said<string>(Windows), oneAsked, new Said<bool>(_ => true));
+        Program.Check(oneAsked.Questions.Count <= 1, "the prototype's plan asks the merge once, as the bench recorded it", oneAsked.Questions.Count.ToString());
+
+        // a part of the merge that did not fit is asked in halves, and is no gap
+        var cutMerge = new Said<string>(q => q.Split('\n').Length > 6 ? throw new QuestionNotRecorded(q, UnityGameTranslator.Manager.Core.Api.AiFailure.DidNotFit, true) { DidNotFit = true } : Join(q));
+        var halved = Families.Of(units, "English", PromptPlan.Measured(100000, new Memory { Ratio = 0.3 }), null, new Said<string>(Windows), cutMerge, new Said<bool>(_ => true));
+        Program.Check(halved.Missing.Count == 0 && halved.Families.Sum(f => f.Members.Count) == 40 && halved.Families.Count <= 40,
+            "a merge that did not fit is asked in halves: nothing missing, every container still in one family", $"{halved.Families.Count} families, {cutMerge.Questions.Count} merges");
     }
 }

@@ -173,6 +173,8 @@ public static class SmartPassRunner
 
         try
         {
+            // the window the server gives the families' model is read when the first question is cut (a resumed pass keeps the one it was cut for)
+            calibration.ReadContext = model.ReadContext;
             var input = new ColdChainInput(request.GamePath, new PrototypeRecord(request.Folder), request.GameName, request.SteamId, request.Source, request.Target,
                                            Guid.NewGuid().ToString(), Guard: guard, Answers: answers, Calibration: calibration, Phases: phases, StopAfter: request.Through, Progress: request.Progress, Mine: request.Mine,
                                            EarlierFamilies: KeptFamilies.Read(request.Folder, model.ModelOf("hypotheses"), request.Source),

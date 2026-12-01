@@ -128,7 +128,8 @@ public sealed class PassAsker
     {
         string q = RecordedAnswers<string>.WithLfLineEnds(question);
         if (_held.TryGetValue(q, out var answer)) { Reused++; return answer; }
-        if (_left.TryGetValue(q, out var why)) { LeftBefore++; throw new QuestionNotRecorded(q, why, final: true); }
+        // a question that did not fit in the window is said so again: the caller asks it in parts, as it did when it was cut
+        if (_left.TryGetValue(q, out var why)) { LeftBefore++; throw new QuestionNotRecorded(q, why, final: true) { DidNotFit = why.StartsWith(Api.AiFailure.DidNotFit, StringComparison.Ordinal) }; }
         _guard?.Check(_step);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // 🔴 The model reads the question AS IT WAS WRITTEN: the ledger alone keeps it with LF (one question, however a file was checked out). A list sent with other line ends than the ones

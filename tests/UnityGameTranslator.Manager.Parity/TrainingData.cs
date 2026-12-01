@@ -404,12 +404,16 @@ internal static class TrainingData
     /// --training-runtime-eval &lt;out dir&gt; &lt;server&gt; &lt;model&gt; &lt;effort: none | recommended&gt; [lines at most]: the lines of the phrasebooks held out of training (the last
     /// variant), each with the target the generation asked (`runtime-done.tsv`), translated by the model through the mod's own path (<see cref="LineTranslation.AskModel"/>). Says what
     /// the socle saw: accepted at the first request, accepted after a correction, repaired by the socle, failed — per target. The socle checks the markers (placeholders, line
-    /// breaks, tags), never the language nor the meaning: « accepted » is « the game shows it whole », not « it is well translated ».
+    /// breaks, tags), never the language nor the meaning: « accepted » is « the game shows it whole », not « it is well translated ». A judge model, when given ([judge]),
+    /// then reads every accepted translation against its source (<see cref="Faithful"/>: target language, nothing left out, nothing added) — after the model is done, so that
+    /// the two are never on the graphics card together.
     /// </summary>
     public static int RuntimeEvaluate(string[] args)
     {
         string outDir = args[1], server = args[2], model = args[3], effort = args[4];
         int most = args.Length > 5 ? int.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+        string? judge = args.Length > 6 ? args[6] : null;
+        var accepted = new List<(string Text, string Translation, string Source, string Target, string Line)>();
         var books = Directory.GetFiles(Path.Combine(outDir, "phrasebooks"), "*.json").ToDictionary(Path.GetFileNameWithoutExtension, f => f, StringComparer.Ordinal);
         int maxVariant = books.Keys.Max(f => int.Parse(f[^1..], System.Globalization.CultureInfo.InvariantCulture));
         var asked = File.ReadLines(Path.Combine(outDir, "runtime-done.tsv")).Select(l => l.Split('\t'))
@@ -435,8 +439,21 @@ internal static class TrainingData
             string verdict = answer.Outcome != LineOutcome.Translated ? answer.Outcome.ToString() : answer.Repaired ? "repaired by the socle" : answer.Requests > 1 ? "accepted after a correction" : "accepted at once";
             Count(verdict);
             if (verdict != "accepted at once") Console.WriteLine($"  {verdict,-28} {p[0]} → {p[1]}: {text.Replace("\n", "⏎")}  ⇒  {(answer.Said ?? "").Replace("\n", "⏎")}");
+            if (answer.Outcome == LineOutcome.Translated && answer.Text is { } shown)
+                accepted.Add((text, shown, g.Language, p[1], $"{p[0]} → {p[1]}: {text.Replace("\n", "⏎")}  ⇒  {shown.Replace("\n", "⏎")}"));
         }
         Console.WriteLine($"RUNTIME-EVAL {model} (effort {effort}) on {lines.Count} held-out lines, {clock.Elapsed.TotalMinutes:F0} min: " + string.Join(", ", counts.Select(k => $"{k.Key} {k.Value}")));
+        if (judge is null) return 0;
+        // a name given back as it is needs no judge; every other accepted translation is read against its source
+        int faithful = 0, read = 0;
+        foreach (var a in accepted)
+        {
+            if (string.Equals(a.Text, a.Translation, StringComparison.Ordinal)) { faithful++; continue; }
+            read++;
+            if (Faithful(probe, server, judge, a.Text, a.Translation, a.Source, a.Target)) faithful++;
+            else Console.WriteLine($"  judged not faithful          {a.Line}");
+        }
+        Console.WriteLine($"RUNTIME-JUDGE {model} judged by {judge}: {faithful}/{accepted.Count} accepted translations faithful ({read} read, the rest given back unchanged)");
         return 0;
     }
 

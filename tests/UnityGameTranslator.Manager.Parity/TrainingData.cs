@@ -808,24 +808,6 @@ internal static class TrainingData
     private static readonly HashSet<string> EngineWordCases = new(new[] { "code strings that are only the engine's names", "the expression ids of a portrait", "the values of an enum" }
         .Concat(EngineNames.Test.Readable.Select(r => r.Name)).Concat(EngineNames.Test.Unread.Select(r => r.Name)), StringComparer.Ordinal);
 
-    /// <summary>
-    /// A right reply written the way a server holding the schema makes the model write it: Ollama turns the schema into its grammar with the properties of every object in
-    /// ordinal order (measured on 0.40.19: `holds_source_language_player_text` comes out before `members`), whatever order the schema declares. An answer taught in the declared
-    /// order is then asked of the model in an order it never saw — it decided « yes » before naming the members, and left out the containers that were « no »
-    /// (analyse/entrainement-modeles-ugt.md). Keys in ordinal order at every depth, the reply's values untouched.
-    /// </summary>
-    private static string AsServed(string reply, JsonSerializerOptions options)
-    {
-        static JsonNode? Sorted(JsonNode? node) => node switch
-        {
-            JsonObject o => new JsonObject(o.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, Sorted(p.Value)))),
-            JsonArray a => new JsonArray(a.Select(Sorted).ToArray()),
-            null => null,
-            _ => node.DeepClone(),
-        };
-        return Sorted(JsonNode.Parse(reply))!.ToJsonString(options);
-    }
-
     public static int Build(string[] args)
     {
         string outDir = args[1];
@@ -854,7 +836,7 @@ internal static class TrainingData
                 if (c.Judge(c.RightReply) is { } wrong) throw new InvalidOperationException($"{file} [{c.Name}]: the right reply is judged wrong: {wrong}");
                 var step = PassSteps.Of(c.Step)!;
                 if (c.Schema.Length == 0) { Count("free (left for the teacher)"); continue; }
-                var chat = JsonSerializer.Serialize(new { messages = new[] { new { role = "system", content = c.Instruction }, new { role = "user", content = c.Question }, new { role = "assistant", content = AsServed(c.RightReply, options) } } }, options);
+                var chat = JsonSerializer.Serialize(new { messages = new[] { new { role = "system", content = c.Instruction }, new { role = "user", content = c.Question }, new { role = "assistant", content = c.RightReply } } }, options);
                 longest = Math.Max(longest, c.Instruction.Length + c.Question.Length);
                 W(part + "/smart-standalone").WriteLine(chat);
                 Count(part + " smart-standalone");

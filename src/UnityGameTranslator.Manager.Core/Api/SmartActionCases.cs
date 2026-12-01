@@ -165,44 +165,122 @@ public static class SmartActionCases
     // HYPOTHESES ------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>A window of containers: one family per container in the answers, each holding the source language or not. What the model must tell apart is which container holds it.</summary>
-    private static SmartActionCase FamilyWindow(PassContext ctx, string name, IReadOnlyList<GameUnit> units, IReadOnlyDictionary<string, bool> holds)
+    private static SmartActionCase FamilyWindow(PassContext ctx, string name, IReadOnlyList<GameUnit> units, IReadOnlyDictionary<string, bool> holds,
+                                                IReadOnlyDictionary<string, string>? kindOf = null, PromptBudget? budget = null) =>
+        FamilyWindowOf(ctx, name, HypothesesQuestion.Windows(HypothesesQuestion.Of(units).Others, budget ?? Budget, null).Single(), HypothesesQuestion.Of(units).Others.Select(g => g.Name).ToList(), holds, kindOf);
+
+    /// <summary>
+    /// One window of containers as the chain shows it (its lines `C1 | facts…`, the names behind the ids in order). The right answer puts the containers of ONE KIND in one family
+    /// (<paramref name="kindOf"/>: the kind, said as how it stores its texts) — every container alone when no kind is given, as the first cases were written.
+    ///
+    /// 🔴 What is judged: every container in a family, and « holds a player's text » right for each — a container with text set aside loses its lines. A kind CUT APART is judged too, as time:
+    /// each family is asked again at the next steps. Written 2026-12-01 (analyse/entrainement-modeles-ugt.md): a model trained only on windows of two or three containers, each alone, put every
+    /// container of a real game alone — 252 families for 288 containers where the model before training made 30 — and the merge of 1 156 families did not fit any server's window.
+    /// </summary>
+    private static SmartActionCase FamilyWindowOf(PassContext ctx, string name, IReadOnlyList<string> window, IReadOnlyList<string> containers, IReadOnlyDictionary<string, bool> holds,
+                                                  IReadOnlyDictionary<string, string>? kindOf)
     {
-        var containers = HypothesesQuestion.Of(units);
-        var window = HypothesesQuestion.Windows(containers.Others, Budget, null).Single();
-        var nameOf = containers.Others.Select((g, i) => ("C" + (i + 1), g.Name)).ToDictionary(p => p.Item1, p => p.Name, StringComparer.Ordinal);
+        var nameOf = containers.Select((g, i) => ("C" + (i + 1), g)).ToDictionary(p => p.Item1, p => p.g, StringComparer.Ordinal);
+        // the ids this window shows, in its order: its lines begin with them
+        var shown = window.Select(l => l.Split(' ')[0]).Where(nameOf.ContainsKey).ToList();
+        string KindOf(string id) => kindOf is not null && kindOf.TryGetValue(nameOf[id], out var kind) ? kind : id;
         string Answer(bool right) => JsonSerializer.Serialize(new
         {
-            families = containers.Others.Select((g, i) => new
+            families = shown.GroupBy(KindOf).Select((g, i) => new
             {
-                name = "Family " + (i + 1), members = new[] { "C" + (i + 1) }, how_it_stores_texts = "as shown", holds_source_language_player_text = holds[g.Name] == right ? "yes" : "no",
+                name = kindOf is null ? "Family " + (i + 1) : g.Key, members = g.ToArray(), how_it_stores_texts = kindOf is null ? "as shown" : g.Key,
+                holds_source_language_player_text = holds[nameOf[g.First()]] == right ? "yes" : "no",
                 where = "", what_tells_it = "", what_would_confirm = "",
             }).ToArray(),
         });
+        // in the order the case wrote them: the first fault said is the one it names first
+        var asked = holds.Keys.Where(shown.Select(id => nameOf[id]).ToHashSet(StringComparer.Ordinal).Contains).ToList();
         return new SmartActionCase("hypotheses", name, HypothesesQuestion.User(window),
             reply =>
             {
                 var read = Extraction.Families.ReadWindow(reply, nameOf);
                 if (read.Unreadable is not null) return "the reply is not the list of families asked for";
                 if (read.UnknownIds.Count > 0) return "named containers that are not in the list: " + string.Join(", ", read.UnknownIds);
-                foreach (var (container, holdsText) in holds)
+                foreach (var container in asked)
                 {
+                    bool holdsText = holds[container];
                     if (read.Families.FirstOrDefault(f => f.Members.Contains(container)) is not { } family) return $"left {container} out of every family";
                     // « unsure » keeps a container as « yes » does (the chain sets aside only a « no »): on a container that holds text it is a right answer
                     bool kept = family.Holds != "no";
                     if (kept != holdsText) return $"answered {family.Holds} for {container}, which {(holdsText ? "holds" : "holds no")} {ctx.SourceLanguage} text a player reads";
                 }
+                if (kindOf is not null)
+                    foreach (var kind in asked.GroupBy(c => kindOf[c]).Where(g => g.Count() > 1))
+                    {
+                        int families = kind.Select(c => read.Families.Select((f, i) => (f, i)).First(p => p.f.Members.Contains(c)).i).Distinct().Count();
+                        if (families > 1) return $"cut the {kind.Count()} containers of one kind ({kind.Key}) into {families} families";
+                    }
                 return null;
             },
             Answer(true), Answer(false), ctx)
         {
-            // a container without text kept goes on to Language detection, which sets it aside: time; a container with text set aside loses its lines
+            // a container without text kept goes on to Language detection, which sets it aside: time; a kind cut apart is asked again family by family: time; a container with text set aside
+            // loses its lines
             OnlyCosts = reply =>
             {
                 var read = Extraction.Families.ReadWindow(reply, nameOf);
                 if (read.Unreadable is not null || read.UnknownIds.Count > 0) return false;
-                return holds.All(h => read.Families.FirstOrDefault(f => f.Members.Contains(h.Key)) is { } f && (!h.Value || f.Holds != "no"));
+                return asked.All(c => read.Families.FirstOrDefault(f => f.Members.Contains(c)) is { } f && (!holds[c] || f.Holds != "no"));
             },
         };
+    }
+
+    /// <summary>
+    /// A GAME'S FILES IN THE WINDOWS THE CHAIN CUTS THEM INTO: kinds of containers, several of each (a dialogue file per chapter, item lists, descriptions of skills, sprite atlases, sound banks,
+    /// balance tables), cut by <see cref="HypothesesQuestion.Windows"/> for <paramref name="budget"/> — one case per window, its right answer one family per kind. <paramref name="perKind"/> says how
+    /// many containers each kind has: the tests use one fixed count, the training data of UGT's own models many, cut for the windows people's servers give (analyse/entrainement-modeles-ugt.md).
+    /// Every text comes from the phrasebooks and the invented engine names.
+    /// </summary>
+    public static List<SmartActionCase> GameFiles(CaseTexts texts, string target, IReadOnlyList<int> perKind, PromptBudget budget)
+    {
+        var src = texts.Source;
+        var engine = texts.Engine;
+        var read = new PassContext(texts.Game, src.Language, target);
+        T Pick<T>(IReadOnlyList<T> list, int i) => list[i % list.Count];
+        // what each kind is, how it stores its texts, whether a player reads them, and its n-th container
+        var kinds = new (string How, bool Holds, Func<int, GameUnit> Make)[]
+        {
+            ("a JSON file of dialogue lines, one file per chapter", true,
+                n => Unit($"textasset:chapter{n + 1:00}_dialogue.json|lines[*].text", Enumerable.Range(0, 5).Select(k => Pick(src.Sentences, n + k)).ToArray())),
+            ("a list of item names, one file per set", true,
+                n => Unit($"textasset:items_set{n + 1:00}.json|entries[*].name", Enumerable.Range(0, 5).Select(k => Pick(src.Names, n * 2 + k)).ToArray())),
+            ("a component holding the description of a skill", true,
+                n => Unit($"field:Skill{n + 1:00}Data:m_description", new[] { Pick(src.Items, n), Pick(src.Items, n + 1) })),
+            ("a sprite atlas: the names of its frames", false,
+                n => Unit($"textasset:atlas_{n + 1:00}.json|frames[*].name", Enumerable.Range(0, 5).Select(k => $"{Pick(engine.Sprites, n + k)}_{n + 1:00}").ToArray())),
+            ("a bank of sound clips: their ids", false,
+                n => Unit($"field:SoundBank{n + 1:00}:m_clips", Enumerable.Range(0, 5).Select(k => $"{Pick(engine.AudioIds, n + k)}_{n + 1:00}").ToArray())),
+            ("a table of balance numbers", false,
+                n => Unit($"textasset:balance_{n + 1:00}.csv|col{2 + n % 3}", Enumerable.Range(0, 5).Select(k => ((n + 3) * (k + 7) % 97).ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray())),
+        };
+        var units = new List<GameUnit>();
+        var holds = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var kindOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int k = 0; k < kinds.Length; k++)
+            for (int n = 0; n < Pick(perKind, k); n++)
+            {
+                var unit = kinds[k].Make(n);
+                units.Add(unit);
+                string container = GameUnits.Container(unit.Id);
+                holds[container] = kinds[k].Holds;
+                kindOf[container] = kinds[k].How;
+            }
+        var containers = HypothesesQuestion.Of(units).Others;
+        var names = containers.Select(g => g.Name).ToList();
+        var windows = new List<List<string>>();
+        int done = 0;
+        while (done < containers.Count)
+        {
+            var window = HypothesesQuestion.Windows(containers.Skip(done).ToList(), budget, null, done + 1)[0];
+            windows.Add(window);
+            done += window.Count;
+        }
+        return windows.Select((w, i) => FamilyWindowOf(read, $"a game's files, several of each kind (window {i + 1} of {windows.Count})", w, names, holds, kindOf)).ToList();
     }
 
     /// <summary>Families to join: the reply is read as the chain reads it (<see cref="Extraction.Families.Merge"/>) and the groups it makes are compared with the ones that store their texts the same way.</summary>
@@ -599,6 +677,9 @@ public static class SmartActionCases
             cases.Add(RoutingIn(read, $"names in {other.Language} with a few {src.Language} labels among them", engine.RoutingPlaces[2], "some", "none",
                 other.Names[0], other.Names[1], src.Menu[1], other.Names[2], other.Names[3], other.Names[4], src.Short[0], other.Names[5], other.Names[6], other.Names[7], src.Menu[3], other.Names[0]));
         }
+        // A GAME'S FILES, SEVERAL OF EACH KIND: one family per kind, as a model must group a real game's containers (one window at the tests' budget)
+        cases.AddRange(GameFiles(texts, target, new[] { 4 }, Budget));
+
         // SHORT WORDS A PLAYER READS, kept by the code beside its own ids: key names, compass points, units of time, the language names of a settings menu. Read on real games
         // (2026-11-29, analyse/entrainement-modeles-ugt.md): every decision model, the largest included, set such places aside and lost what the controls screen or the map shows.
         // They are written in the language these words are written in everywhere (<see cref="EngineNames.ReadableLanguage"/>): in a game of another language they are not its text

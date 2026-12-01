@@ -780,6 +780,13 @@ internal static class TrainingData
         var texts = new CaseTexts(game, book, other, (third.Language, third.Terms), Engine(seed, testTexts));
         string target = targets.Where(t => t != book.Language).ElementAt(seed % (targets.Count - 1));
         var cases = SmartActionCases.Reading(texts, target);
+        // 🔴 A GAME'S FILES CUT AS THE CHAIN CUTS THEM: kinds of containers, from none to a dozen of each, in the windows a pass cuts for the context people's servers give (Ollama's 8 192 by
+        // default, 16 384 with more memory), counted at the tokens-per-byte measured on the Qwen3.5 family (0.48, a pass's own prompt-calibration). Without it a model trained on windows of two or
+        // three containers, each alone, put every container of a real game alone (2026-12-01, analyse/entrainement-modeles-ugt.md)
+        var files = new Random(seed ^ 0x5F1E5);
+        var perKind = Enumerable.Range(0, 6).Select(_ => files.Next(0, 13)).ToArray();
+        if (perKind.Sum() > 0)
+            cases.AddRange(SmartActionCases.GameFiles(texts, target, perKind, PromptBudget.Observed(files.Next(2) == 0 ? 8192 : 16384, 0.48)));
         // 🔴 The engine's names are English words — ids, expression ids, enum values. In any other language they read « not this language » at a glance; only a book in
         // English makes the question hard, and English is one book in twenty. Measured 2026-11-29 (analyse/entrainement-modeles-ugt.md): every decision model, trained or
         // not, answered « all » on these places with an English source and « none » with a Russian one. So an English book asks them again with other invented names,

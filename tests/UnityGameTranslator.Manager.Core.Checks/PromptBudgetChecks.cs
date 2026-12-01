@@ -167,6 +167,27 @@ internal static class PromptBudgetChecks
         Program.Check(gap.Missing.Count == 1 && refusing.Questions.Count == 1, "a question that was not cut by the window is not split: it is a gap", $"{gap.Missing.Count}");
     }
 
+    public static void Grouping()
+    {
+        Program.Section("Families: a game's files of a few kinds, one family per kind, judged as such");
+
+        var src = SmartActionPhrases.Sources[0];
+        var texts = new CaseTexts("Lantern Keep", src, SmartActionPhrases.Sources[1], SmartActionPhrases.Third, EngineNames.Test);
+        var big = SmartActionCases.GameFiles(texts, "French", new[] { 12, 9, 0, 7, 11, 5 }, PromptBudget.Observed(8192, 0.48));
+        Program.Check(big.Count > 1 && big.All(c => c.Judge(c.RightReply) is null) && big.All(c => c.Judge(c.WrongReply) is not null),
+            "a game too large for one window comes as several, each right answer judged right and each wrong one wrong", $"{big.Count} windows");
+
+        // every container alone: nothing lost, but each kind cut apart — said, and counted as time
+        var one = big[0];
+        var ids = System.Text.RegularExpressions.Regex.Matches(one.Question, @"^(C\d+) \|", System.Text.RegularExpressions.RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
+        using var right = System.Text.Json.JsonDocument.Parse(one.RightReply);
+        var holdsOf = right.RootElement.GetProperty("families").EnumerateArray()
+            .SelectMany(f => f.GetProperty("members").EnumerateArray().Select(m => (Id: m.GetString()!, Holds: f.GetProperty("holds_source_language_player_text").GetString()!))).ToDictionary(p => p.Id, p => p.Holds);
+        string alone = "{\"families\":[" + string.Join(",", ids.Select(id => "{\"name\":\"" + id + "\",\"members\":[\"" + id + "\"],\"how_it_stores_texts\":\"\",\"holds_source_language_player_text\":\"" + holdsOf[id] + "\",\"where\":\"\",\"what_tells_it\":\"\",\"what_would_confirm\":\"\"}")) + "]}";
+        Program.Check(one.Judge(alone) is { } why && why.Contains("containers of one kind", StringComparison.Ordinal) && one.OnlyCosts!(alone),
+            "every container alone is judged wrong — a kind cut apart — and as time, never as text lost", one.Judge(alone) ?? "");
+    }
+
     public static void Merging()
     {
         Program.Section("Prompt budget: the merge of families in questions that fit, merged again until nothing more joins");

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using UnityGameTranslator.Manager.Core.Diagnostics;
 
 namespace UnityGameTranslator.Manager.Core.Extraction;
 
@@ -36,9 +37,9 @@ public sealed class PassGuard
 
     /// <summary>
     /// Lowers this process's priority for the length of the pass; disposing puts it back. When the system refuses, the pass runs as it is
-    /// and <paramref name="refused"/> says why.
+    /// and <paramref name="refused"/> says why (also in the journal).
     /// </summary>
-    public static IDisposable Lowered(out string? refused)
+    public static LowPriority Lowered(out string? refused)
     {
         refused = null;
         using var me = Process.GetCurrentProcess();
@@ -47,22 +48,36 @@ public sealed class PassGuard
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
         {
             refused = "the system does not let the pass lower its priority: " + ex.Message;
-            return new Restore(before, false);
+            Journal.Note("PassGuard.Lowered", refused);
+            return new LowPriority(before, false);
         }
-        return new Restore(before, true);
+        return new LowPriority(before, true);
     }
 
-    private sealed class Restore : IDisposable
+    /// <summary>
+    /// The pass's low priority, put back when disposed. ⚠ On macOS and Linux an unprivileged process may lower its priority (raise its nice
+    /// value) but never raise it again: putting it back is refused (EACCES, measured on the macOS VM 2026-12-07), and the Manager then stays at
+    /// low priority until it closes — which only yields to other programs. <see cref="StaysLow"/> says so, and the journal too.
+    /// </summary>
+    public sealed class LowPriority : IDisposable
     {
         private readonly ProcessPriorityClass _before;
         private readonly bool _changed;
-        public Restore(ProcessPriorityClass before, bool changed) { _before = before; _changed = changed; }
+        internal LowPriority(ProcessPriorityClass before, bool changed) { _before = before; _changed = changed; }
+
+        /// <summary>Why the priority could not be put back, or null: it was, or it was never lowered.</summary>
+        public string? StaysLow { get; private set; }
 
         public void Dispose()
         {
             if (!_changed) return;
             using var me = Process.GetCurrentProcess();
-            me.PriorityClass = _before;
+            try { me.PriorityClass = _before; }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                StaysLow = "the system does not let the Manager raise its priority again; it stays low until the Manager closes: " + ex.Message;
+                Journal.Note("PassGuard.Lowered", StaysLow);
+            }
         }
     }
 }

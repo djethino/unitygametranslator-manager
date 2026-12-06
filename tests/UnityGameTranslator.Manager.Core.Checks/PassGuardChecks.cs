@@ -23,12 +23,16 @@ internal static class PassGuardChecks
         Program.Check(stopped && seen.Count == 1, "the person's stop ends the pass at the next piece of work, and the stage is not told for the work that does not happen", seen.Count.ToString());
 
         var before = Process.GetCurrentProcess().PriorityClass;
-        using (PassGuard.Lowered(out var why2))
+        var lowered = PassGuard.Lowered(out var why2);
+        using (lowered)
         {
             var during = Process.GetCurrentProcess().PriorityClass;
             Program.Check(why2 is not null || during == ProcessPriorityClass.BelowNormal, "the pass works at low priority, or says the system would not let it", $"{during} / {why2}");
         }
-        Program.Check(Process.GetCurrentProcess().PriorityClass == before, "and the priority is put back when it is done", Process.GetCurrentProcess().PriorityClass.ToString());
+        // macOS and Linux refuse an unprivileged process raising its priority again: then it stays low, and says so — never a throw at the end of a pass
+        var after = Process.GetCurrentProcess().PriorityClass;
+        Program.Check(after == before || (lowered.StaysLow is not null && after == ProcessPriorityClass.BelowNormal),
+            "and the priority is put back when it is done, or the pass says why it stays low", $"{after} / {lowered.StaysLow}");
     }
 
     public static void Announcing()

@@ -29,6 +29,11 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Self-contained with no runtime named builds for the machine's own (win-x64 here, osx-x64 on the
+         macOS VM), and NuGet counts it among the project's identifiers: a lock file written on one system
+         was refused on the others (NU1004). Every shipped runtime is listed, so the committed lock file
+         holds them all and a plain build restores in locked mode on each of them. -->
+    <RuntimeIdentifiers>win-x64;linux-x64;osx-x64;osx-arm64</RuntimeIdentifiers>
 
     <!--
       ⚠ Compression stays OFF, and this is not a size oversight.

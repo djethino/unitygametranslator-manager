@@ -88,6 +88,10 @@ public sealed class OllamaInstaller
         "windows" => _platform.HostArchitecture is GameArchitecture.X64 or GameArchitecture.Arm64
             ? "OllamaSetup.exe"
             : null,
+        // The application itself, signed by Ollama, for Intel and Apple processors alike (user's choice, 2026-12-08:
+        // install on macOS as on Windows). No password is needed to place it; the one Ollama asks for at its first
+        // launch, to put its command in /usr/local/bin, is its own question to the person.
+        "macos" => "Ollama-darwin.zip",
         _ => null,
     };
 
@@ -164,20 +168,27 @@ public sealed class OllamaInstaller
                      + "The file was deleted and nothing was run.";
             }
 
-            var start = new ProcessStartInfo
+            if (_platform.OsId == "macos")
             {
-                FileName = target,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            start.ArgumentList.Add("/VERYSILENT");
+                if (PlaceMacApp(target) is { } refused) return refused;
+            }
+            else
+            {
+                var start = new ProcessStartInfo
+                {
+                    FileName = target,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                start.ArgumentList.Add("/VERYSILENT");
 
-            using var process = Process.Start(start);
-            if (process is null) return "The installer would not start.";
+                using var process = Process.Start(start);
+                if (process is null) return "The installer would not start.";
 
-            await process.WaitForExitAsync(ct).ConfigureAwait(false);
-            if (process.ExitCode != 0)
-                return $"The Ollama installer stopped with code {process.ExitCode}.";
+                await process.WaitForExitAsync(ct).ConfigureAwait(false);
+                if (process.ExitCode != 0)
+                    return $"The Ollama installer stopped with code {process.ExitCode}.";
+            }
         }
         catch (Exception ex)
         {
@@ -201,7 +212,54 @@ public sealed class OllamaInstaller
                 return null;
         }
 
-        return "Ollama is installed but does not answer yet. Start it from the Start menu.";
+        return _platform.OsId == "macos"
+            ? "Ollama is installed but does not answer yet. Open it from Applications."
+            : "Ollama is installed but does not answer yet. Start it from the Start menu.";
+    }
+
+    /// <summary>
+    /// Unpacks the verified Ollama.app into Applications and opens it; null when done, else what stopped it.
+    ///
+    /// ⚠ With macOS's own <c>ditto</c>, never ZipFile: an application bundle holds symbolic links, permissions and a
+    /// code signature over all of it, which a plain unzip loses — and macOS then refuses to open the app as damaged.
+    /// The system's Applications folder when the person may write there (an administrator account), else their own:
+    /// no password is ever asked for. Opening it is what starts its server and puts its icon in the menu bar.
+    /// </summary>
+    private static string? PlaceMacApp(string zip)
+    {
+        var system = "/Applications";
+        var folder = CanWrite(system)
+            ? system
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications");
+        var bundle = Path.Combine(folder, "Ollama.app");
+
+        // Never over an existing one (rule 2 above): the probe found nothing, so something there is not ours to replace
+        if (Directory.Exists(bundle))
+            return $"{Sanitize.Path(bundle)} already exists. Open it from Applications.";
+
+        Directory.CreateDirectory(folder);
+        if (!Commands.Run("/usr/bin/ditto", new[] { "-x", "-k", zip, folder }))
+            return $"Ollama could not be unpacked into {Sanitize.Path(folder)}. Details in the journal.";
+        if (!Commands.Run("/usr/bin/open", new[] { bundle }))
+            return $"Ollama was placed in {Sanitize.Path(folder)} but would not open. Open it from Applications.";
+        return null;
+    }
+
+    /// <summary>Whether this process may create something in <paramref name="folder"/>: asked of the folder itself, by trying.</summary>
+    private static bool CanWrite(string folder)
+    {
+        var probe = Path.Combine(folder, $".ugt-write-{Environment.ProcessId}");
+        try
+        {
+            Directory.CreateDirectory(probe);
+            Directory.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (Reading.WriteFailed(ex))
+        {
+            Journal.Note("OllamaInstaller.CanWrite", $"{Sanitize.Path(folder)}: {ex.GetType().Name} — Ollama goes in the person's own Applications folder");
+            return false;
+        }
     }
 
     /// <summary>Tag and asset sizes of the current release.</summary>

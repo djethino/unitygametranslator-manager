@@ -156,6 +156,7 @@ internal static class Program
         Run("TemplateInductionChecks.Names", TemplateInductionChecks.Names);
         Run("PassGuardChecks.Owing", PassGuardChecks.Owing);
         Run("PassGuardChecks.Announcing", PassGuardChecks.Announcing);
+        Run("OllamaProbeChecks.Finding", OllamaProbeChecks.Finding);
         Run("PassAskerChecks.Resuming", PassAskerChecks.Resuming);
         Run("ColdChainAnswersChecks.Asking", ColdChainAnswersChecks.Asking);
         Run("ColdChainAnswersChecks.State", ColdChainAnswersChecks.State);

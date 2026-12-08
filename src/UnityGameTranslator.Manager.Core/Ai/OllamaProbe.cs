@@ -69,6 +69,12 @@ public sealed class OllamaProbe
         }
         else
         {
+            // macOS: the application carries the command inside it, and the link it offers to put in /usr/local/bin is
+            // the person's choice (it asks for their password) — someone who declined it still has Ollama
+            if (_platform.OsId == "macos")
+                foreach (var bundle in MacAppBundles())
+                    yield return Path.Combine(bundle, "Contents", "Resources", "ollama");
+
             yield return "/usr/local/bin/ollama";
             yield return "/usr/bin/ollama";
 
@@ -76,6 +82,16 @@ public sealed class OllamaProbe
             yield return Path.Combine(home, ".local", "bin", "ollama");
             yield return Path.Combine(home, ".ollama", "bin", "ollama");
         }
+    }
+
+    /// <summary>
+    /// Where Ollama.app can live on macOS: the system's Applications folder (where its own download puts it, and where the
+    /// installer below puts it when that folder can be written), then the person's own (where the installer puts it otherwise).
+    /// </summary>
+    internal static IEnumerable<string> MacAppBundles()
+    {
+        yield return "/Applications/Ollama.app";
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications", "Ollama.app");
     }
 
     /// <summary>The executable name as it would appear in PATH.</summary>
@@ -91,7 +107,7 @@ public sealed class OllamaProbe
     {
         foreach (var candidate in CandidatePaths())
         {
-            if (File.Exists(candidate)) return candidate;
+            if (Present(candidate)) return candidate;
         }
 
         var path = Environment.GetEnvironmentVariable("PATH");
@@ -102,10 +118,22 @@ public sealed class OllamaProbe
         foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var candidate = Path.Combine(directory.Trim(), BinaryName);
-            if (File.Exists(candidate)) return candidate;
+            if (Present(candidate)) return candidate;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A program that can be run: the file, or the file a link leads to. ⚠ File.Exists answers true for a link whose target is gone, and
+    /// that is the ordinary state of a Mac where Ollama.app was put in the Trash: its /usr/local/bin/ollama link stays behind
+    /// (measured on the macOS VM, 2026-12-08). Counted as installed, it was started, failed, and installing was never offered.
+    /// </summary>
+    public static bool Present(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) return false;
+        return file.LinkTarget is null || file.ResolveLinkTarget(returnFinalTarget: true)?.Exists == true;
     }
 
     /// <summary>
@@ -142,10 +170,13 @@ public sealed class OllamaProbe
     /// show for it: it outlives our own window and the only way left to stop it is the task
     /// manager, which is a poor trade for a tool meant to make this easy.
     ///
+    /// On macOS it is Ollama.app, which puts its icon in the menu bar and starts the server itself.
+    ///
     /// Linux has no such application at all — Ollama ships no GUI there.
     /// </summary>
     private string? FindDesktopApp()
     {
+        if (_platform.OsId == "macos") return MacAppBundles().FirstOrDefault(Directory.Exists);
         if (_platform.OsId != "windows") return null;
 
         var binary = FindExecutable();
@@ -209,19 +240,24 @@ public sealed class OllamaProbe
             var target = app ?? executablePath;
 
             howToStop = app is not null
-                ? "Right-click the Ollama icon next to the clock and choose Quit."
+                ? _platform.OsId == "macos"
+                    ? "Click the Ollama icon in the menu bar and choose Quit Ollama."
+                    : "Right-click the Ollama icon next to the clock and choose Quit."
                 : _platform.OsId == "windows"
                     ? "End \"ollama.exe\" in Task Manager. It runs in the background with no icon."
                     : "Run \"pkill ollama\". It runs in the background.";
 
             try
             {
+                // An application bundle is a folder, not a program: macOS opens it with « open », as a double-click would
+                var bundle = app is not null && _platform.OsId == "macos";
                 var start = new ProcessStartInfo
                 {
-                    FileName = target,
+                    FileName = bundle ? "open" : target,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
+                if (bundle) start.ArgumentList.Add(target);
 
                 // The desktop app starts the server itself; only the bare binary needs telling.
                 if (app is null) start.ArgumentList.Add("serve");

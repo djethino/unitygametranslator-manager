@@ -225,26 +225,48 @@ public static class Http
     /// by the system, and the read that was waiting on it fails instead of waiting for ever. It costs nothing of the server and says nothing about how long an answer may take: an end
     /// that is there and merely slow answers the system's ask. Without it a read waits two hours before the system looks (its default), on an answer read with no time limit.
     /// </summary>
+    /// <remarks>
+    /// ⚠ The name is resolved HERE and each address gets a socket of its own, connected to an <see cref="IPEndPoint"/>. Connecting one socket to the
+    /// <see cref="DnsEndPoint"/> after the keep-alive options are set fails on macOS for every address, even 127.0.0.1 with a server listening
+    /// (« Sockets on this platform are invalid for use after a failed connection attempt », measured on the macOS VM 2026-12-08: no local AI server
+    /// was ever found there). And macOS never lets a socket try again after a failed connect, so the next address needs a new one.
+    /// </remarks>
     private static SocketsHttpHandler Watched() => new()
     {
         ConnectCallback = async (context, ct) =>
         {
-            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
-            try
+            var target = context.DnsEndPoint;
+            var addresses = IPAddress.TryParse(target.Host, out var literal)
+                ? new[] { literal }
+                : await Dns.GetHostAddressesAsync(target.Host, ct).ConfigureAwait(false);
+
+            System.Net.Sockets.SocketException? refused = null;
+            foreach (var address in addresses)
             {
-                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket, System.Net.Sockets.SocketOptionName.KeepAlive, true);
-                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveTime, KeepAliveAfterSeconds);
-                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveInterval, KeepAliveEverySeconds);
-                socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveRetryCount, KeepAliveAsks);
-                await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
-                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+                var socket = new System.Net.Sockets.Socket(address.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket, System.Net.Sockets.SocketOptionName.KeepAlive, true);
+                    socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveTime, KeepAliveAfterSeconds);
+                    socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveInterval, KeepAliveEverySeconds);
+                    socket.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Tcp, System.Net.Sockets.SocketOptionName.TcpKeepAliveRetryCount, KeepAliveAsks);
+                    await socket.ConnectAsync(new IPEndPoint(address, target.Port), ct).ConfigureAwait(false);
+                    return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+                }
+                catch (System.Net.Sockets.SocketException ex)
+                {
+                    // this address did not answer: the next one is tried, and the last refusal goes on to the caller, who says it (Describe)
+                    socket.Dispose();
+                    refused = ex;
+                }
+                catch
+                {
+                    // anything else (a cancellation) ends the connection here: the socket is given back and the failure goes on to the caller
+                    socket.Dispose();
+                    throw;
+                }
             }
-            catch
-            {
-                // the connection never opened: the socket is given back and the failure goes on to the caller, who says it (Describe)
-                socket.Dispose();
-                throw;
-            }
+            throw refused ?? new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound);
         },
     };
 

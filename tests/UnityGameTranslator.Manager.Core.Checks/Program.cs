@@ -72,6 +72,7 @@ internal static class Program
         Run("MacChecks.WhatAMacBinaryRunsAs", MacChecks.WhatAMacBinaryRunsAs);
         Run("MacChecks.WhatABundleSays", MacChecks.WhatABundleSays);
         Run("MacChecks.AGameInABundle", MacChecks.AGameInABundle);
+        Run("MacChecks.BepInExIl2CppOnAMac", MacChecks.BepInExIl2CppOnAMac);
         Run("WinePrefixChecks.WhatThePrefixHolds", WinePrefixChecks.WhatThePrefixHolds);
         Run("WinePrefixChecks.WhatASharedBottleHolds", WinePrefixChecks.WhatASharedBottleHolds);
         Run("MacChecks.HowTheMacAppUpdates", MacChecks.HowTheMacAppUpdates);
@@ -90,6 +91,7 @@ internal static class Program
         Run("DetectionChecks.WhatMakesAFolderAGame", DetectionChecks.WhatMakesAFolderAGame);
         Run("DetectionChecks.HowFarBelowAFolderWeLook", DetectionChecks.HowFarBelowAFolderWeLook);
         Run("DetectionChecks.OneFolderThroughTwoDoors", DetectionChecks.OneFolderThroughTwoDoors);
+        Run("DetectionChecks.ABundleWithItsDataLinkedBeside", DetectionChecks.ABundleWithItsDataLinkedBeside);
         Run("LinuxIconChecks.WhereALinuxGameKeepsItsIcon", LinuxIconChecks.WhereALinuxGameKeepsItsIcon);
         Run("DetectionChecks.WhatAStoreManifestNames", DetectionChecks.WhatAStoreManifestNames);
         Run("RuntimeLibrariesChecks.WhatAGameLacks", RuntimeLibrariesChecks.WhatAGameLacks);

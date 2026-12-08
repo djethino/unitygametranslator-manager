@@ -223,6 +223,13 @@ public sealed class GameInstall
 
     public GameArchitecture Architecture { get; set; } = GameArchitecture.Unknown;
 
+    /// <summary>
+    /// macOS: every architecture the game's binary holds, <see cref="Architecture"/> being the one the system picks.
+    /// An Apple Silicon machine can also run the x86_64 slice through Rosetta, which is how a loader that exists only
+    /// for Intel still fits (NativeLaunch.CanStartAsX64). Empty elsewhere.
+    /// </summary>
+    public IReadOnlyList<GameArchitecture> MacSlices { get; set; } = [];
+
     /// <summary>The &lt;Game&gt;_Data folder, when found.</summary>
     public string? DataDirectory { get; set; }
 

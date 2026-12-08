@@ -121,7 +121,9 @@ public static class NativeLaunch
     /// ⚠ Before the copy on purpose: the receipt records each file's hash as copied, and
     /// uninstall keeps a file whose hash no longer matches, taking it for the person's own edit.
     /// </summary>
-    public static void PrepareExtracted(string extractedRoot, LoaderDescriptor loader, GameInstall game)
+    /// <param name="assetArch">The architecture of the archive installed ("x64", "universal"…): under Rosetta it is
+    /// what the game must run as, not the slice the system would pick.</param>
+    public static void PrepareExtracted(string extractedRoot, LoaderDescriptor loader, GameInstall game, string assetArch)
     {
         if (!IsBepInEx(loader)) return;
 
@@ -136,10 +138,28 @@ public static class NativeLaunch
         var named = $"executable_name=\"{MovedPathOf(startFile)}\"";
         text = text.Substring(0, index) + named + text.Substring(index + empty.Length);
 
-        if (InsideBundle(startFile)) text = WithArchPreference(text, game.Architecture);
+        if (InsideBundle(startFile))
+            text = WithArchPreference(text, RunsUnderRosetta(game, assetArch) ? GameArchitecture.X64 : game.Architecture);
 
         File.WriteAllText(script, text);
     }
+
+    /// <summary>
+    /// 🍎 Whether the loader's start path can make macOS run the game's x86_64 slice: BepInEx's script starts the
+    /// game through <c>arch</c> with a preference (<see cref="WithArchPreference"/>). MelonLoader's start file sets a
+    /// preload and execs the binary, which then runs as the system picks — not this.
+    /// </summary>
+    public static bool CanStartAsX64(LoaderDescriptor loader) => IsBepInEx(loader);
+
+    /// <summary>
+    /// 🍎 Whether a loader archive of <paramref name="assetArch"/> means running this game through Rosetta: an Apple
+    /// Silicon machine (the system picks arm64), a game that also holds an x86_64 slice, and an Intel-only archive.
+    ///
+    /// ⚠ BepInEx 6 publishes its macOS builds for Intel only (be.793, 2026-12-08), Mono and IL2CPP alike. Untested on a
+    /// real Apple Silicon Mac when written: the Rosetta path is what such a Mac would take, and nothing else would load.
+    /// </summary>
+    public static bool RunsUnderRosetta(GameInstall game, string assetArch) =>
+        assetArch == "x64" && game.Architecture == GameArchitecture.Arm64 && game.MacSlices.Contains(GameArchitecture.X64);
 
     /// <summary>
     /// 🍎 BepInEx's macOS script (from 5.4.23.6) always starts the game through `arch`, with

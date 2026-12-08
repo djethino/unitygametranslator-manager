@@ -509,6 +509,21 @@ public sealed class InstallEngine
                 }
             }
 
+            // Native macOS IL2CPP under BepInEx 6: the links and the setting its archive does not bring
+            // (MacIl2CppLayout). Also on a plugin-only update, like the start file.
+            receipt.MacLayout = existing?.MacLayout;
+            if (MacIl2CppLayout.Applies(plan.Game, plan.Loader, _platform.OsId) && receipt.Loader is { InstalledByUs: true })
+            {
+                try
+                {
+                    receipt.MacLayout = MacIl2CppLayout.Apply(plan.Game, receipt.MacLayout);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Status?.Invoke($"Could not prepare the game folder for BepInEx: {e.Message}");
+                }
+            }
+
             ReceiptStore.Write(plan.Game.Path, receipt);
 
             // ⚠ Beside the receipt, never instead of it: this one survives the uninstall, so the
@@ -589,7 +604,7 @@ public sealed class InstallEngine
         // by the same rule either way, so a 32-bit game cannot be handed a 64-bit loader through
         // whichever path happens to be taken.
         var archives = plan.Build?.Assets ?? plan.Loader.Assets;
-        var asset = inventory.FindAsset(archives, plan.Game)
+        var asset = inventory.FindAsset(archives, plan.Game, NativeLaunch.CanStartAsX64(plan.Loader))
             ?? throw new InvalidOperationException(
                 $"No {plan.Loader.Display} build for this system and architecture.");
 
@@ -617,7 +632,7 @@ public sealed class InstallEngine
         // A native Linux game starts its loader through a preload (NativeLaunch): readied in the
         // staging copy, so the receipt records the file as it lands.
         var native = NativeLaunch.Applies(plan.Game, _platform.OsId);
-        if (native) NativeLaunch.PrepareExtracted(archive.ExtractedPath, plan.Loader, plan.Game);
+        if (native) NativeLaunch.PrepareExtracted(archive.ExtractedPath, plan.Loader, plan.Game, asset.Arch);
 
         CopyTree(archive.ExtractedPath, "", files);
 

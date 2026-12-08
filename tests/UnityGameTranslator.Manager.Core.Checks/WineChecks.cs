@@ -56,7 +56,7 @@ internal static class NativeLaunchChecks
         try
         {
             File.WriteAllText(Path.Combine(staging, NativeLaunch.BepInExScript), "#!/bin/sh\nexecutable_name=\"\"\nexit 0\n");
-            NativeLaunch.PrepareExtracted(staging, bepinex, steamGame);
+            NativeLaunch.PrepareExtracted(staging, bepinex, steamGame, "x64");
             var text = File.ReadAllText(Path.Combine(staging, NativeLaunch.BepInExScript));
             Program.Check(text.Contains("executable_name=\"Game.ugt\"") && text.StartsWith("#!/bin/sh\n"),
                 "the script is given the game's renamed executable, nothing else changed",

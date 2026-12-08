@@ -184,6 +184,76 @@ internal static class MacChecks
         }
     }
 
+    /// <summary>A native macOS IL2CPP game under BepInEx 6: what its archive lacks, and Rosetta on Apple Silicon.</summary>
+    internal static void BepInExIl2CppOnAMac()
+    {
+        Program.Section("A macOS IL2CPP game under BepInEx 6: links, setting, Rosetta");
+
+        var links = MacIl2CppLayout.LinksFor("My Game.app", "My Game.app/Contents/MacOS/My Game");
+        Program.Check(links.Count == 2
+                      && links[0] is { Path: "My Game_Data", Target: "My Game.app/Contents/Resources/Data" }
+                      && links[1] is { Path: "GameAssembly.dylib", Target: "My Game.app/Contents/Frameworks/GameAssembly.dylib" },
+            "the data folder is linked under the name BepInEx derives from the moved binary",
+            "BepInEx looks for <ProcessName>_Data beside the bundle; the process is \"My Game.ugt\", so \"My Game\"");
+
+        const string cfg = "[Caching]\nEnableAssemblyCache = true\n\n[IL2CPP]\n## comment\nScanMethodRefs = true\n";
+        var (set, previous) = MacIl2CppLayout.SetValue(cfg, "IL2CPP", "ScanMethodRefs", "false");
+        var (created, none) = MacIl2CppLayout.SetValue(null, "IL2CPP", "ScanMethodRefs", "false");
+        Program.Check(previous == "true" && MacIl2CppLayout.ValueOf(set, "IL2CPP", "ScanMethodRefs") == "false"
+                      && MacIl2CppLayout.SetValue(set, "IL2CPP", "ScanMethodRefs", previous!).Text == cfg
+                      && none is null && created == "[IL2CPP]\nScanMethodRefs = false\n"
+                      && MacIl2CppLayout.ValueOf(MacIl2CppLayout.RemoveKey(created, "IL2CPP", "ScanMethodRefs"), "IL2CPP", "ScanMethodRefs") is null,
+            "ScanMethodRefs is set, then put back as it was — or removed when it was absent",
+            "the generator fails on a universal GameAssembly; the setting goes with our loader");
+
+        Program.Check(MacIl2CppLayout.ValueOf("[Other]\nScanMethodRefs = true\n", "IL2CPP", "ScanMethodRefs") is null,
+            "a key of the same name in another section is not ours",
+            "BepInEx.cfg is read section by section");
+
+        Program.Check(MacIl2CppLayout.SettingsFor(false) is [("Logging", "UnityLogListening", "false")]
+                      && MacIl2CppLayout.SettingsFor(true).Count == 2,
+            "Unity's log relay is turned off on every such game, method scanning only when GameAssembly is universal",
+            "BepInEx registers the relay's type before UGT Mod can show Il2CppInterop the game's module, and the game stops");
+
+        var root = Path.Combine(Path.GetTempPath(), "ugt-maclayout-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var config = Path.Combine(root, MacIl2CppLayout.ConfigFile);
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            File.WriteAllText(config, "[IL2CPP]\nScanMethodRefs = true\n\n[Logging]\nUnityLogListening = false\n");
+            var record = new ReceiptMacLayout
+            {
+                Settings =
+                [
+                    new ReceiptSetting { Section = "IL2CPP", Key = "ScanMethodRefs", Value = "false", Previous = "true" },
+                    new ReceiptSetting { Section = "Logging", Key = "UnityLogListening", Value = "false", Previous = null },
+                ],
+            };
+            var removed = new List<string>();
+            var kept = new List<string>();
+            MacIl2CppLayout.Remove(root, record, removed, kept);
+            var after = File.ReadAllText(config);
+            Program.Check(kept.Count == 1 && kept[0].Contains("ScanMethodRefs = true") && removed.Count == 1
+                          && MacIl2CppLayout.ValueOf(after, "IL2CPP", "ScanMethodRefs") == "true"
+                          && MacIl2CppLayout.ValueOf(after, "Logging", "UnityLogListening") is null,
+                "uninstall takes back each setting on its own: one changed since is left and said, one that was absent goes",
+                "the person's own value is never overwritten by ours being taken back");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        GameInstall Game(GameArchitecture runsAs, params GameArchitecture[] slices) =>
+            new() { Name = "g", Path = "g", Architecture = runsAs, MacSlices = slices };
+        Program.Check(NativeLaunch.RunsUnderRosetta(Game(GameArchitecture.Arm64, GameArchitecture.X64, GameArchitecture.Arm64), "x64")
+                      && !NativeLaunch.RunsUnderRosetta(Game(GameArchitecture.Arm64, GameArchitecture.Arm64), "x64")
+                      && !NativeLaunch.RunsUnderRosetta(Game(GameArchitecture.X64, GameArchitecture.X64, GameArchitecture.Arm64), "x64")
+                      && !NativeLaunch.RunsUnderRosetta(Game(GameArchitecture.Arm64, GameArchitecture.X64, GameArchitecture.Arm64), "universal"),
+            "an Intel-only loader on Apple Silicon runs the game's x86_64 slice through Rosetta — when it has one",
+            "BepInEx 6 publishes its macOS builds for Intel only; an arm64-only game cannot take it");
+    }
+
     /// <summary>UGT Manager updating itself on a Mac: which archive, and the bundle swapped whole.</summary>
     internal static void HowTheMacAppUpdates()
     {

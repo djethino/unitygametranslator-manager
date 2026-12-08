@@ -31,6 +31,9 @@ public sealed class Receipt
     /// <summary>The start file put in place of a native Linux game's executable (Install/NativeLaunch). Null otherwise.</summary>
     [JsonPropertyName("start_file")] public ReceiptStartFile? StartFile { get; set; }
 
+    /// <summary>The links and the setting a native macOS IL2CPP game needs under BepInEx 6 (Install/MacIl2CppLayout). Null otherwise.</summary>
+    [JsonPropertyName("mac_layout")] public ReceiptMacLayout? MacLayout { get; set; }
+
     /// <summary>"none" | "reused_existing" | "started_existing" | "installed_official" | "installed_portable".</summary>
     [JsonPropertyName("ollama_action")] public string OllamaAction { get; set; } = "none";
 
@@ -180,4 +183,34 @@ public sealed class ReceiptStartFile
 
     /// <summary>The name the game's own executable was given, beside it.</summary>
     [JsonPropertyName("moved_to")] public string MovedTo { get; set; } = "";
+}
+
+public sealed class ReceiptMacLayout
+{
+    /// <summary>The symbolic links we created at the game root.</summary>
+    [JsonPropertyName("links")] public List<ReceiptLink> Links { get; set; } = new();
+
+    /// <summary>The keys we set in BepInEx/config/BepInEx.cfg.</summary>
+    [JsonPropertyName("settings")] public List<ReceiptSetting> Settings { get; set; } = new();
+}
+
+public sealed class ReceiptSetting
+{
+    [JsonPropertyName("section")] public string Section { get; set; } = "";
+    [JsonPropertyName("key")] public string Key { get; set; } = "";
+
+    /// <summary>What we wrote: a different value found at uninstall was changed since, and is left.</summary>
+    [JsonPropertyName("value")] public string Value { get; set; } = "";
+
+    /// <summary>The value it held before; null when the line was absent, and uninstall removes it.</summary>
+    [JsonPropertyName("previous")] public string? Previous { get; set; }
+}
+
+public sealed class ReceiptLink
+{
+    /// <summary>The link, relative to the game root.</summary>
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+
+    /// <summary>What it points to, relative to the game root — as written in the link.</summary>
+    [JsonPropertyName("target")] public string Target { get; set; } = "";
 }

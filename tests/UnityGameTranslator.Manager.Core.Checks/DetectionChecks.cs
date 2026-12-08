@@ -118,6 +118,45 @@ internal static class DetectionChecks
             "written per call site it was 2 three times and 1 for GOG, for no reason anybody gave");
     }
 
+    /// <summary>
+    /// A folder link to test with. On Windows a junction: a symbolic link needs Developer Mode, a junction nothing,
+    /// and .NET reports both through LinkTarget.
+    /// </summary>
+    private static void LinkFolder(string link, string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            mklink.WaitForExit();
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(link, target);
+        }
+    }
+
+    internal static void ABundleWithItsDataLinkedBeside()
+    {
+        Program.Section("A macOS bundle whose data is linked beside it stays a bundle");
+
+        using var sandbox = new Sandbox();
+        var folder = sandbox.Folder("Game");
+        sandbox.File(folder, "Game.app/Contents/Resources/Data/globalgamemanagers");
+        var data = Path.Combine(folder, "Game.app", "Contents", "Resources", "Data");
+        var link = Path.Combine(folder, "Game_Data");
+        LinkFolder(link, data);
+
+        Program.Check(new DirectoryInfo(link).LinkTarget is not null,
+            "a link can be made to test with",
+            "without one the case below would pass for the wrong reason");
+
+        Program.Check(UnityGameProbe.FindDataDirectory(folder) == data,
+            "the data folder is the bundle's, not the link BepInEx 6 needs beside it",
+            "read through the link, the game had no executable: no architecture, no mod found, refused");
+    }
+
     internal static void OneFolderThroughTwoDoors()
     {
         Program.Section("One folder reached through a link is one folder");
@@ -130,19 +169,7 @@ internal static class DetectionChecks
         sandbox.File(real, "steamapps/common/Game/Game_Data/globalgamemanagers");
         var door = Path.Combine(sandbox.Folder("dot-steam"), "steam");
 
-        // On Windows a junction: a symbolic link needs Developer Mode, a junction nothing, and .NET
-        // reports both through LinkTarget — the path RealPath reads.
-        if (OperatingSystem.IsWindows())
-        {
-            using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                "cmd.exe", $"/c mklink /J \"{door}\" \"{real}\"")
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
-            mklink.WaitForExit();
-        }
-        else
-        {
-            Directory.CreateSymbolicLink(door, real);
-        }
+        LinkFolder(door, real);
 
         Program.Check(new DirectoryInfo(door).LinkTarget is not null,
             "a link can be made to test with",

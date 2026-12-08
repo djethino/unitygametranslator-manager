@@ -808,7 +808,8 @@ public sealed class GameInventory
     /// the only offer (2026-12-08). The install already took the resolved build (InstallLoaderAsync): choosing and
     /// installing now read the same list.
     public LoaderAsset? FindAsset(LoaderDescriptor descriptor, GameInstall game) =>
-        FindAsset(LoaderBuildResolver.Known(descriptor, BepInEx6Channel)?.Assets ?? descriptor.Assets, game);
+        FindAsset(LoaderBuildResolver.Known(descriptor, BepInEx6Channel)?.Assets ?? descriptor.Assets, game,
+                  Install.NativeLaunch.CanStartAsX64(descriptor));
 
     /// <summary>
     /// The same rule, applied to any list of archives.
@@ -818,7 +819,10 @@ public sealed class GameInventory
     /// disagree, and the disagreement would be an x86 game handed an x64 loader — the exact
     /// failure the refusal below was written to stop.
     /// </summary>
-    public LoaderAsset? FindAsset(IReadOnlyList<LoaderAsset> assets, GameInstall game)
+    /// <param name="canStartAsX64">
+    /// Whether this loader's start path can make macOS run the game's x86_64 slice (NativeLaunch.CanStartAsX64).
+    /// </param>
+    public LoaderAsset? FindAsset(IReadOnlyList<LoaderAsset> assets, GameInstall game, bool canStartAsX64)
     {
         // 🔴 By the BUILD, not by where it was found (2026-09-28): a Windows build from Heroic,
         // Lutris or Bottles runs through Wine exactly like a Proton one, and was handed the Linux
@@ -843,7 +847,10 @@ public sealed class GameInventory
 
         return assets.FirstOrDefault(a =>
                    a.Os == os && (a.Arch == wanted || a.Arch == "universal"))
-               ?? assets.FirstOrDefault(a => a.Os == os && a.Arch == "universal");
+               ?? assets.FirstOrDefault(a => a.Os == os && a.Arch == "universal")
+               ?? (canStartAsX64 && NativeLaunch.RunsUnderRosetta(game, "x64")
+                   ? assets.FirstOrDefault(a => a.Os == os && a.Arch == "x64")
+                   : null);
     }
 
     private string? ResolvePluginBuild(LoaderDescriptor descriptor, UnityRuntime runtime)

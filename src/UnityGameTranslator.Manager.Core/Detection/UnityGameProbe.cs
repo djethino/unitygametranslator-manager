@@ -66,6 +66,7 @@ public static partial class UnityGameProbe
         game.Runtime = DetectRuntime(folder, dataDir);
         game.UnityVersion = DetectUnityVersion(folder, dataDir);
         game.Architecture = DetectArchitecture(folder, executable);
+        game.MacSlices = MacSlicesOf(executable);
 
         return game;
     }
@@ -338,6 +339,7 @@ public static partial class UnityGameProbe
         {
             foreach (var dir in Directory.EnumerateDirectories(folder, "*_Data"))
             {
+                if (IsLinkIntoABundle(folder, dir)) continue;
                 if (HoldsEngine(dir)) return dir;
             }
         }
@@ -356,6 +358,16 @@ public static partial class UnityGameProbe
         }
         return null;
     }
+
+    /// <summary>
+    /// A &lt;Game&gt;_Data that is a link to a bundle's own data — what BepInEx 6 needs on macOS and the
+    /// Manager puts there (<see cref="Install.MacIl2CppLayout"/>). Read through, it holds the engine, and the game
+    /// became a flat-folder game with no executable: no architecture, no mod found, refused (VM, 2026-12-08).
+    /// The bundle stays the game.
+    /// </summary>
+    private static bool IsLinkIntoABundle(string folder, string dir) =>
+        new DirectoryInfo(dir).LinkTarget is { } target
+        && MacBundle.BundleOfDataDirectory(Path.GetFullPath(Path.Combine(folder, target))) is not null;
 
     /// <summary>Whether a &lt;Game&gt;_Data folder still carries something Unity itself wrote.</summary>
     private static bool HoldsEngine(string dataDir)
@@ -550,6 +562,11 @@ public static partial class UnityGameProbe
         }
         return null;
     }
+
+    private static IReadOnlyList<GameArchitecture> MacSlicesOf(string? executable) =>
+        executable is not null && MacBundle.IsBundleName(executable) && MacBundle.ExecutablePath(executable) is { } binary
+            ? MachOFile.ReadArchitectures(Install.NativeLaunch.GameBinaryOf(binary))
+            : [];
 
     private static GameArchitecture DetectArchitecture(string folder, string? executable)
     {

@@ -1403,8 +1403,6 @@ public sealed class SettingsWindow : Window
                                       sameLanguage ? Tone.Neutral : Tone.Warning));
         }
 
-        var progress = Note("");
-
         // 🔴 Where these names come from, said once, above the table — and only where it changes
         // what the reader can do. On Ollama the names ARE the download, so naming them would be
         // noise; anywhere else they are a shopping list to take elsewhere, and a table of models
@@ -1416,8 +1414,7 @@ public sealed class SettingsWindow : Window
                 + "server, install the model your usual way; it then appears in the Model list."));
         }
 
-        content.Children.Add(ModelTable(candidates, vram, serverUrl, progress, canDownload));
-        content.Children.Add(progress);
+        content.Children.Add(ModelTable(candidates, vram, serverUrl, canDownload));
 
         // An expander rather than a block dropped on the screen: it opens where it is relevant and
         // — the part that was missing — closes again. Open by itself only when there is nothing
@@ -1468,7 +1465,7 @@ public sealed class SettingsWindow : Window
     /// LM Studio is entitled to them. Only the one-click fetch is Ollama's.
     /// </param>
     private Control ModelTable(IReadOnlyList<ModelNote> candidates, long? vram,
-                               string serverUrl, TextBlock progress, bool canDownload)
+                               string serverUrl, bool canDownload)
     {
         var grid = new Grid
         {
@@ -1674,7 +1671,7 @@ public sealed class SettingsWindow : Window
                 take.Click += async (_, _) =>
                 {
                     take.IsEnabled = false;
-                    await PullModelAsync(serverUrl, candidate.Pull!, progress);
+                    await PullModelAsync(serverUrl, candidate.Pull!, candidate.DownloadGb, details);
                     take.IsEnabled = true;
                 };
 
@@ -1687,47 +1684,86 @@ public sealed class SettingsWindow : Window
         return grid;
     }
 
-    /// <summary>Pulls one model, saying where it is up to the whole way.</summary>
-    private async Task PullModelAsync(string serverUrl, string model, TextBlock progress)
+    /// <summary>
+    /// Pulls one model, saying where it is up to the whole way — under the Download button of its own row (<paramref name="row"/>),
+    /// where the eye is. 🔴 They used to go to the end of the Ollama panel and to the foot of the table, out of view on a long
+    /// list: the person clicked and saw nothing move (user, 2026-12-08). The window is now brought to the gear, and left to the
+    /// person as soon as they scroll (<see cref="ScrollFollow"/>).
+    /// </summary>
+    private async Task PullModelAsync(string serverUrl, string model, double? candidateSize, StackPanel row)
     {
+        // what an earlier try left under this row (its failure and its Try again) goes: this try says its own
+        foreach (var stale in row.Children.Where(c => c.Tag as string == PullTag).ToList()) row.Children.Remove(stale);
+
         var puller = new OllamaModelPuller(serverUrl);
 
+        // Several gigabytes: the bar and its size answer "how far", the gear answers "is it still
+        // going" during the stretches where nothing moves (the check of the digest at the end).
+        // The size of the whole model, before Ollama has said anything: the catalogue's figure, shown in the table's Download column.
+        var announced = candidateSize is { } gb ? $" ({gb:F1} GB)" : "";
+        var pulling = new SpinningGear($"Downloading {model}{announced}...") { Tag = PullTag, Detail = "Starting..." };
+        var bar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, IsIndeterminate = true, Tag = PullTag };
+
+        // Ollama reports each layer on its own ("pulling <digest>", completed of total), one after the other: a bar fed with
+        // the line in hand would fill for the big layer, then start again from nothing for each small one. Summed by layer,
+        // it moves once, from 0 to the whole model.
+        var layers = new Dictionary<string, (long Done, long Total)>();
         puller.Progress += (status, done, total) => Dispatcher.UIThread.Post(() =>
-            progress.Text = done is { } d && total is { } t && t > 0
-                ? $"{status} — {d / 1024.0 / 1024 / 1024:F1} of {t / 1024.0 / 1024 / 1024:F1} GB"
-                : status);
-
-        Ui.Say(progress, "Starting...");
-
-        // Several gigabytes: the byte counter answers "how far", the gear answers "is it still
-        // going" during the stretches where the counter does not move.
-        var pulling = new SpinningGear($"Downloading {model}...");
-        _ollamaPanel.Children.Add(pulling);
+        {
+            if (total is { } t && t > 0) layers[status] = (done ?? 0, t);
+            var sumTotal = layers.Values.Sum(l => l.Total);
+            if (sumTotal == 0 || total is null)
+            {
+                // the steps with no size (the manifest, the check of the digest, writing it): their name, the bar waits
+                pulling.Detail = status;
+                bar.IsIndeterminate = sumTotal == 0;
+                return;
+            }
+            var sumDone = layers.Values.Sum(l => l.Done);
+            bar.IsIndeterminate = false;
+            bar.Value = (double)sumDone / sumTotal;
+            pulling.Detail = $"{Gb(sumDone):F1} of {Gb(sumTotal):F1} GB ({100.0 * sumDone / sumTotal:F0}%)";
+        });
+        row.Children.Add(pulling);
+        row.Children.Add(bar);
+        var follow = new ScrollFollow();
+        follow.Start(row);
+        follow.Show(bar);
 
         var failure = await puller.PullAsync(model);
-        _ollamaPanel.Children.Remove(pulling);
 
         if (failure is null)
         {
-            Ui.Say(progress, "Downloaded. Refreshing the model list...");
+            // the gear stays while the list is searched again, which redraws it: the row and its gear go with it
+            pulling.Detail = "Downloaded. Refreshing the model list...";
             _aiServers.Forget();
             await DiscoverAsync();
             Select(_aiModel, model);
             return;
         }
 
-        Ui.Say(progress, failure, Tone.Error);
+        row.Children.Remove(pulling);
+        row.Children.Remove(bar);
+        var said = Note(failure, Tone.Error);
+        said.Tag = PullTag;
+        row.Children.Add(said);
 
         // Never a dead end: a download cut off by a firewall or a dropped line resumes where it
         // stopped, and the person has to be able to say so from here.
-        var retry = new Button { Content = "Try again", FontSize = 12 };
+        var retry = new Button { Content = "Try again", FontSize = 12, Tag = PullTag, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
         retry.Click += async (_, _) =>
         {
             retry.IsEnabled = false;
-            await PullModelAsync(serverUrl, model, progress);
+            await PullModelAsync(serverUrl, model, candidateSize, row);
         };
-        _ollamaPanel.Children.Add(retry);
+        row.Children.Add(retry);
     }
+
+    // marks what a model download put under its row, so the next try can take it away
+    private const string PullTag = "model-pull";
+
+    // decimal gigabytes, as Ollama's own site and command line count them (and so the catalogue's figure in the Download column)
+    private static double Gb(long bytes) => bytes / 1e9;
 
     /// <summary>
     /// Checks that the address answers, before anything else is attempted.

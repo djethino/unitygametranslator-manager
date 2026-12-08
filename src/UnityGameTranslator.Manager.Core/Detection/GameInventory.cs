@@ -801,8 +801,14 @@ public sealed class GameInventory
     /// The archive matching this OS and architecture. Under Proton we deliberately pick the
     /// Windows build: the game is a Windows binary, so the loader must be one too.
     /// </summary>
+    ///
+    /// 🔴 The archives of the build that would be INSTALLED (the channel's, once resolved), the catalogue's pinned ones only
+    /// when nothing has been resolved yet. Read from the pinned list alone, BepInEx 6 was left out on macOS IL2CPP — its
+    /// pre.2 release has no such archive, its Bleeding Edge builds do — and MelonLoader, which cannot finish there, was
+    /// the only offer (2026-12-08). The install already took the resolved build (InstallLoaderAsync): choosing and
+    /// installing now read the same list.
     public LoaderAsset? FindAsset(LoaderDescriptor descriptor, GameInstall game) =>
-        FindAsset(descriptor.Assets, game);
+        FindAsset(LoaderBuildResolver.Known(descriptor, BepInEx6Channel)?.Assets ?? descriptor.Assets, game);
 
     /// <summary>
     /// The same rule, applied to any list of archives.

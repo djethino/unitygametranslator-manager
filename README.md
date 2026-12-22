@@ -12,7 +12,7 @@ translation before you play, from the game's own files ([Smart](#smart), in beta
 > **Status: beta**, like the rest of the project. It finds games, installs and removes the mod
 > and its loader, writes your settings into each game and fetches community translations — all of
 > it against real games, not fixtures. The Windows build is not signed with a paid certificate.
-> Smart and macOS are newer still: they are in the [beta version](#beta-version) only.
+> [Smart](#smart) and macOS are the newest parts, and the least tested.
 
 ## Why
 
@@ -44,8 +44,8 @@ can: **whether the community has already translated this game**.
 
 ## Smart
 
-> **Smart is in beta.** It comes with the beta versions of UGT Manager and UGT Mod, and it needs
-> both: an older mod cannot read a translation made with Smart. See [Beta version](#beta-version).
+> **Smart is in beta.** It is new and still being tested: check the result in your game. UGT Mod must
+> be up to date: an older version cannot read a translation made with Smart.
 
 The mod translates a game **while you play**: a text is translated when it first appears. Smart is
 the other way, and it runs in UGT Manager **before you play**, with an AI model of your choice:
@@ -89,21 +89,6 @@ model has the whole card, so a bigger one fits.
 - Require an account: finding, downloading and installing translations is anonymous. Signing in
   exists, and is only ever needed to publish your own — the tool is complete without it
 
-## Beta version
-
-Smart and the macOS app are in the beta version for now. Two ways to get it:
-
-- **You already have UGT Manager**: open **Settings**, set **Update channel** to **Beta (test
-  releases)**, press **Apply**, then **Check now**.
-- **You do not have it yet**: on the
-  [releases page](https://github.com/djethino/unitygametranslator-manager/releases), take the
-  newest release marked **Pre-release**.
-
-Then do the same for the mod: in **Mod defaults**, set **Update channel** to **Beta (test
-releases)** and press **Apply**. UGT Manager offers the beta of UGT Mod for your games.
-
-To go back, set both channels to **Stable**: you get the next stable releases.
-
 ## Install
 
 Download the file for your system from the
@@ -113,7 +98,7 @@ Download the file for your system from the
 - **Linux, SteamOS, Bazzite**: the `.AppImage`. Allow it to run as a program (in Dolphin:
   Properties → Permissions → "Is executable"; or `chmod +x`), then open it. The `.tar.gz` holds
   the same program without the AppImage wrapper.
-- **macOS** ([beta version](#beta-version) only for now): the `osx-arm64.tar.gz` for a Mac with Apple Silicon (M1 and later), the
+- **macOS**: the `osx-arm64.tar.gz` for a Mac with Apple Silicon (M1 and later), the
   `osx-x64.tar.gz` for an Intel Mac. Double-click it to unpack, move **UGT Manager** to the
   Applications folder, then open it.
 
@@ -133,8 +118,8 @@ See [Supported systems](#supported-systems).
 > click **Open Anyway** next to UGT Manager and enter your password. This is needed once: the
 > updates UGT Manager downloads itself open without it.
 
-The whole project is young — the mod and the site as much as this tool. Its normal releases reach
-everyone; what still needs testers goes to the [beta version](#beta-version) first.
+The whole project is in beta — the mod and the site as much as this tool. That is the state of the
+work, not a separate channel you have to opt into: releases are published normally.
 
 ## Command line
 
@@ -168,7 +153,7 @@ folder onto it, and you get the window.
 |---|---|
 | Windows | Supported |
 | Linux / SteamOS | Supported — tested on Bazzite (KDE Plasma, Steam), the same desktop as SteamOS's Desktop Mode |
-| macOS | Beta — tested in a macOS virtual machine (Intel), not yet on a real Mac. See below |
+| macOS | New — tested in a macOS virtual machine (Intel), not yet on a real Mac. See below |
 
 ### Linux and SteamOS
 

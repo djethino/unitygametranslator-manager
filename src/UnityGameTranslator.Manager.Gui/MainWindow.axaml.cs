@@ -5105,7 +5105,7 @@ public partial class MainWindow : Window
         new GameTabPage(GameTab.Home, "This game", GameHome),
         new GameTabPage(GameTab.Setup, "Set up", GameSetup),
         new GameTabPage(GameTab.Assets, "Assets", GameAssetsPage, AssetsOffered),
-        new GameTabPage(GameTab.Smart, "Smart", GameSmartPage),
+        new GameTabPage(GameTab.Smart, "Smart (beta)", GameSmartPage),
     };
 
     /// <summary>The pages this game has — the list above, less those it is not offered.</summary>

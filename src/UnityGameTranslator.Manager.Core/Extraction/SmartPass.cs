@@ -1,5 +1,6 @@
 using UnityGameTranslator.Common;
 using UnityGameTranslator.Manager.Core.Api;
+using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.GameFiles;
 using UnityGameTranslator.Manager.Core.Model;
 
@@ -32,9 +33,18 @@ public static class SmartPassPlan
 
     /// <summary>
     /// The `*_Data` folder of a Unity game that holds its files, or null: the one with `globalgamemanagers`, or the one that keeps everything in one `data.unity3d` (the same two the prototype looks for).
+    /// A macOS game keeps them in its bundle instead (<see cref="MacBundle.DataDirectoryOf"/>), held to the same test.
     /// </summary>
     public static string? DataFolder(string gamePath) =>
-        Directory.Exists(gamePath) ? Directory.GetDirectories(gamePath, "*_Data").FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")) || File.Exists(Path.Combine(d, "data.unity3d"))) : null;
+        Directory.Exists(gamePath)
+            ? Directory.GetDirectories(gamePath, "*_Data").Concat(MacBundle.BundlesIn(gamePath).Select(MacBundle.DataDirectoryOf))
+                       .FirstOrDefault(d => File.Exists(Path.Combine(d, "globalgamemanagers")) || File.Exists(Path.Combine(d, "data.unity3d")))
+            : null;
+
+    /// <summary>Whether the game's IL2CPP code is a Linux or macOS binary: the readers read the Windows one (`GameAssembly.dll`) only.</summary>
+    private static bool NativeElsewhere(string gamePath) =>
+        !File.Exists(Path.Combine(gamePath, "GameAssembly.dll"))
+        && (File.Exists(Path.Combine(gamePath, "GameAssembly.so")) || MacBundle.BundlesIn(gamePath).Any(b => File.Exists(Path.Combine(MacBundle.FrameworksOf(b), "GameAssembly.dylib"))));
 
     /// <summary>
     /// Why this game's texts cannot be read at all, or null. A game built with IL2CPP has its CODE read (<see cref="Il2CppCodeReader"/>) when its metadata is a version measured (<see cref="Il2CppMetadata.Measured"/>): another version is refused
@@ -42,6 +52,8 @@ public static class SmartPassPlan
     /// </summary>
     public static string? WhyUnreadable(UnityRuntime runtime, string gamePath)
     {
+        if (runtime == UnityRuntime.Il2Cpp && Directory.Exists(gamePath) && NativeElsewhere(gamePath)) return "Smart does not read Linux or macOS games built with IL2CPP yet.";
+
         if (runtime == UnityRuntime.Il2Cpp && DataFolder(gamePath) is { } data && Il2CppMetadata.PathIn(data) is { } metadata && Il2CppMetadata.VersionOf(metadata) is { } version && !Il2CppMetadata.Reads(version))
             return Il2CppMetadata.WhyNotRead(version);
 

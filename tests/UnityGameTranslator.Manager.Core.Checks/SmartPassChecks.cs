@@ -51,6 +51,19 @@ internal static class SmartPassChecks
             Directory.CreateDirectory(Path.Combine(empty, "Nothing_Data"));
             Program.Check(SmartPassPlan.DataFolder(packed) == Path.Combine(packed, "Pack_Data") && SmartPassPlan.DataFolder(game) == Path.Combine(game, "Some_Data") && SmartPassPlan.DataFolder(empty) is null,
                 "a data folder with a `data.unity3d` and no `globalgamemanagers` is the game's, one holding neither is not", SmartPassPlan.DataFolder(packed) ?? "(none)");
+            // a macOS game keeps its data in its bundle; its IL2CPP code, like a Linux game's, is a binary no reader reads: refused before the pass, not in the middle of it
+            string mac = Path.Combine(game, "mac"), bundle = Path.Combine(mac, "Some Game.app"), macData = Path.Combine(bundle, "Contents", "Resources", "Data");
+            Directory.CreateDirectory(macData);
+            File.WriteAllText(Path.Combine(macData, "globalgamemanagers"), "");
+            Program.Check(SmartPassPlan.DataFolder(mac) == macData && SmartPassPlan.WhyUnreadable(UnityRuntime.Mono, mac) is null, "a macOS Mono game is read from its bundle", SmartPassPlan.DataFolder(mac) ?? "(none)");
+            Directory.CreateDirectory(Path.Combine(bundle, "Contents", "Frameworks"));
+            File.WriteAllText(Path.Combine(bundle, "Contents", "Frameworks", "GameAssembly.dylib"), "");
+            string linux = Path.Combine(game, "linux");
+            Directory.CreateDirectory(Path.Combine(linux, "Some_Data"));
+            File.WriteAllText(Path.Combine(linux, "Some_Data", "globalgamemanagers"), "");
+            File.WriteAllText(Path.Combine(linux, "GameAssembly.so"), "");
+            Program.Check(SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, mac) is { } macWhy && macWhy.Contains("macOS", StringComparison.Ordinal) && SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, linux) == macWhy,
+                "a macOS or Linux IL2CPP game is refused before anything starts", SmartPassPlan.WhyUnreadable(UnityRuntime.Il2Cpp, linux) ?? "(read)");
             Program.Check(Refusals(Ready(game)).Count == 0, "a game that can be read, a server, a model for every kind and two languages that differ: nothing refuses", "");
 
             // 🔴 neither a game that runs nor little memory free keeps a pass from starting (none of it was in the prototype, nobody asked for it): the memory is told, never a reason to grey the button

@@ -2,7 +2,8 @@
 
 Finds the Unity games on your machine, tells you what each one needs, and sets up
 [UnityGameTranslator](https://github.com/djethino/unitygametranslator) on it — mod loader
-included — without touching anything that was already there.
+included — without touching anything that was already there. It can also prepare a game's
+translation before you play, from the game's own files ([Smart](#smart), in beta).
 
 <p align="center">
   <img src="docs/screenshots/game-card.webp" alt="UGT Manager: the list of Unity games found, and one game's card with its translation and its setup" width="720">
@@ -10,8 +11,8 @@ included — without touching anything that was already there.
 
 > **Status: beta**, like the rest of the project. It finds games, installs and removes the mod
 > and its loader, writes your settings into each game and fetches community translations — all of
-> it against real games, not fixtures. What it has not had is wear: this is its first public
-> build, nothing is signed yet, and nobody outside the project has walked the whole interface.
+> it against real games, not fixtures. The Windows build is not signed with a paid certificate.
+> Smart and macOS are newer still: they are in the [beta version](#beta-version) only.
 
 ## Why
 
@@ -34,7 +35,7 @@ can: **whether the community has already translated this game**.
 - Installs the loader and the matching plugin build, keeping your settings and translations
 - Uninstalls exactly what it installed, and nothing else
 - Prepares a translation before you play, from the game's own files (Smart extraction), and
-  improves a translation that already exists (Smart optimization) — see [Smart](#smart)
+  improves a translation that already exists (Smart optimization) — in beta, see [Smart](#smart)
 - Tests AI models for the mod and for Smart, each kind of question on its own
 - Lists the fonts inside a game's own files and exports them to a folder you choose, to adapt one
   for your own use (game fonts have their own licences)
@@ -42,6 +43,9 @@ can: **whether the community has already translated this game**.
   only
 
 ## Smart
+
+> **Smart is in beta.** It comes with the beta versions of UGT Manager and UGT Mod, and it needs
+> both: an older mod cannot read a translation made with Smart. See [Beta version](#beta-version).
 
 The mod translates a game **while you play**: a text is translated when it first appears. Smart is
 the other way, and it runs in UGT Manager **before you play**, with an AI model of your choice:
@@ -54,8 +58,16 @@ the other way, and it runs in UGT Manager **before you play**, with an AI model 
   turns lines that differ only by a name into one line with a slot, and runs the same checks.
 
 Both do what a person would do to translate a game, with algorithms, and ask the model only where
-a judgement is needed. Lines a person wrote or checked are never changed. The result is applied to
-the game with **Apply**, after a backup.
+a judgement is needed. The result is applied to the game with **Apply**, after a backup.
+
+Smart extraction never changes a line a person wrote or checked. Smart optimization takes those
+lines as the reference: when they translate the same thing in two ways, the way most of them use is
+kept and the others are changed to match. **Changes** lists every line before you apply, a person's
+lines first.
+
+Not read yet by Smart extraction: IL2CPP games made with Unity 6000.3 or later, and Linux or macOS
+builds of IL2CPP games. UGT Manager says so before it starts. Smart optimization reads no game file,
+so it works on every game.
 
 A pass asks thousands of questions: with a local model it can take hours, and it uses the graphics
 card and memory the whole time. The game must be closed. When you translate while playing, the
@@ -77,6 +89,21 @@ model has the whole card, so a bigger one fits.
 - Require an account: finding, downloading and installing translations is anonymous. Signing in
   exists, and is only ever needed to publish your own — the tool is complete without it
 
+## Beta version
+
+Smart and the macOS app are in the beta version for now. Two ways to get it:
+
+- **You already have UGT Manager**: open **Settings**, set **Update channel** to **Beta (test
+  releases)**, press **Apply**, then **Check now**.
+- **You do not have it yet**: on the
+  [releases page](https://github.com/djethino/unitygametranslator-manager/releases), take the
+  newest release marked **Pre-release**.
+
+Then do the same for the mod: in **Mod defaults**, set **Update channel** to **Beta (test
+releases)** and press **Apply**. UGT Manager offers the beta of UGT Mod for your games.
+
+To go back, set both channels to **Stable**: you get the next stable releases.
+
 ## Install
 
 Download the file for your system from the
@@ -86,7 +113,7 @@ Download the file for your system from the
 - **Linux, SteamOS, Bazzite**: the `.AppImage`. Allow it to run as a program (in Dolphin:
   Properties → Permissions → "Is executable"; or `chmod +x`), then open it. The `.tar.gz` holds
   the same program without the AppImage wrapper.
-- **macOS**: the `osx-arm64.tar.gz` for a Mac with Apple Silicon (M1 and later), the
+- **macOS** ([beta version](#beta-version) only for now): the `osx-arm64.tar.gz` for a Mac with Apple Silicon (M1 and later), the
   `osx-x64.tar.gz` for an Intel Mac. Double-click it to unpack, move **UGT Manager** to the
   Applications folder, then open it.
 
@@ -106,8 +133,8 @@ See [Supported systems](#supported-systems).
 > click **Open Anyway** next to UGT Manager and enter your password. This is needed once: the
 > updates UGT Manager downloads itself open without it.
 
-The whole project is in beta — the mod and the site as much as this tool. That is the state of the
-work, not a separate channel you have to opt into: releases are published normally.
+The whole project is young — the mod and the site as much as this tool. Its normal releases reach
+everyone; what still needs testers goes to the [beta version](#beta-version) first.
 
 ## Command line
 
@@ -141,7 +168,7 @@ folder onto it, and you get the window.
 |---|---|
 | Windows | Supported |
 | Linux / SteamOS | Supported — tested on Bazzite (KDE Plasma, Steam), the same desktop as SteamOS's Desktop Mode |
-| macOS | New — tested in a macOS virtual machine (Intel), not yet on a real Mac. See below |
+| macOS | Beta — tested in a macOS virtual machine (Intel), not yet on a real Mac. See below |
 
 ### Linux and SteamOS
 
@@ -169,8 +196,9 @@ UGT Manager finds your Steam library and the games in it, with nothing to type i
   any launcher. If Steam updates the game, the game's page says so, and **Update** sets it back up.
   When a game was built without parts of .NET or Unity that the mod needs, UGT Manager adds them
   from Unity's own downloads (about 500 MB, once per Unity version).
-- **Mac games (IL2CPP)**: MelonLoader is installed, but its current version (0.7.3) stops on macOS
-  before loading any mod. This is on MelonLoader's side; it works again as soon as they fix it.
+- **Mac games (IL2CPP)**: UGT Manager installs BepInEx 6. MelonLoader 0.7.3 stops on macOS before
+  loading any mod in these games (a MelonLoader issue).
+- **Smart** reads Mac games built with Mono. Not tried on a real Mac yet.
 
 What has been tested: Mono and IL2CPP Mac games from Steam, on an Intel Mac (a virtual machine),
 up to UGT Mod running in the game. What has not, and where your feedback is welcome — it should
@@ -243,7 +271,7 @@ differs. The command line is not a lesser version of the interface — it reache
 
 Five repositories, one product — [see it live][live].
 
-- [UnityGameTranslator][mod] — the mod this tool installs: it translates a game while you play
+- [UnityGameTranslator][mod] — the mod this tool installs: it translates a game while you play, and shows the translations prepared here
 - [UnityGameTranslator-website][website] — where translations are shared, reviewed and merged
 - [unitygametranslator-common][common] — the rules the mod and this tool both answer to, written once
 - [unitygametranslator-catalogs][catalogs] — reference data: languages, AI models, mod loaders

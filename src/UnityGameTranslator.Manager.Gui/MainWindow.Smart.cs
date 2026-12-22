@@ -254,7 +254,7 @@ public partial class MainWindow
 
         var what = new StackPanel { Spacing = 6 };
         what.Children.Add(Intro("Makes this game's translation better. It finds the terms and the sentences that repeat, checks the lines and links them to the terms."));
-        what.Children.Add(Note("A line a person wrote or validated is never changed: what a check would change in it is listed under To review. Nothing is written in the game until you apply the file."));
+        what.Children.Add(Note("Validated lines are the reference. When they translate the same thing in two ways, the way most of them use is kept, the others are changed to match, and they stay validated. Anything else a check finds in a validated line is listed under To review. Nothing is written in the game until you apply the file."));
         yield return Card("Optimization", null, what);
 
         if (CapturedKeysBlock(report, folder, running) is { } captured) yield return Card("Captured texts", null, captured);
@@ -792,7 +792,10 @@ public partial class MainWindow
     private static string OptimizationApplyWords(string folder)
     {
         int taken = OptimizationFiles.ReadRetired(folder).Count;
-        return "Apply completes this game's translation with it. Its validated lines are not changed." + (taken > 0 ? $" {Composition.Amount(taken, "line", "lines")} a template now reproduces are taken out." : "");
+        // the validated lines the pass changes to match the majority of the others, or that a template now reproduces (§18): said before the click
+        int aligned = OptimizationFiles.ReadHarmonized(folder).Count;
+        return "Apply completes this game's translation with it. "
+               + (aligned > 0 ? $"{Composition.Amount(aligned, "validated line", "validated lines")} {(aligned == 1 ? "is" : "are")} changed or taken out, listed first in Changes." : "Its validated lines are not changed.") + (taken > 0 ? $" {Composition.Amount(taken, "line", "lines")} a template now reproduces are taken out." : "");
     }
 
     private readonly Dictionary<string, (long Mine, long Pass, SmartStart Start, bool Waits)> _applyWaits = new(StringComparer.OrdinalIgnoreCase);

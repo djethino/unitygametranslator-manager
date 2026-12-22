@@ -95,6 +95,7 @@ internal static class Program
         Run("DetectionChecks.ABundleWithItsDataLinkedBeside", DetectionChecks.ABundleWithItsDataLinkedBeside);
         Run("LinuxIconChecks.WhereALinuxGameKeepsItsIcon", LinuxIconChecks.WhereALinuxGameKeepsItsIcon);
         Run("DetectionChecks.WhatAStoreManifestNames", DetectionChecks.WhatAStoreManifestNames);
+        Run("EpicChecks.WhatTheInstallLogSays", EpicChecks.WhatTheInstallLogSays);
         Run("RuntimeLibrariesChecks.WhatAGameLacks", RuntimeLibrariesChecks.WhatAGameLacks);
         Run("LaunchWatchChecks.WhenAStartingGameIsGivenBack", LaunchWatchChecks.WhenAStartingGameIsGivenBack);
         Run("RunningGameChecks.HowALinuxGameIsSeenRunning", RunningGameChecks.HowALinuxGameIsSeenRunning);

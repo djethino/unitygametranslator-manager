@@ -57,12 +57,12 @@ public static class GameLaunch
                 + "only loads with them.");
         }
 
-        // Epic keeps its own id in the manifest we already read. Same reasoning as Steam: the
+        // Epic keeps its own id in the record we already read. Same reasoning as Steam: the
         // launcher signs the session in, and some titles refuse to start without it.
         if (game.Store == GameStore.Epic && game.StoreAppId is { Length: > 0 } epicId)
         {
             return new LaunchRoute(
-                $"com.epicgames.launcher://apps/{epicId}?action=launch&silent=true", true,
+                $"com.epicgames.launcher://apps/{Uri.EscapeDataString(epicId)}?action=launch&silent=true", true,
                 "Started through the Epic launcher, which some titles require.");
         }
 

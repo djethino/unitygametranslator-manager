@@ -207,8 +207,8 @@ public sealed class GameInstall
     public string? SteamAppIdFrom { get; init; }
 
     /// <summary>
-    /// The id the game's own store knows it by, when that store is not Steam — today, Epic's
-    /// AppName from its manifest.
+    /// The id the game's own store knows it by, when that store is not Steam — today, what Epic's
+    /// launcher starts it with (see EpicInstallations; the AppName of an older launcher's manifest).
     ///
     /// ⚠ Deliberately separate from SteamAppId, which is NOT a reliable statement about a store:
     /// it falls back to steam_appid.txt, and that file travels with any copy of a game. This one

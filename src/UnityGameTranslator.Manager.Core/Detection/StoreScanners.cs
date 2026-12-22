@@ -24,6 +24,7 @@ public sealed class StoreScanner
             // was found anywhere else. One depth, decided in one place: UnityGameProbe.NestingDepth.
             var games = hint.Store switch
             {
+                GameStore.Epic when Path.GetFileName(hint.Path) == EpicInstallations.FileName => ScanEpicInstallations(hint.Path),
                 GameStore.Epic => ScanEpicManifests(hint.Path),
                 _ => ScanFolder(hint.Path, hint.Store),
             };
@@ -32,7 +33,39 @@ public sealed class StoreScanner
         }
     }
 
-    /// <summary>Epic writes one JSON manifest per installed game.</summary>
+    /// <summary>Epic's launcher since December 2026: every installation in one file (see EpicInstallations).</summary>
+    private static IEnumerable<GameInstall> ScanEpicInstallations(string file)
+    {
+        var lines = new List<string>();
+        try
+        {
+            // Shared for writing: the launcher may be adding a line at this moment.
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line) lines.Add(line);
+        }
+        catch (Exception ex) when (Reading.Failed(ex))
+        {
+            // No Epic game can be listed from here: said.
+            Faults.Say("StoreScanners Epic installations", ex, Sanitize.Path(file));
+            yield break;
+        }
+
+        foreach (var entry in EpicInstallations.Read(lines))
+        {
+            if (!Directory.Exists(entry.Folder)) continue;
+
+            // Same rule as the manifests below: several games in one folder, and the id names none of them.
+            var games = UnityGameProbe.ProbeDeclaredFolder(entry.Folder, declaredName: null, GameStore.Epic);
+            foreach (var game in games)
+            {
+                if (games.Count == 1) game.StoreAppId = entry.LaunchId;
+                yield return game;
+            }
+        }
+    }
+
+    /// <summary>Epic's launcher before December 2026: one JSON manifest per installed game.</summary>
     private static IEnumerable<GameInstall> ScanEpicManifests(string manifestDir)
     {
         IEnumerable<string> files;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
+using UnityGameTranslator.Manager.Core.Detection;
 using UnityGameTranslator.Manager.Core.Model;
 
 namespace UnityGameTranslator.Manager.Core.Platform;
@@ -40,8 +41,15 @@ public sealed class WindowsPlatform : IPlatform
 
     public IEnumerable<GameRootHint> ExtraGameRoots()
     {
-        // Epic keeps one JSON manifest per installed game; the scanner reads them, we only
-        // point at the folder.
+        // Epic's launcher, both generations: the one released in December 2026 keeps a single file in a folder it
+        // names in the registry, the earlier one a manifest per game. The recent one first: on a machine that has
+        // both, it is the one that says what is installed now, and the first to name a folder wins.
+        var epicData = ReadRegistry(RegistryHive.CurrentUser, @"SOFTWARE\Epic Games\EpicGamesLauncher", "AppDataPath")
+                       ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "com.epicgames.eglv2");
+        var epicInstallations = Path.Combine(epicData, EpicInstallations.FileName);
+        if (File.Exists(epicInstallations))
+            yield return new GameRootHint(epicInstallations, GameStore.Epic);
+
         var epicManifests = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "Epic", "EpicGamesLauncher", "Data", "Manifests");

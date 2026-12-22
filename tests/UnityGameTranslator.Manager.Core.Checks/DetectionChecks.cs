@@ -261,6 +261,46 @@ internal static class DetectionChecks
     }
 }
 
+/// <summary>The install log of Epic's launcher since December 2026, and the address it starts a game from.</summary>
+internal static class EpicChecks
+{
+    internal static void WhatTheInstallLogSays()
+    {
+        Program.Section("Epic's install log");
+
+        string Line(string id, string dir, string more = "") =>
+            $$"""{"installationId":"{{id}}","complete":true,"dir":"{{dir}}","namespace":"ns{{id}}","itemId":"it{{id}}","artifactId":"ar{{id}}"{{more}}}""";
+
+        var read = EpicInstallations.Read(
+        [
+            """{"version":1,"writtenAt":"2026-12-22T12:41:47Z","entries":7}""",
+            Line("A", "D:/Old"),
+            Line("B", "D:/Gone"),
+            Line("C", "D:/Game/Addon", ",\"parentInstallationId\":\"A\""),
+            Line("D", "D:/Back"),
+            """{"installationId":"D","deleted":true}""",
+            Line("A", "D:/New"),
+            """{"installationId":"B","deleted":true}""",
+            Line("D", "D:/Back"),
+            """{"installationId":"E","dir":"D:/NoId"}""",
+            """{"installationId":"F","dir":"D:/Cut""",
+        ]);
+
+        Program.Check(read.Count == 3 && !read.Any(e => e.Folder is "D:/Old" or "D:/Gone" or "D:/Game/Addon"),
+            "the last line of an installation holds: moved, removed, installed again",
+            "it is a log: read as a list, a game removed or moved would still be offered at its old folder");
+        Program.Check(read.Single(e => e.Folder == "D:/New").LaunchId == "nsA:itA:arA"
+                      && read.Single(e => e.Folder == "D:/NoId").LaunchId is null,
+            "a game keeps what the launcher starts it with, and one with a part missing has none",
+            "a guessed address would open the launcher on nothing");
+
+        var game = new Model.GameInstall { Name = "My Game", Path = "D:/New", Store = Model.GameStore.Epic, StoreAppId = "nsA:itA:arA" };
+        Program.Check(GameLaunch.RouteFor(game)?.Target == "com.epicgames.launcher://apps/nsA%3AitA%3AarA?action=launch&silent=true",
+            "the address is the one the launcher writes in its own shortcuts",
+            "started from its executable, a game that asks Epic who is playing stops loading");
+    }
+}
+
 /// <summary>The icon of a native Linux Unity game, which its executable does not carry.</summary>
 internal static class LinuxIconChecks
 {

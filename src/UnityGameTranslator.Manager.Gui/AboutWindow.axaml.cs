@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using UnityGameTranslator.Common;
 
 namespace UnityGameTranslator.Manager.Gui;
 
@@ -139,7 +140,8 @@ public sealed class AboutWindow : Window
         // The studio behind it. Its mark closes this window and its name was the only thing said
         // about it — a logo with nowhere to go, on the one screen whose job is to say who made
         // this and where to find them.
-        links.Children.Add(LinkButton("ASymptOmatik Games", "https://asymptomatikgames.com"));
+        links.Children.Add(LinkButton("ASymptOmatik Games", Studio.Games));
+        links.Children.Add(LinkButton("Other tools", Studio.Tools));
 
         var close = new Button { Content = "Close", IsDefault = true };
         close.Click += (_, _) => Close();
@@ -226,8 +228,8 @@ public sealed class AboutWindow : Window
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
 
-        ToolTip.SetTip(band, "https://asymptomatikgames.com");
-        band.PointerPressed += (_, _) => OpenUrl("https://asymptomatikgames.com");
+        ToolTip.SetTip(band, Studio.Games);
+        band.PointerPressed += (_, _) => OpenUrl(Studio.Games);
 
         try
         {

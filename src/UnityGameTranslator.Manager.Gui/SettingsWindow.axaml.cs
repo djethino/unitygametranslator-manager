@@ -1416,6 +1416,18 @@ public sealed class SettingsWindow : Window
 
         content.Children.Add(ModelTable(candidates, vram, serverUrl, canDownload));
 
+        // After the table, because that is where « too big for your graphics card » is read.
+        var llemurazol = new Button { Content = "Llemurazol", FontSize = 11, Padding = new Thickness(9, 3) };
+        ToolTip.SetTip(llemurazol, Studio.Llemurazol);
+        llemurazol.Click += (_, _) => Shell.OpenUrl(Studio.Llemurazol);
+        var smaller = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(llemurazol, Dock.Right);
+        smaller.Children.Add(llemurazol);
+        var smallerSaid = Note("Model too big for your graphics card? Llemurazol makes a smaller version. Free, by the same studio.");
+        smallerSaid.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        smaller.Children.Add(smallerSaid);
+        content.Children.Add(smaller);
+
         // An expander rather than a block dropped on the screen: it opens where it is relevant and
         // — the part that was missing — closes again. Open by itself only when there is nothing
         // else to go on, closed when it is a comparison somebody may not want.

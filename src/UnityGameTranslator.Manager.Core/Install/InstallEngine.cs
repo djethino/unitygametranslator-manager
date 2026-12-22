@@ -634,7 +634,7 @@ public sealed class InstallEngine
         var native = NativeLaunch.Applies(plan.Game, _platform.OsId);
         if (native) NativeLaunch.PrepareExtracted(archive.ExtractedPath, plan.Loader, plan.Game, asset.Arch);
 
-        CopyTree(archive.ExtractedPath, "", files);
+        CopyTree(archive.ExtractedPath, relative => relative, files);
 
         if (native) NativeLaunch.MakeExecutables(plan.Game.Path, plan.Loader);
 
@@ -697,7 +697,7 @@ public sealed class InstallEngine
         // 0.7.2 a config option can turn it off. Three separate ways for the same layout to
         // silently load nothing, all of them outside our control. The root of Mods/ works on
         // every version and cannot be switched off.
-        CopyTree(archive.ExtractedPath, plan.Loader.PluginDir, files);
+        CopyTree(archive.ExtractedPath, relative => ModArchiveLayout.TargetOf(relative, plan.Loader), files);
 
         // ⚠ Removed, not merely announced — and the distinction matters because this is OUR
         // assembly, by name, not somebody else's file. "We never delete what we did not install"
@@ -838,14 +838,13 @@ public sealed class InstallEngine
     /// </summary>
     public ArchiveCache ArchivesCache() => ArchiveCache.For(_platform.UserDataDirectory);
 
-    /// <summary>Copies an extracted archive into the game, preserving its internal layout.</summary>
-    private static void CopyTree(string sourceRoot, string targetPrefix, FileOperations files)
+    /// <summary>Copies an extracted archive into the game, each file where <paramref name="targetOf"/> puts it.</summary>
+    private static void CopyTree(string sourceRoot, Func<string, string> targetOf, FileOperations files)
     {
         foreach (var source in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(sourceRoot, source).Replace('\\', '/');
-            var target = string.IsNullOrEmpty(targetPrefix) ? relative : $"{targetPrefix}/{relative}";
-            files.PlaceFile(source, target);
+            files.PlaceFile(source, targetOf(relative));
         }
     }
 

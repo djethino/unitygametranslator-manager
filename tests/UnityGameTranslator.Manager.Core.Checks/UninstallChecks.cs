@@ -74,4 +74,63 @@ public static class UninstallChecks
                       && UninstallEngine.ProducedBy("BepInEx").Inside.Contains("cache"),
             "each loader's own leftovers", "what a complete uninstall left on 2026-09-23");
     }
+
+    /// <summary>UGT Mod's BepInEx patcher leaves with the mod, recorded or not, and takes nobody else's.</summary>
+    internal static void ThePatcherLeavesWithTheMod()
+    {
+        Program.Section("Uninstall — the BepInEx patcher leaves with the mod");
+
+        const string plugins = "BepInEx/plugins/UnityGameTranslator", patchers = "BepInEx/patchers/UnityGameTranslator";
+        var catalog = new Model.LoaderCatalogDocument
+        {
+            Loaders = [new Model.LoaderDescriptor { Id = "bepinex6-il2cpp", PluginDir = plugins, UserDataDir = plugins }],
+        };
+
+        foreach (var recorded in new[] { true, false })
+        {
+            var root = Directory.CreateTempSubdirectory("ugt-patcher-").FullName;
+            try
+            {
+                var game = Path.Combine(root, "game");
+                string At(string relative) => Path.Combine(game, relative.Replace('/', Path.DirectorySeparatorChar));
+                void Put(string relative)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(At(relative))!);
+                    File.WriteAllText(At(relative), relative);
+                }
+
+                var plugin = plugins + "/UnityGameTranslator.dll";
+                var patcher = patchers + "/" + ModArchiveLayout.PatcherAssemblyName;
+                Put(plugin);
+                Put(patcher);
+                Put(plugins + "/translations.json");
+                Put("BepInEx/patchers/Other.dll");
+
+                // The recorded hash is deliberately not the file's: a build put there since is still ours.
+                if (recorded) ReceiptStore.Write(game, new Model.Receipt
+                {
+                    Plugin = new Model.ReceiptPlugin
+                    {
+                        Build = "bepinex6-il2cpp",
+                        Files = [new() { Path = plugin, Sha256 = "0" }, new() { Path = patcher, Sha256 = "0" }],
+                        DirsCreated = ["BepInEx/patchers", patchers],
+                    },
+                });
+
+                var outcome = new UninstallEngine(new SmartSettingsChecks.FolderPlatform(root), catalog)
+                    .Apply(new Model.GameInstall { Name = "My Game", Path = game }, new UninstallChoice());
+
+                Program.Check(outcome.Success && !File.Exists(At(plugin)) && !Directory.Exists(At(patchers)),
+                    recorded ? "installed by UGT Manager: the plugin, the patcher and its folder are gone"
+                             : "put there by hand: the same, with no receipt to name them",
+                    "a patcher left behind keeps running at every start of a game said to be clean");
+                Program.Check(File.Exists(At("BepInEx/patchers/Other.dll")) && File.Exists(At(plugins + "/translations.json")),
+                    "another patcher and the translation stay", "neither is ours to delete");
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 }

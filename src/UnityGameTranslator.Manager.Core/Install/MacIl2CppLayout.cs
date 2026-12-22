@@ -12,7 +12,6 @@ namespace UnityGameTranslator.Manager.Core.Install;
 /// | link <c>&lt;Process&gt;_Data</c> → <c>X.app/Contents/Resources/Data</c> | BepInEx (Paths.SetExecutablePath) looks for the data folder beside the bundle as <c>&lt;ProcessName&gt;_Data</c> or <c>Data</c>, never inside it: without it the game folder is "null" and nothing loads |
 /// | link <c>GameAssembly.dylib</c> → <c>X.app/Contents/Frameworks/GameAssembly.dylib</c> | BepInEx and Il2CppInterop look for the game library at the root of the game folder |
 /// | <c>[IL2CPP] ScanMethodRefs = false</c> in <c>BepInEx/config/BepInEx.cfg</c>, when GameAssembly is universal | Il2CppInterop's generator reads method offsets from the start of the file, not of the x86_64 slice, and stops with ArgumentOutOfRangeException (Il2CppInterop PR #289, open) |
-/// | <c>[Logging] UnityLogListening = false</c> | BepInEx registers a type in IL2CPP for it BEFORE loading plugins, so before UGT Mod's MacInteropBridge gives Il2CppInterop the game's module: InjectorHelpers fails for good and the game stops (issue #206). Costs only Unity's own lines in BepInEx's log |
 ///
 /// ⚠ ProcessName is the start script's target without its last extension: the game's binary moved to
 /// <c>X.ugt</c> (NativeLaunch.MovedPathOf) gives "X".
@@ -43,9 +42,7 @@ public static class MacIl2CppLayout
 
     /// <summary>The BepInEx.cfg keys this game needs, as (section, key, value). Pure.</summary>
     public static IReadOnlyList<(string Section, string Key, string Value)> SettingsFor(bool universalGameAssembly) =>
-        universalGameAssembly
-            ? [("Logging", "UnityLogListening", "false"), ("IL2CPP", "ScanMethodRefs", "false")]
-            : [("Logging", "UnityLogListening", "false")];
+        universalGameAssembly ? [("IL2CPP", "ScanMethodRefs", "false")] : [];
 
     /// <summary>Puts what is missing in place and returns the record; links and settings already ours are kept.</summary>
     public static ReceiptMacLayout? Apply(GameInstall game, ReceiptMacLayout? existing)

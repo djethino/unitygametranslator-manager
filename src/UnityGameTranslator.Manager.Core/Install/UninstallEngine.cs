@@ -258,6 +258,7 @@ public sealed class UninstallEngine
         if (descriptor is null) return false;
 
         if (IsWithin(dir, Normalise(descriptor.UserDataDir))) return true;
+        if (ModArchiveLayout.PatcherDirOf(descriptor) is { } patchers && IsWithin(dir, Normalise(patchers))) return true;
 
         return !descriptor.PluginDirShared && IsWithin(dir, Normalise(descriptor.PluginDir));
     }
@@ -275,6 +276,23 @@ public sealed class UninstallEngine
         if (!OursToRemove(descriptor, relative)) return;
 
         FileOperations.TryRemoveEmptyDirectory(absoluteDirectory);
+    }
+
+    /// <summary>
+    /// UGT Mod's patcher when no receipt names it — put there by hand, beside a plugin that was too. By name, like the
+    /// plugin itself: alone, it would still run at every start of the game.
+    /// </summary>
+    private static void RemoveUnrecordedPatcher(string gameRoot, LoaderDescriptor? descriptor, ICollection<string> removed)
+    {
+        if (descriptor is null || ModArchiveLayout.PatcherDirOf(descriptor) is not { } dir) return;
+
+        var folder = Path.Combine(gameRoot, dir.Replace('/', Path.DirectorySeparatorChar));
+        var patcher = Path.Combine(folder, ModArchiveLayout.PatcherAssemblyName);
+        if (!File.Exists(patcher)) return;
+
+        File.Delete(patcher);
+        removed.Add($"{dir}/{ModArchiveLayout.PatcherAssemblyName}");
+        TryRemoveEmptyDirectoryIfOurs(gameRoot, descriptor, folder);
     }
 
     /// <summary>The folders this mod keeps its own things in, deepest concern first.</summary>
@@ -379,6 +397,7 @@ public sealed class UninstallEngine
                     // assembly stayed — so it is where the leftovers have to be swept, and the
                     // only pass that will ever come here.
                     var swept = new List<string> { name };
+                    RemoveUnrecordedPatcher(game.Path, owner, swept);
                     if (LoaderProbe.Detect(game.Path, _catalog) is null)
                         RemoveLoaderLeftovers(game, owner, swept);
 
@@ -472,6 +491,15 @@ public sealed class UninstallEngine
                 {
                     kept.Add($"{Path.GetFileName(orphan)} ({ex.GetType().Name})");
                 }
+            }
+
+            try
+            {
+                RemoveUnrecordedPatcher(game.Path, descriptor, removed);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                kept.Add($"{ModArchiveLayout.PatcherAssemblyName} ({ex.GetType().Name})");
             }
         }
 
@@ -691,15 +719,15 @@ public sealed class UninstallEngine
             // A changed hash means the user (or another tool) rewrote this file. Deleting it
             // would destroy work we never made.
             //
-            // ⚠ Except our own assembly, and the exception is the point of the rule rather than a
+            // ⚠ Except our own assemblies, and the exception is the point of the rule rather than a
             // hole in it. What this guard protects is WORK — a translation, a config, a font
             // somebody replaced. UnityGameTranslator.dll is none of those: a different hash there
             // means a build from elsewhere, a dev deployment, a partial update. Keeping it made
             // "Uninstall" leave the mod running in a game it claimed to have cleaned, which is the
             // one outcome this button must never produce.
-            var ours = string.Equals(Path.GetFileName(file.Path),
-                                     LocalTranslationProbe.PluginAssemblyName,
-                                     StringComparison.OrdinalIgnoreCase);
+            var name = Path.GetFileName(file.Path);
+            var ours = name.Equals(LocalTranslationProbe.PluginAssemblyName, StringComparison.OrdinalIgnoreCase)
+                       || name.Equals(ModArchiveLayout.PatcherAssemblyName, StringComparison.OrdinalIgnoreCase);
 
             var current = FileOperations.HashFile(path);
             if (!ours && !string.Equals(current, file.Sha256, StringComparison.OrdinalIgnoreCase))

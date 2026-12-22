@@ -73,6 +73,7 @@ internal static class Program
         Run("MacChecks.WhatABundleSays", MacChecks.WhatABundleSays);
         Run("MacChecks.AGameInABundle", MacChecks.AGameInABundle);
         Run("MacChecks.BepInExIl2CppOnAMac", MacChecks.BepInExIl2CppOnAMac);
+        Run("MacChecks.WhereTheModArchiveGoes", MacChecks.WhereTheModArchiveGoes);
         Run("WinePrefixChecks.WhatThePrefixHolds", WinePrefixChecks.WhatThePrefixHolds);
         Run("WinePrefixChecks.WhatASharedBottleHolds", WinePrefixChecks.WhatASharedBottleHolds);
         Run("MacChecks.HowTheMacAppUpdates", MacChecks.HowTheMacAppUpdates);
@@ -118,6 +119,7 @@ internal static class Program
         Run("EngineModulesChecks.WhatUnitysIndexSays", EngineModulesChecks.WhatUnitysIndexSays);
         Run("EngineModulesChecks.HowUnitysPackageIsRead", EngineModulesChecks.HowUnitysPackageIsRead);
         Run("UninstallChecks.WhereTheLoaderTreeIs", UninstallChecks.WhereTheLoaderTreeIs);
+        Run("UninstallChecks.ThePatcherLeavesWithTheMod", UninstallChecks.ThePatcherLeavesWithTheMod);
         Run("BenchChecks.APerfectAnswerPassesEveryCase", BenchChecks.APerfectAnswerPassesEveryCase);
         Run("BenchKeyChecks.EveryBenchRequestCarriesTheKey", BenchKeyChecks.EveryBenchRequestCarriesTheKey);
         Run("LineEndingChecks.OneFingerprintWhateverTheLineEndings", LineEndingChecks.OneFingerprintWhateverTheLineEndings);

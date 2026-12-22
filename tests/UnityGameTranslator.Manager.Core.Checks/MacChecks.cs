@@ -210,10 +210,10 @@ internal static class MacChecks
             "a key of the same name in another section is not ours",
             "BepInEx.cfg is read section by section");
 
-        Program.Check(MacIl2CppLayout.SettingsFor(false) is [("Logging", "UnityLogListening", "false")]
-                      && MacIl2CppLayout.SettingsFor(true).Count == 2,
-            "Unity's log relay is turned off on every such game, method scanning only when GameAssembly is universal",
-            "BepInEx registers the relay's type before UGT Mod can show Il2CppInterop the game's module, and the game stops");
+        Program.Check(MacIl2CppLayout.SettingsFor(false).Count == 0
+                      && MacIl2CppLayout.SettingsFor(true) is [("IL2CPP", "ScanMethodRefs", "false")],
+            "method scanning is turned off only when GameAssembly is universal, and nothing else is changed",
+            "UGT Mod's patcher runs before BepInEx's relay of Unity's log, which can therefore stay on");
 
         var root = Path.Combine(Path.GetTempPath(), "ugt-maclayout-" + Guid.NewGuid().ToString("N"));
         try
@@ -252,6 +252,27 @@ internal static class MacChecks
                       && !NativeLaunch.RunsUnderRosetta(Game(GameArchitecture.Arm64, GameArchitecture.X64, GameArchitecture.Arm64), "universal"),
             "an Intel-only loader on Apple Silicon runs the game's x86_64 slice through Rosetta — when it has one",
             "BepInEx 6 publishes its macOS builds for Intel only; an arm64-only game cannot take it");
+    }
+
+    /// <summary>Where the files of a UGT Mod archive go: the plugin folder, and BepInEx's own for the patcher.</summary>
+    internal static void WhereTheModArchiveGoes()
+    {
+        Program.Section("Where the files of a UGT Mod archive go");
+
+        LoaderDescriptor Loader(string id, string dir) => new() { Id = id, PluginDir = dir };
+        var il2cpp = Loader("bepinex6-il2cpp", "BepInEx/plugins/UnityGameTranslator");
+
+        Program.Check(ModArchiveLayout.TargetOf("UnityGameTranslator.dll", il2cpp) == "BepInEx/plugins/UnityGameTranslator/UnityGameTranslator.dll"
+                      && ModArchiveLayout.TargetOf("patchers/" + ModArchiveLayout.PatcherAssemblyName, il2cpp)
+                      == "BepInEx/patchers/UnityGameTranslator/" + ModArchiveLayout.PatcherAssemblyName,
+            "the patcher goes to BepInEx/patchers, the mod to its plugin folder",
+            "BepInEx reads patchers from that folder only: left with the plugin, it never runs and the game stops at start-up");
+
+        Program.Check(ModArchiveLayout.PatcherDirOf(Loader("melonloader", "Mods")) is null
+                      && ModArchiveLayout.PatcherDirOf(Loader("bepinex5", "BepInEx/plugins/UnityGameTranslator")) is null
+                      && ModArchiveLayout.PatcherDirOf(Loader("bepinex6-il2cpp", "BepInEx/plugins")) is null,
+            "no other loader has one, and never BepInEx/patchers itself",
+            "that folder is shared with other people's patchers, and uninstall removes what this names");
     }
 
     /// <summary>UGT Manager updating itself on a Mac: which archive, and the bundle swapped whole.</summary>
